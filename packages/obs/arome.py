@@ -2,7 +2,7 @@
 Nevis as land.
 
 AROME-OM Antilles runs at 0.025° (~2.5 km), convection-permitting, four times
-a day (00/06/12/18 UTC) to 48 h, over 9.7–22.9 °N, 75.3–51.7 °W. Its terrain
+a day (00/06/12/18 UTC) to 48 h, published ~6.5–7 h after each run starts, over 9.7–22.9 °N, 75.3–51.7 °W. Its terrain
 puts 123 m under the house and 488 m under ISAINT9262, where the global
 models see one 763 m cell, or ocean. It is published as open data
 (Licence Ouverte 2.0) in a public object store, no key needed:
@@ -345,6 +345,7 @@ def log_arome(cfg: Arome, site: Site, db, client: httpx.Client | None = None, no
     try:
         for run in candidate_runs(cfg, now):
             if db.has_run(cfg.model, run):
+                log.info("AROME %s already stored; nothing newer published yet", run_id(run))
                 return {"status": "current", "run": run_id(run)}
             files = list_files(client, cfg, run)
             if not files:
@@ -364,6 +365,7 @@ def log_arome(cfg: Arome, site: Site, db, client: httpx.Client | None = None, no
             rid = db.insert_forecast_run(fr.run, fr.values)
             log.info("AROME %s stored: %d of %d values", run_id(run), n_ok, len(fr.values))
             return {"status": "stored" if rid else "duplicate", "run": run_id(run), "values": n_ok}
+        log.warning("AROME: no published run in the last %.0f h", cfg.max_run_age_hours)
         return {"status": "none", "detail": f"no run in the last {cfg.max_run_age_hours:.0f} h"}
     finally:
         if own:

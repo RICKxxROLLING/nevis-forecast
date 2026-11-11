@@ -90,7 +90,9 @@ def test_deaccumulation_never_merges_hours_across_a_gap():
 
 def test_candidate_runs_are_recent_synoptic_times():
     now = datetime(2026, 11, 11, 13, 37, tzinfo=UTC)
-    assert arome.candidate_runs(cfg(), now) == [RUN, RUN - timedelta(hours=6)]
+    assert arome.candidate_runs(cfg(), now) == [RUN, RUN - timedelta(hours=6), RUN - timedelta(hours=12)]
+    # 22:13, 18 UTC not yet published: 12 UTC must still be in reach.
+    assert RUN in arome.candidate_runs(cfg(), datetime(2026, 11, 11, 22, 13, tzinfo=UTC))
 
 
 def test_complete_run_is_stored_once_with_init_and_issue_times():

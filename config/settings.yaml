@@ -266,4 +266,6 @@ arome:
     # wind_speed_10m: 10si
     # wind_direction_10m: 10wdir
   check_minute: 37
-  max_run_age_hours: 9
+  # Runs appear 6.5–7 h after they start, so the newest complete one is
+  # 7–13 h old; look back far enough to find it.
+  max_run_age_hours: 18

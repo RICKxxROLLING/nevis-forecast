@@ -83,8 +83,10 @@ class Arome(BaseModel):
     # (measured); each extra field adds ~15–20 MB per run.
     variables: dict[str, str] = {"precipitation": "tp"}
     check_minute: int = 37
-    # Never fetch a run older than this: it would be a stale forecast.
-    max_run_age_hours: float = 9
+    # How far back to look for the newest complete run. Météo-France
+    # publishes each run 6.5–7 h after it starts (measured 2026-11-11), so the
+    # newest complete run is 7–13 h old; older ones are never fetched.
+    max_run_age_hours: float = 18
     workers: int = 8
     constants_url: str = ("https://static.data.gouv.fr/resources/champs-constant-1/20250217-090658/"
                           "constant-caraib0025.grib2")
