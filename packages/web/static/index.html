@@ -88,6 +88,13 @@ footer { color: var(--muted); font-size: 12px; margin-top: 20px; }
 .nc-cell .detail { color: var(--muted); font-size: 12px; }
 @media (max-width: 480px) { .nc-cell .value { font-size: 20px; } .nc-cell { padding: 8px 10px; } .nc-cell .long { display: none; } .nc-grid { gap: 6px; } }
 .nowrap { white-space: nowrap; }
+.bars { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 18px; margin: 10px 0 14px; }
+.bar .label { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-2); margin-bottom: 4px; }
+.bar .track { height: 8px; border-radius: 4px; background: var(--wash); overflow: hidden; }
+.bar .fill { height: 100%; border-radius: 4px; background: var(--s1); }
+.bar .fill.done { background: var(--good); }
+.reasons { margin: 4px 0 10px; padding-left: 18px; color: var(--text-2); font-size: 13px; }
+.gate-sub { font-size: 13px; font-weight: 600; margin: 14px 0 4px; }
 .sat { position: relative; border-radius: 8px; overflow: hidden; background: #111; }
 .sat canvas { display: block; width: 100%; }
 .sat-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0 0; font-size: 12px; color: var(--text-2); }
@@ -180,6 +187,23 @@ footer { color: var(--muted); font-size: 12px; margin-top: 20px; }
     </div>
     <div class="scroll" id="scores-table"></div>
     <p class="muted" style="font-size:12px;margin:10px 0 0">CSI: how many rain events were caught, net of false alarms (1 is perfect). A forecast beats persistence when its CSI is above the persistence column on the same cases. BSS above 0 beats climatology.</p>
+  </section>
+
+  <section class="card" aria-labelledby="h-gate" id="gate-card">
+    <h2 id="h-gate">Phase 3 gate: is a 1 km model needed?</h2>
+    <p class="sub">The plan opens Phase 3 only after six months of data across both seasons, and only if the reports show a gap that terrain detail could fill. This tracks both: how much data there is, and which way the evidence leans. Recomputed every 6 hours.</p>
+    <p class="skill" id="gate-verdict"></p>
+    <ul class="reasons" id="gate-reasons"></ul>
+    <div class="bars" id="gate-bars"></div>
+    <div class="gate-sub">Does higher resolution help here? AROME-Antilles (2.5 km) against the best global model</div>
+    <p class="muted" style="font-size:12px;margin:0 0 6px">Day-ahead 24 h rain, one case per day issued at 08:00 AST, on days both models have. Each bar is the 95% range of the difference in average error; left of zero means AROME is better.</p>
+    <div class="chart" id="gate-ci"></div>
+    <p class="skill" id="gate-res"></p>
+    <div class="gate-sub">Day-ahead totals by model</div>
+    <div class="scroll" id="gate-models"></div>
+    <p class="muted" style="font-size:12px;margin:6px 0 0">Forecast ÷ observed below 100% means the model under-forecasts. A large, steady under-forecast is the kind of bias Phase 2 corrects cheaply.</p>
+    <div class="gate-sub">How differently rain falls a few km apart</div>
+    <p class="skill" id="gate-contrast"></p>
   </section>
 
   <section class="card" aria-labelledby="h-reports">
@@ -482,6 +506,57 @@ function drawConvergence(cv) {
   }</tbody></table>`;
 }
 
+
+/* ---------- Phase 3 gate tracker ---------- */
+function drawGate(gt) {
+  if (gt) STATE.gate = gt;
+  gt = STATE.gate; if (!gt) return;
+  const v = gt.verdict;
+  const lvl = { open: "good", closed: "critical", leaning_toward: "warning", leaning_away: "none", too_early: "none" }[v.state] || "none";
+  $("#gate-verdict").innerHTML = statusBadge(lvl, v.text) + (gt.interim_station ? ' <span class="muted">— observations from a nearby station, not the house.</span>' : "");
+  $("#gate-reasons").innerHTML = v.reasons.map(r => `<li>${esc(r)}</li>`).join("");
+  $("#gate-bars").innerHTML = gt.progress.items.map(it => {
+    const pc = Math.round(it.fraction * 100);
+    return `<div class="bar"><div class="label"><span>${esc(it.name)}</span><span>${it.have} / ${it.need}</span></div>
+      <div class="track" role="progressbar" aria-valuemin="0" aria-valuemax="${it.need}" aria-valuenow="${it.have}" aria-label="${esc(it.name)}"><div class="fill${it.have >= it.need ? " done" : ""}" style="width:${pc}%"></div></div></div>`;
+  }).join("");
+
+  // Resolution test: the confidence interval on a number line around zero.
+  const r = gt.resolution, box = $("#gate-ci");
+  if (r.ci95_mm) {
+    box.innerHTML = "";
+    const W = box.clientWidth || 600, H = 56, m = { l: 12, r: 12 };
+    const span = Math.max(0.5, Math.abs(r.ci95_mm[0]), Math.abs(r.ci95_mm[1])) * 1.2;
+    const x = (val) => m.l + (val + span) / (2 * span) * (W - m.l - m.r);
+    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": "Difference in average error, AROME minus best global" }, box);
+    el("line", { class: "baseline", x1: m.l, x2: W - m.r, y1: 24, y2: 24 }, svg);
+    el("line", { x1: x(0), x2: x(0), y1: 8, y2: 40, stroke: "var(--axis)", "stroke-width": 1, "stroke-dasharray": "3 3" }, svg);
+    el("text", { x: x(0), y: H - 2, "text-anchor": "middle" }, svg).textContent = "0";
+    el("text", { x: m.l, y: H - 2 }, svg).textContent = "AROME better";
+    el("text", { x: W - m.r, y: H - 2, "text-anchor": "end" }, svg).textContent = "global better";
+    el("line", { x1: x(r.ci95_mm[0]), x2: x(r.ci95_mm[1]), y1: 24, y2: 24, stroke: color(5), "stroke-width": 6, "stroke-linecap": "round" }, svg);
+    el("circle", { cx: x(r.mean_diff_mm), cy: 24, r: 6, fill: color(5), stroke: "var(--surface)", "stroke-width": 2 }, svg);
+    el("text", { x: x(r.mean_diff_mm), y: 12, "text-anchor": "middle", style: "fill:var(--text-2)" }, svg).textContent = `${r.mean_diff_mm > 0 ? "+" : ""}${fmt(r.mean_diff_mm, 2)} mm`;
+  } else box.innerHTML = "";
+  const rl = { helps: "good", hurts: "critical", unclear: "none", early: "none", unknown: "none" }[r.state] || "none";
+  const rt = { helps: "Resolution helps", hurts: "AROME is worse", unclear: "No clear difference", early: "Provisional", unknown: "Not enough data" }[r.state] || r.state;
+  $("#gate-res").innerHTML = statusBadge(rl, rt) + ` <span class="muted">— ${esc(r.text)}${r.best_global ? `. AROME average error ${fmt(r.regional_mae_mm, 2)} mm against ${esc(modelName(r.best_global))} ${fmt(r.best_global_mae_mm, 2)} mm, over ${r.n} days` : ""}.</span>`;
+
+  const models = gt.models || [];
+  const order = STATE.models.length ? STATE.models : models.map(x => x.model);
+  $("#gate-models").innerHTML = models.length ? `<table class="data"><thead><tr><th>Model</th><th>Days</th><th>Average error, mm</th><th>Forecast ÷ observed</th><th>CSI (≥ ${gt.criteria.rain_day_mm} mm)</th></tr></thead><tbody>${
+    models.map(x => { const i = order.indexOf(x.model); return `<tr><td><span class="chip" style="background:${color(i < 0 ? 0 : i)}"></span>${esc(modelName(x.model))}</td><td>${x.n}</td><td>${fmt(x.mae_mm, 2)}</td><td>${x.bias_ratio == null ? "—" : Math.round(x.bias_ratio * 100) + "%"}</td><td>${fmt(x.csi, 2)}</td></tr>`; }).join("")
+  }</tbody></table>` : '<div class="empty">No day-ahead cases yet.</div>';
+
+  const c = gt.contrast;
+  if (!c) $("#gate-contrast").innerHTML = '<span class="muted">Needs a second station with a rain gauge in Home Assistant.</span>';
+  else if (c.ratio === undefined) $("#gate-contrast").innerHTML = `<span class="muted">${esc(c.text)}.</span>`;
+  else {
+    const [a, b] = c.stations;
+    $("#gate-contrast").innerHTML = `<span class="muted">Over ${c.n} common complete days, ${esc(a)} had <strong>${c.ratio == null ? "—" : Math.round(c.ratio * 100) + "%"}</strong> of ${esc(b)}'s rain. On days when either got ≥ ${gt.criteria.rain_day_mm} mm, the two disagreed (one wet, the other not) ${c.disagree_fraction == null ? "—" : Math.round(c.disagree_fraction * 100) + "%"} of the time. A big contrast means rain here depends on very local terrain: the case for a 1 km model, if a model can actually capture it.</span>`;
+  }
+}
+
 /* ---------- recent ---------- */
 function drawRecent(rc) {
   const c = $("#chart-recent");
@@ -778,6 +853,7 @@ function redraw() {
   if (LAST.fc) { drawNext(LAST.fc); drawDays(LAST.fc); }
   if (LAST.nc) drawNowcast(LAST.nc);
   drawConvergence();
+  drawGate();
   if (SAT.data) satFrame(SAT.i);
   if (LAST.rc) drawRecent(LAST.rc);
 }
@@ -786,6 +862,7 @@ async function load() {
     const [s, fc, rc, nc] = await Promise.all([getJSON("/api/summary"), getJSON("/api/forecast"), getJSON("/api/recent"), getJSON("/api/nowcast")]);
     drawSummary(s); LAST = { fc, rc, nc }; redraw();
     if (nc.enabled) getJSON("/api/satellite").then(drawSatellite).catch(() => {});
+    getJSON("/api/gate").then(drawGate).catch(e => { $("#gate-verdict").innerHTML = `<span class="muted">Gate tracker unavailable: ${esc(e.message)}</span>`; });
     getJSON("/api/convergence").then(drawConvergence).catch(e => { $("#chart-conv").innerHTML = `<div class="empty">Unavailable: ${esc(e.message)}</div>`; });
     reportsList();
     getJSON("/api/scores").then(sc => { STATE.scores = sc; STATE.thr = sc.threshold_mm; drawScores(); skillLine(); ncSkill(); }).catch(e => { $("#scores-table").innerHTML = `<div class="empty">Scores unavailable: ${esc(e.message)}</div>`; });

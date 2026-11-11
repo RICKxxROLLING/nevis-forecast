@@ -113,3 +113,17 @@ def test_run_window_totals_counts_only_the_window(db):
     df = db.run_window_totals(["m1"], "precipitation", T0, T0 + timedelta(hours=24), T0 - timedelta(days=1))
     assert len(df) == 3 and (df["hours"] == 24).all()
     assert df["total"].round(6).tolist() == [2.4, 4.8, 7.2]
+
+
+def test_forecast_values_near_keeps_only_runs_before_the_issue_hour(db):
+    def run(fetched, k):
+        r = {"provider": "open-meteo", "model": "m2", "latitude": 17.15, "longitude": -62.58, "fetched_at": fetched,
+             "model_init_time": None, "grid_latitude": 17.15, "grid_longitude": -62.58, "grid_elevation": 1.0,
+             "response_sha256": f"n{k}", "raw_gz": None}
+        db.insert_forecast_run(r, [("precipitation", fetched + timedelta(hours=h), 0.1) for h in range(1, 60)])
+    for k, hour in enumerate((3, 6, 11, 12, 13, 20)):
+        run(T0.replace(hour=hour), k)
+    df = db.load_forecast_values_near("m2", "precipitation", T0, T0 + timedelta(days=1), hour_utc=12, lookback_h=7)
+    hours = sorted({t.hour for t in df["fetched_at"]})
+    assert hours == [6, 11, 12]          # 13 and 20 are after the issue hour; 3 is too early
+    assert (df["valid_time"] <= df["fetched_at"] + timedelta(hours=32)).all()

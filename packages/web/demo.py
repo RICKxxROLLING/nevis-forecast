@@ -141,8 +141,21 @@ class DemoDatabase:
         g["model_init_time"] = g["fetched_at"].dt.floor("6h")
         return g[["model", "fetched_at", "model_init_time", "total", "hours"]].sort_values(["model", "fetched_at"])
 
+    def load_forecast_values_near(self, model, variable, start, end, hour_utc, lookback_h=7):
+        v = self.values[(self.values["model"] == model) & (self.values["variable"] == variable)
+                        & (self.values["fetched_at"] >= pd.Timestamp(start)) & (self.values["fetched_at"] < pd.Timestamp(end))]
+        h = v["fetched_at"].dt.hour
+        v = v[((hour_utc - h + 24) % 24) < lookback_h]
+        v = v[v["valid_time"] <= v["fetched_at"] + pd.Timedelta(hours=lookback_h + 25)]
+        return v[["fetched_at", "valid_time", "value"]].copy()
+
     def load_obs_hourly(self, key, start, end):
         o = self.obs
+        if key.startswith("pws2"):
+            # The leeward station: rain shadow — less rain, some showers missed.
+            rng = np.random.default_rng(5)
+            o = o.copy()
+            o["value"] = o["value"] * 0.55 * (rng.random(len(o)) > 0.3)
         return o[(o["hour_end"] > pd.Timestamp(start)) & (o["hour_end"] <= pd.Timestamp(end))].copy()
 
     def coverage_intervals(self, source, start, end):

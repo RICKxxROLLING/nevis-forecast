@@ -75,6 +75,8 @@ class WebData:
         self._scores: dict | None = None
         self._scores_at = 0.0
         self._lock = threading.Lock()
+        self._gate: dict | None = None
+        self._gate_at = 0.0
         self.tiles = getattr(db, "tiles", None)
         if self.tiles is None and self.nowcast_enabled:
             from nevis_forecast.goes.tiles import TileStore
@@ -422,6 +424,39 @@ class WebData:
             "frames": enc, "points": self._points(),
             "motion": {"frame_time": _iso(mo["frame_time"]) if mo else None, "arrows_kmh": arrows},
         }
+
+    # -- Phase 3 gate tracker --------------------------------------------------------
+
+    def gate(self, force: bool = False) -> dict:
+        ttl = 6 * 3600
+        with self._lock:
+            if not force and self._gate is not None and time.monotonic() - self._gate_at < ttl:
+                return self._gate
+            self._gate = self._compute_gate()
+            self._gate_at = time.monotonic()
+            return self._gate
+
+    def _compute_gate(self) -> dict:
+        from nevis_forecast.verify import gate as g
+
+        now = utcnow()
+        c = g.GateCriteria()
+        start = now - timedelta(days=400)
+        hourly = self.db.load_obs_hourly(self.rain_key, start, now)
+        regional = self.s.arome.model if self.s.arome is not None and self.s.arome.enabled else None
+        globals_ = list(self.s.open_meteo.models)
+        fc = {m: self.db.load_forecast_values_near(m, PRECIP, start, now, c.issue_hour_utc)
+              for m in globals_ + ([regional] if regional else [])}
+        primary = next((st.name for st in self.s.stations if st.rain_key == self.rain_key), self.rain_key)
+        second = next(((st.name, st.rain_key) for st in self.s.stations
+                       if st.rain_key and st.rain_key != self.rain_key), None)
+        second_data = (second[0], self.db.load_obs_hourly(second[1], start, now)) if second else None
+        out = g.evaluate(hourly, fc, globals_, regional, self.s.site.timezone, second_data, primary, c,
+                         phase2_built=False)
+        out["generated_at"] = now.isoformat()
+        out["rain_source"] = self.rain_key
+        out["interim_station"] = self.interim_station
+        return out
 
     # -- scores ---------------------------------------------------------------------
 

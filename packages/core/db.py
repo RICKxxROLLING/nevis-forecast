@@ -278,6 +278,29 @@ class Database:
             df["valid_time"] = pd.to_datetime(df["valid_time"], utc=True)
         return df
 
+    def load_forecast_values_near(self, model: str, variable: str, start: datetime, end: datetime,
+                                  hour_utc: int, lookback_h: int = 7) -> pd.DataFrame:
+        """Like load_forecast_values, but only runs fetched in the
+        `lookback_h` hours up to `hour_utc` each day, and only the values a
+        24 h window after that hour can use. Months of history stay cheap."""
+        with self.conn() as c, c.cursor() as cur:
+            cur.execute(
+                """
+                SELECT r.fetched_at, v.valid_time, v.value
+                FROM forecast_run r JOIN forecast_value v USING (run_id)
+                WHERE r.model = %s AND v.variable = %s AND r.fetched_at >= %s AND r.fetched_at < %s
+                  AND ((%s - EXTRACT(HOUR FROM r.fetched_at)::int + 24) %% 24) < %s
+                  AND v.valid_time <= r.fetched_at + make_interval(hours => %s)
+                ORDER BY r.fetched_at, v.valid_time
+                """,
+                (model, variable, start, end, hour_utc, lookback_h, lookback_h + 25),
+            )
+            df = pd.DataFrame(cur.fetchall(), columns=["fetched_at", "valid_time", "value"])
+        if not df.empty:
+            df["fetched_at"] = pd.to_datetime(df["fetched_at"], utc=True)
+            df["valid_time"] = pd.to_datetime(df["valid_time"], utc=True)
+        return df
+
     def has_run(self, model: str, init_time: datetime) -> bool:
         with self.conn() as c:
             return c.execute("SELECT 1 FROM forecast_run WHERE model = %s AND model_init_time = %s LIMIT 1",

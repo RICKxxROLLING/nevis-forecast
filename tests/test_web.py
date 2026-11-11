@@ -177,3 +177,11 @@ def test_convergence_verdicts():
     assert convergence_verdict([2.0], [20.0, 21.0])["state"] == "settled"             # within 25 % of a wet day
     assert convergence_verdict([2.5], [2.0, 3.0])["state"] == "shifting"
     assert convergence_verdict([8.0], [2.0, 3.0])["state"] == "unsettled"
+
+
+def test_gate_tracker_endpoint(client):
+    gt = client.get("/api/gate").json()
+    assert {it["name"] for it in gt["progress"]["items"]} >= {"complete days"}
+    assert gt["verdict"]["state"] in ("too_early", "leaning_away", "leaning_toward", "closed")   # never "open" without Phase 2
+    assert gt["phase2_built"] is False
+    assert any(m["model"] == "arome_antilles" for m in gt["models"])
