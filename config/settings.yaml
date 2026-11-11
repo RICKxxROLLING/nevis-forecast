@@ -26,35 +26,61 @@ home_assistant:
   #   daily_total  — accumulates and resets (utility_meter, "today" sensors)
   #   event        — state is a timestamp or label, stored as text
   #
-  # Entity IDs below are PLACEHOLDERS. As of 2026-11-11 no reachable Home
-  # Assistant exposes the Figtree cistern or Tempest; the gauge firmware is
-  # only visible as the `pool_level_test` rig. Confirm every ID against the
-  # Figtree instance before the first backfill — `nevis check-entities` does it.
+  # A key names ONE physical sensor for life. Never repoint a key at a
+  # different sensor — add a new key instead — or two gauges' readings get
+  # mixed into one series. The database refuses a key reused this way.
+  #
+  # Status 2026-11-11 (checked against Figtree HA): no Tempest and no cistern
+  # gauge are installed yet. Until they are, observations come from a nearby
+  # Weather Underground personal weather station.
   entities:
-    # Tempest. Build `rain_today` in HA as a utility_meter (daily cycle) over
-    # the Tempest precipitation sensor; the core integration's precipitation
+    # INTERIM — Weather Underground PWS ISAINT9262 ("Webbs Ground"), via the
+    # Wunderground integration in Figtree HA. NOT the house: rain on Nevis
+    # varies over a few km, so scores against this mean "rain near Figtree",
+    # not "rain into the tank". Check the station's position at
+    # wunderground.com/dashboard/pws/ISAINT9262 before trusting it.
+    - {key: pws_rain_today,      entity_id: sensor.isaint9262_precipitation_today,  kind: daily_total, quantity: rain}
+    - {key: pws_temperature,     entity_id: sensor.isaint9262_temperature,          kind: instant,     quantity: temperature}
+    - {key: pws_humidity,        entity_id: sensor.isaint9262_relative_humidity,    kind: instant,     quantity: percent}
+    # Reads ~29.3 inHg, which looks like station pressure, not sea level —
+    # expect a constant offset against pressure_msl.
+    - {key: pws_pressure,        entity_id: sensor.isaint9262_pressure,             kind: instant,     quantity: pressure}
+    - {key: pws_wind_speed,      entity_id: sensor.isaint9262_wind_speed,           kind: instant,     quantity: speed}
+    - {key: pws_wind_direction,  entity_id: sensor.isaint9262_wind_direction_degrees, kind: instant,   quantity: angle}
+    # Solar radiation left out: read 0 W/m² at 11:00 local on 2026-11-11 and
+    # had not changed since the previous evening — broken or not fitted.
+    # Units checked the same day: in, °F, %, inHg, mph, °.
+
+    # Tempest at the house — uncomment once installed, confirm IDs with
+    # `nevis check-entities`, then switch `pairing` below to these keys.
+    # Build `rain_today` in HA as a utility_meter (daily cycle) over the
+    # Tempest precipitation sensor; the core integration's precipitation
     # sensor is a 1-minute accumulation, not a total.
-    - {key: rain_today,        entity_id: sensor.tempest_rain_today,            kind: daily_total, quantity: rain}
-    - {key: precip_type,       entity_id: sensor.tempest_precipitation_type,    kind: event,       quantity: label}
-    - {key: wind_speed,        entity_id: sensor.tempest_wind_speed_average,    kind: instant,     quantity: speed}
-    - {key: wind_direction,    entity_id: sensor.tempest_wind_direction_average, kind: instant,    quantity: angle}
-    - {key: pressure,          entity_id: sensor.tempest_air_pressure,          kind: instant,     quantity: pressure}
-    - {key: humidity,          entity_id: sensor.tempest_humidity,              kind: instant,     quantity: percent}
-    - {key: temperature,       entity_id: sensor.tempest_temperature,           kind: instant,     quantity: temperature}
-    - {key: solar_radiation,   entity_id: sensor.tempest_irradiance,            kind: instant,     quantity: irradiance}
-    - {key: lightning_count,   entity_id: sensor.tempest_lightning_count,       kind: daily_total, quantity: count}
-    - {key: lightning_distance, entity_id: sensor.tempest_lightning_average_distance, kind: instant, quantity: distance}
-    # Cistern (ESPHome radar gauge). The firmware's test build names the
-    # catch sensor "Water added today"; the plan calls it "Water caught today".
-    - {key: cistern_volume,    entity_id: sensor.cistern_cistern_volume,        kind: instant,     quantity: volume}
-    - {key: cistern_usable_depth, entity_id: sensor.cistern_usable_depth,       kind: instant,     quantity: length}
-    - {key: cistern_caught_today, entity_id: sensor.cistern_water_added_today,  kind: daily_total, quantity: volume}
-    - {key: cistern_used_today, entity_id: sensor.cistern_water_used_today,     kind: daily_total, quantity: volume}
-    - {key: cistern_net_flow,  entity_id: sensor.cistern_cistern_net_flow,      kind: instant,     quantity: flow}
-    - {key: cistern_water_depth, entity_id: sensor.cistern_water_depth,         kind: instant,     quantity: length}
+    # - {key: rain_today,        entity_id: sensor.tempest_rain_today,            kind: daily_total, quantity: rain}
+    # - {key: precip_type,       entity_id: sensor.tempest_precipitation_type,    kind: event,       quantity: label}
+    # - {key: wind_speed,        entity_id: sensor.tempest_wind_speed_average,    kind: instant,     quantity: speed}
+    # - {key: wind_direction,    entity_id: sensor.tempest_wind_direction_average, kind: instant,    quantity: angle}
+    # - {key: pressure,          entity_id: sensor.tempest_air_pressure,          kind: instant,     quantity: pressure}
+    # - {key: humidity,          entity_id: sensor.tempest_humidity,              kind: instant,     quantity: percent}
+    # - {key: temperature,       entity_id: sensor.tempest_temperature,           kind: instant,     quantity: temperature}
+    # - {key: solar_radiation,   entity_id: sensor.tempest_irradiance,            kind: instant,     quantity: irradiance}
+    # - {key: lightning_count,   entity_id: sensor.tempest_lightning_count,       kind: daily_total, quantity: count}
+    # - {key: lightning_distance, entity_id: sensor.tempest_lightning_average_distance, kind: instant, quantity: distance}
+
+    # Cistern (ESPHome radar gauge) — uncomment once installed at Figtree.
+    # The firmware's test build names the catch sensor "Water added today".
+    # The catchment ratio needs these AND the Tempest `rain_today`; until
+    # both exist the catchment job skips itself and says why.
+    # - {key: cistern_volume,    entity_id: sensor.cistern_cistern_volume,        kind: instant,     quantity: volume}
+    # - {key: cistern_usable_depth, entity_id: sensor.cistern_usable_depth,       kind: instant,     quantity: length}
+    # - {key: cistern_caught_today, entity_id: sensor.cistern_water_added_today,  kind: daily_total, quantity: volume}
+    # - {key: cistern_used_today, entity_id: sensor.cistern_water_used_today,     kind: daily_total, quantity: volume}
+    # - {key: cistern_net_flow,  entity_id: sensor.cistern_cistern_net_flow,      kind: instant,     quantity: flow}
+    # - {key: cistern_water_depth, entity_id: sensor.cistern_water_depth,         kind: instant,     quantity: length}
   # Drops in a daily_total smaller than this (in the sensor's own unit) are
   # treated as sensor noise, larger drops as a reset.
   reset_noise_tolerance:
+    pws_rain_today: 0.0
     rain_today: 0.0
     lightning_count: 0.0
     cistern_caught_today: 2.0
@@ -100,13 +126,16 @@ open_meteo:
 
 # Which Open-Meteo variables pair with which observation, after both are put
 # in canonical units (mm, °C, hPa, m/s, %, degrees).
+# INTERIM: paired with the ISAINT9262 weather station. When the Tempest is
+# installed, switch these to rain_today / temperature / humidity / pressure /
+# wind_speed / wind_direction. Verification reports name the key they used.
 pairing:
-  precipitation: rain_today
-  temperature_2m: temperature
-  relative_humidity_2m: humidity
-  pressure_msl: pressure
-  wind_speed_10m: wind_speed
-  wind_direction_10m: wind_direction
+  precipitation: pws_rain_today
+  temperature_2m: pws_temperature
+  relative_humidity_2m: pws_humidity
+  pressure_msl: pws_pressure
+  wind_speed_10m: pws_wind_speed
+  wind_direction_10m: pws_wind_direction
 
 verification:
   # "Measurable rain". Tempest resolves ~0.01 mm but has a haptic sensor that

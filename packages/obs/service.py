@@ -20,13 +20,13 @@ from nevis_forecast.verify import gaps as gapmod
 from nevis_forecast.verify import report
 
 from . import openmeteo
-from .ha_client import HATokenError
+from .ha_client import HAError
 from .ingest import Ingestor
 
 log = logging.getLogger(__name__)
 
 EXIT_DISK = 3
-EXIT_TOKEN = 4
+LIVE_RETRY_S = 600
 
 
 class DiskLow(RuntimeError):
@@ -105,15 +105,26 @@ class Service:
         check_disk(self.s)
         self.db.init_schema()
         self.db.sync_pairing(self.s.pairing)
-        ingestor = Ingestor.from_env(self.s, self.db, self.secrets)
+        try:
+            ingestor = Ingestor.from_env(self.s, self.db, self.secrets)
+            ingestor.on_status = lambda ok, detail: self._record("ha_live", ok, detail)
+        except RuntimeError as e:
+            # No HA config at all: still log forecasts, which need none.
+            log.critical("Home Assistant ingest disabled: %s. Forecast logging continues.", e)
+            self._record("ha_live", False, str(e))
+            ingestor = None
 
         sched = AsyncIOScheduler(timezone="UTC")
         sched.add_job(self._job, "cron", minute=self.s.open_meteo.fetch_minute,
                       args=["forecasts", log_forecasts, self.s, self.db], id="forecasts")
-        sched.add_job(self._job, "cron", minute="*/15",
-                      args=["rollup", lambda: ingestor.rollup(utcnow() - timedelta(hours=72), utcnow())], id="rollup")
-        sched.add_job(self._job, "cron", hour=4, minute=20,
-                      args=["catchment", lambda: ingestor.catchment().as_dict()], id="catchment")
+        # One round at start too, so a fresh deploy is visibly working within
+        # a minute rather than at the next scheduled minute.
+        sched.add_job(self._job, args=["forecasts", log_forecasts, self.s, self.db], id="forecasts_now")
+        if ingestor is not None:
+            sched.add_job(self._job, "cron", minute="*/15",
+                          args=["rollup", lambda: ingestor.rollup(utcnow() - timedelta(hours=72), utcnow())], id="rollup")
+            sched.add_job(self._job, "cron", hour=4, minute=20,
+                          args=["catchment", lambda: ingestor.catchment().as_dict()], id="catchment")
         sched.add_job(self._job, "cron", hour=5, minute=0,
                       args=["gaps", lambda: self._log_gaps()], id="gaps")
         sched.add_job(self._job, "cron", day_of_week="mon", hour=6, minute=0,
@@ -121,21 +132,34 @@ class Service:
                       id="verify")
         sched.start()
 
-        live = asyncio.create_task(ingestor.run_live(self.stop))
-        stopper = asyncio.create_task(self.stop.wait())
-        done, _ = await asyncio.wait({live, stopper}, return_when=asyncio.FIRST_COMPLETED)
-        if live in done and live.exception() is not None:
-            exc = live.exception()
-            if isinstance(exc, HATokenError):
-                log.critical("%s", exc)
-                self.exit_code = EXIT_TOKEN
-            else:
-                log.critical("live ingest crashed: %r", exc)
-                self.exit_code = 1
-        self.stop.set()
-        live.cancel()
+        live = asyncio.create_task(self.supervise_live(ingestor)) if ingestor is not None else None
+        await self.stop.wait()
+        if live is not None:
+            live.cancel()
         sched.shutdown(wait=False)
         return self.exit_code
+
+    async def supervise_live(self, ingestor, retry_s: float = LIVE_RETRY_S) -> None:
+        """Keep live HA ingest running without ever taking the scheduler
+        down with it. Forecast logging needs nothing from Home Assistant, and
+        every hour it misses is lost for good, so an HA problem — missing
+        entities, a rejected token, the VPN down — is logged at CRITICAL and
+        recorded in status.json, then retried, while forecasts keep logging."""
+        while not self.stop.is_set():
+            try:
+                await ingestor.run_live(self.stop)
+            except asyncio.CancelledError:
+                raise
+            except HAError as e:
+                log.critical("live HA ingest down, retrying in %.0f min: %s", retry_s / 60, e)
+                self._record("ha_live", False, str(e))
+            except Exception as e:
+                log.critical("live HA ingest crashed, retrying in %.0f min: %r", retry_s / 60, e, exc_info=True)
+                self._record("ha_live", False, repr(e))
+            try:
+                await asyncio.wait_for(self.stop.wait(), timeout=retry_s)
+            except asyncio.TimeoutError:
+                pass
 
     def _log_gaps(self) -> str:
         r = gap_report(self.s, self.db, self.s.gaps.default_days)

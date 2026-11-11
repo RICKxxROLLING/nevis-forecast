@@ -151,10 +151,11 @@ def markdown_to_html(md: str, title: str) -> str:
 def run(settings: Settings, db: Database, start: datetime, end: datetime, out_dir: str | None = None) -> tuple[str, Path | None]:
     rain_key = settings.pairing.get("precipitation", RAIN_KEY)
     hourly = db.load_obs_hourly(rain_key, start, end)
-    notes = []
+    notes = [f"Observed rain from `{rain_key}`"
+             + (" — a nearby weather station, not the house gauge." if rain_key.startswith("pws_") else ".")]
     if hourly.empty:
         notes.append(f"No hourly observations for `{rain_key}` in this period — nothing can be scored. "
-                     "Is the Tempest installed and the utility_meter feeding it?")
+                     "Check that the sensor is reporting and that `nevis rollup` has run.")
         md = render_markdown({}, settings, start, end, notes)
     else:
         if (~hourly["complete"]).mean() > 0.01:

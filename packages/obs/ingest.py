@@ -33,6 +33,14 @@ def history_to_rows(history: dict[str, list[tuple[datetime, str]]], series_ids: 
     return rows
 
 
+CATCHMENT_KEYS = ("rain_today", "cistern_caught_today", "cistern_volume")
+
+
+def catchment_missing_keys(ha) -> list[str]:
+    have = {e.key for e in ha.entities}
+    return [k for k in CATCHMENT_KEYS if k not in have]
+
+
 class Ingestor:
     def __init__(self, settings: Settings, db: Database, client: HAClient, base_url: str, token: str):
         self.s = settings
@@ -42,6 +50,9 @@ class Ingestor:
         self._base_url = base_url
         self._token = token
         self.series_ids: dict[str, int] = {}
+        # Called with (ok, detail) when live ingest connects; lets the service
+        # clear a stale failure from status.json.
+        self.on_status = lambda ok, detail: None
 
     @classmethod
     def from_env(cls, settings: Settings, db: Database, secrets: Secrets | None = None) -> "Ingestor":
@@ -110,6 +121,7 @@ class Ingestor:
                 b0, b1 = backfill_window(last, now, margin, initial_lookback)
                 log.info("live connected; backfilling %s → %s", b0.isoformat(), b1.isoformat())
                 await asyncio.to_thread(self.backfill, b0, b1)
+                self.on_status(True, f"connected; backfilled from {b0.isoformat()}")
                 state["flusher"] = asyncio.create_task(self._flush_loop(buffer, state["cov"]))
 
             try:
@@ -178,6 +190,13 @@ class Ingestor:
         return n
 
     def catchment(self, days: int = 365) -> catch.Estimate:
+        """Needs the HOUSE rain gauge and the cistern — never a nearby
+        station, whose rain is not the rain on this roof."""
+        missing = catchment_missing_keys(self.ha)
+        if missing:
+            return catch.Estimate(None, 0, None, None,
+                                  f"skipped: needs {', '.join(missing)} in settings.yaml "
+                                  "(house Tempest and cistern gauge)")
         end = utcnow()
         start = end - timedelta(days=days)
         meta = self.db.series_meta(self.ha.source_name).set_index("key")

@@ -19,6 +19,21 @@ def _db(secrets: Secrets):
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Expected failures (HA unreachable, bad token, missing entities, bad
+    config) print one clear message, not a traceback. Use -v for the trace."""
+    from nevis_forecast.obs.ha_client import HAError
+
+    verbose = argv is not None and ("-v" in argv or "--verbose" in argv) or "-v" in sys.argv or "--verbose" in sys.argv
+    try:
+        return _main(argv)
+    except (HAError, RuntimeError, ValueError, FileNotFoundError) as e:
+        if verbose:
+            raise
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+
+
+def _main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="nevis", description="Nevis hyperlocal forecast — Phase 0")
     p.add_argument("--config", help="path to settings.yaml (default: $NEVIS_CONFIG)")
     p.add_argument("-v", "--verbose", action="store_true")

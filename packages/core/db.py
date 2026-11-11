@@ -60,6 +60,15 @@ class Database:
 
     def upsert_series(self, source: str, spec: EntitySpec, unit: str | None) -> int:
         with self.conn() as c:
+            clash = c.execute(
+                "SELECT entity_id FROM obs_series WHERE source = %s AND key = %s AND entity_id <> %s",
+                (source, spec.key, spec.entity_id),
+            ).fetchone()
+            if clash:
+                raise ValueError(
+                    f"key {spec.key!r} already holds data from {clash[0]}; pointing it at "
+                    f"{spec.entity_id} would mix two sensors in one series. Use a new key."
+                )
             row = c.execute(
                 """
                 INSERT INTO obs_series (source, key, entity_id, kind, quantity, unit)

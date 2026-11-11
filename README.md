@@ -22,7 +22,7 @@ What has been checked and what hasn't:
 - Unit tests (33) pass, covering resets and noise in daily totals, hourly rollup completeness, coverage gaps, an expired-token error, clock skew, per-model failure isolation, no-leakage climatology, scores, and catchment-ratio recovery with overflow exclusion.
 - The live Open-Meteo API was exercised for all 5 configured models (2026-11-11). All returned 96 h of complete hourly data, about 1.7 KB gzipped per fetch.
 - The database integration tests (idempotent backfill, the pairs-by-lead query) only run where TimescaleDB is available. CI runs them on every push.
-- **Not yet run against Figtree Home Assistant.** No reachable HA instance exposes the cistern or a Figtree Tempest, so every entity ID in `config/settings.yaml` is a placeholder. Run `nevis check-entities` first.
+- **Interim observations come from a nearby weather station.** As of 2026-11-11 Figtree HA has no Tempest and no cistern gauge. Until they're installed, rain, wind, pressure, humidity and temperature come from the Weather Underground station ISAINT9262. That station is not the house, so its scores mean "rain near Figtree". The catchment ratio needs the house gauges and skips itself until they exist. The Tempest and cistern entries are already in `settings.yaml`, commented out.
 
 ## How Phase 0 works
 
@@ -89,7 +89,7 @@ Every push to `main` builds the image and publishes it to `ghcr.io/rickxxrolling
 | `nevis verify [--days 90]` | scores persistence, climatology and each raw model; writes Markdown and HTML |
 | `nevis run` | runs the service: live ingest plus scheduled jobs |
 
-Exit codes for `run`: `3` means the disk is low or full, `4` means HA rejected the token. Both stop the service on purpose, so the failure is loud.
+Exit code `3` from `run` means the disk is low or full, which stops the service on purpose. Home Assistant problems (missing entities, a rejected token, the VPN down) do **not** stop it: they are logged at CRITICAL, recorded under `ha_live` in `/data/status.json`, and retried every 10 minutes, while forecast logging carries on.
 
 Example query for pairs at a 24 h lead:
 
@@ -111,6 +111,6 @@ Set `NEVIS_TEST_DSN` to run the database tests against a TimescaleDB instance.
 ## Open items
 
 1. Exact Figtree House coordinates (in `.env`), and roof catchment area.
-2. Real Figtree entity IDs; every ID in `settings.yaml` is a placeholder.
+2. Install the Tempest and the cistern gauge at Figtree. Then uncomment their entries, confirm the IDs with `nevis check-entities`, and switch `pairing` to the house keys.
 3. Phase 0 acceptance is still pending: 14 consecutive days under 1% missing, from the gap report.
 4. Alerting is only log lines and `/data/status.json` so far. The `/health` endpoint for Uptime Kuma comes with the web package in Phase 1.
