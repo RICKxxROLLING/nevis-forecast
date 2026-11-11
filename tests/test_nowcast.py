@@ -292,12 +292,13 @@ def test_mqtt_against_a_real_broker(clear):
 
     got, done = {}, threading.Event()
     sub = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
+    want = {f"{s.mqtt.base_topic}/{t}" for t in ("status", "state", "attributes", "nowcast/availability")}
     sub.on_message = lambda c, u, m: (got.__setitem__(m.topic, m.payload.decode()),
-                                     done.set() if len(got) >= 5 else None)
+                                     done.set() if want <= set(got) else None)
     sub.connect(host, int(port))
     sub.subscribe(f"{s.mqtt.base_topic}/#")
     sub.loop_start()
-    done.wait(5)
+    assert done.wait(10), f"missing retained topics: {want - set(got)}"
     assert got[f"{s.mqtt.base_topic}/status"] == "online"
     assert json.loads(got[f"{s.mqtt.base_topic}/state"])["rain_prob_1h"] == 0   # clear sky: dry
     assert got[f"{s.mqtt.base_topic}/nowcast/availability"] == "online"
