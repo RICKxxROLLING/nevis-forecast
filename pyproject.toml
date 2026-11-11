@@ -17,6 +17,8 @@ dependencies = [
     "pandas>=2.2",
     "numpy>=2",
     "apscheduler>=3.10,<4",
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
 ]
 
 [project.optional-dependencies]
@@ -28,11 +30,12 @@ nevis = "nevis_forecast.cli:main"
 # Each phase lives in its own folder under packages/, all under one import
 # namespace so nothing collides with generic names like `obs` or `verify`.
 [tool.setuptools]
-package-dir = { "nevis_forecast" = "packages/core", "nevis_forecast.obs" = "packages/obs", "nevis_forecast.verify" = "packages/verify" }
-packages = ["nevis_forecast", "nevis_forecast.obs", "nevis_forecast.verify"]
+package-dir = { "nevis_forecast" = "packages/core", "nevis_forecast.obs" = "packages/obs", "nevis_forecast.verify" = "packages/verify", "nevis_forecast.web" = "packages/web" }
+packages = ["nevis_forecast", "nevis_forecast.obs", "nevis_forecast.verify", "nevis_forecast.web"]
 
 [tool.setuptools.package-data]
 nevis_forecast = ["schema.sql"]
+"nevis_forecast.web" = ["static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,0 +1,485 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nevis Forecast</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f7; --surface: #fcfcfb; --text: #0b0b0b; --text-2: #52514e; --muted: #898781;
+  --grid: #e1e0d9; --axis: #c3c2b7; --ring: rgba(11,11,11,0.10);
+  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --s5: #e87ba4;
+  --good: #0ca30c; --warning: #fab219; --serious: #ec835a; --critical: #d03b3b; --good-text: #006300;
+  --wash: rgba(137,135,129,0.14); --banner: #fff6e0; --banner-border: #f1d58a;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --page: #0d0d0d; --surface: #1a1a19; --text: #f0efec; --text-2: #c3c2b7; --muted: #898781;
+    --grid: #2c2c2a; --axis: #383835; --ring: rgba(255,255,255,0.10);
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181;
+    --good-text: #0ca30c; --wash: rgba(137,135,129,0.18); --banner: #2a2414; --banner-border: #5c4a17;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0d0d0d; --surface: #1a1a19; --text: #f0efec; --text-2: #c3c2b7; --muted: #898781;
+  --grid: #2c2c2a; --axis: #383835; --ring: rgba(255,255,255,0.10);
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181;
+  --good-text: #0ca30c; --wash: rgba(137,135,129,0.18); --banner: #2a2414; --banner-border: #5c4a17;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--text);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1120px; margin: 0 auto; padding: 20px 16px 48px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; margin-bottom: 14px; }
+h1 { font-size: 20px; font-weight: 600; margin: 0; }
+h2 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
+.sub { color: var(--text-2); margin: 0 0 12px; }
+.muted { color: var(--muted); }
+.banner { background: var(--banner); border: 1px solid var(--banner-border); border-radius: 8px;
+  padding: 8px 12px; margin: 0 0 12px; }
+.card { background: var(--surface); border: 1px solid var(--ring); border-radius: 10px; padding: 16px; margin-bottom: 14px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 10px; margin-bottom: 14px; }
+@media (max-width: 480px) { .tile .value { font-size: 18px; } .tile { padding: 10px 12px; } }
+.tile { background: var(--surface); border: 1px solid var(--ring); border-radius: 10px; padding: 12px 14px; }
+.tile .label { color: var(--text-2); font-size: 13px; }
+.tile .value { font-size: 22px; font-weight: 600; margin: 2px 0; }
+.tile .detail { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; }
+.status svg { flex: none; }
+.chart { position: relative; width: 100%; }
+.chart svg { display: block; width: 100%; overflow: visible; }
+.chart text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.grid line { stroke: var(--grid); stroke-width: 1; }
+.baseline { stroke: var(--axis); stroke-width: 1; }
+.tip { position: absolute; pointer-events: none; background: var(--surface); color: var(--text);
+  border: 1px solid var(--ring); border-radius: 8px; padding: 8px 10px; font-size: 12px;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.12); white-space: nowrap; display: none; z-index: 2; }
+.tip .k { display: inline-block; width: 10px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+.tip .sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+.tip td { padding: 1px 0; } .tip td.n { text-align: right; padding-left: 14px; font-variant-numeric: tabular-nums; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 8px; color: var(--text-2); font-size: 12px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.legend i.line { height: 3px; width: 14px; }
+.legend i.wash { background: var(--wash); }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.seg { display: inline-flex; border: 1px solid var(--ring); border-radius: 8px; overflow: hidden; }
+.seg button { background: none; border: 0; color: var(--text-2); padding: 5px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--wash); color: var(--text); font-weight: 600; }
+table.data { border-collapse: collapse; width: 100%; font-size: 13px; }
+table.data th, table.data td { padding: 6px 8px; border-bottom: 1px solid var(--grid); text-align: right; font-variant-numeric: tabular-nums; }
+table.data th { color: var(--text-2); font-weight: 600; font-size: 12px; }
+table.data th:first-child, table.data td:first-child { text-align: left; }
+.scroll { overflow-x: auto; }
+.chip { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.models { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 12px; color: var(--text-2); margin-top: 8px; }
+.skill { font-size: 13px; color: var(--text-2); margin: 0 0 10px; }
+a { color: var(--s1); }
+footer { color: var(--muted); font-size: 12px; margin-top: 20px; }
+.empty { color: var(--muted); padding: 24px 0; text-align: center; }
+.hidden { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 id="title">Nevis forecast</h1>
+    <span class="muted" id="phase"></span>
+  </header>
+  <div id="banners"></div>
+
+  <section class="tiles" id="tiles" aria-label="System health"></section>
+
+  <section class="card" aria-labelledby="h-next">
+    <h2 id="h-next">Rain forecast, next 4 days</h2>
+    <p class="sub" id="next-sub">Raw model output, uncorrected. Line: median of the models. Band: range across them.</p>
+    <p class="skill" id="next-skill"></p>
+    <div class="legend"><span><i class="line" style="background:var(--s1)"></i>Median, mm per hour</span><span><i class="wash"></i>Range across models</span></div>
+    <div class="chart" id="chart-next"></div>
+    <div class="models" id="next-models"></div>
+  </section>
+
+  <section class="card" aria-labelledby="h-days">
+    <div class="row">
+      <div><h2 id="h-days">Daily totals by model</h2>
+        <p class="sub" style="margin:0">Local days (AST); * or "part" marks a day only partly covered. Spread between models is a rough guide to uncertainty, not a probability.</p></div>
+      <div class="seg" role="group" aria-label="View"><button aria-pressed="true" data-view="chart">Chart</button><button aria-pressed="false" data-view="table">Table</button></div>
+    </div>
+    <div class="legend" id="days-legend"></div>
+    <div class="chart" id="chart-days"></div>
+    <div class="scroll hidden" id="table-days"></div>
+  </section>
+
+  <section class="card" aria-labelledby="h-recent">
+    <h2 id="h-recent">Last 7 days, observed against forecast</h2>
+    <p class="sub" id="recent-sub"></p>
+    <div class="legend"><span><i style="background:var(--s1)"></i>Observed, mm per hour</span><span><i class="line" style="background:var(--s2)"></i>Model median, issued at least 24 h ahead</span><span><i class="wash"></i>Not fully observed</span></div>
+    <div class="chart" id="chart-recent"></div>
+  </section>
+
+  <section class="card" aria-labelledby="h-scores">
+    <div class="row">
+      <div><h2 id="h-scores">Scores against baselines</h2>
+        <p class="sub" style="margin:0" id="scores-sub"></p></div>
+      <div class="seg" role="group" aria-label="Window" id="score-windows"></div>
+    </div>
+    <div class="scroll" id="scores-table"></div>
+    <p class="muted" style="font-size:12px;margin:10px 0 0">CSI: how many rain events were caught, net of false alarms (1 is perfect). A forecast beats persistence when its CSI is above the persistence column on the same cases. BSS above 0 beats climatology.</p>
+  </section>
+
+  <section class="card" aria-labelledby="h-reports">
+    <h2 id="h-reports">Weekly verification reports</h2>
+    <div id="reports"></div>
+  </section>
+
+  <footer>
+    Not built yet: satellite loop, motion vectors and the 0–3 h nowcast (Phase 1); bias-corrected day-ahead forecasts (Phase 2).
+    · <a href="/health">/health</a> · <a href="/api/docs">API</a>
+    · <span id="updated"></span>
+  </footer>
+</main>
+<div class="tip" id="tip"></div>
+
+<script>
+"use strict";
+const SERIES = ["--s1", "--s2", "--s3", "--s4", "--s5"];
+const $ = (s) => document.querySelector(s);
+const NS = "http://www.w3.org/2000/svg";
+let TZ = "America/St_Kitts";
+let STATE = { scores: null, window: "day1_24h", models: [] };
+
+function el(tag, attrs = {}, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function h(html) { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstChild; }
+function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c])); }
+function color(i) { return `var(${SERIES[i % SERIES.length]})`; }
+function fmt(x, d = 1) { return x == null ? "—" : Number(x).toFixed(d); }
+function ago(min) {
+  if (min == null) return "never";
+  if (min < 1) return "just now";
+  if (min < 90) return `${Math.round(min)} min ago`;
+  if (min < 48 * 60) return `${(min / 60).toFixed(1)} h ago`;
+  return `${Math.round(min / 1440)} days ago`;
+}
+const fmtHour = (iso) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, weekday: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
+const fmtDay = (iso) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, weekday: "short", day: "numeric", month: "short" }).format(new Date(iso));
+const fmtDayShort = (iso) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, weekday: "short", day: "numeric" }).format(new Date(iso));
+const localHour = (iso) => Number(new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", hourCycle: "h23" }).format(new Date(iso)));
+const modelName = (m) => m.replace("_seamless", "").replace("ecmwf_ifs025", "ECMWF IFS").replace(/^gfs$/, "GFS").replace(/^icon$/, "ICON").replace(/^ukmo$/, "UKMO").replace(/^meteofrance$/, "Météo-France");
+
+function statusBadge(level, text) {
+  const c = { good: "var(--good)", warning: "var(--warning)", serious: "var(--serious)", critical: "var(--critical)", none: "var(--muted)" }[level];
+  const icon = {
+    good: '<path d="M3.5 7.5l2.5 2.5 5-5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+    warning: '<path d="M7 3.5v4.5M7 10.5v.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+    serious: '<path d="M7 3.5v4.5M7 10.5v.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+    critical: '<path d="M4.5 4.5l5 5M9.5 4.5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+    none: '<path d="M4 7h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  }[level];
+  return `<span class="status"><svg width="16" height="16" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="7" fill="${c}"/><g style="color:${level === "warning" ? "#0b0b0b" : "#fff"}">${icon}</g></svg>${esc(text)}</span>`;
+}
+
+function niceMax(v) {
+  if (!(v > 0)) return 1;
+  const p = Math.pow(10, Math.floor(Math.log10(v)));
+  for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p;
+  return 10 * p;
+}
+function ticks(max) { const step = max / 4; return [0, 1, 2, 3, 4].map(i => +(i * step).toFixed(3)); }
+
+/* ---------- tooltip ---------- */
+const tip = $("#tip");
+function showTip(container, x, y, html) {
+  tip.innerHTML = html; tip.style.display = "block";
+  const r = container.getBoundingClientRect();
+  const tw = tip.offsetWidth, th = tip.offsetHeight;
+  let left = r.left + window.scrollX + x + 14;
+  if (left + tw > window.scrollX + document.documentElement.clientWidth - 8) left = r.left + window.scrollX + x - tw - 14;
+  let top = r.top + window.scrollY + y - th - 10;
+  if (top < window.scrollY + 4) top = r.top + window.scrollY + y + 14;
+  tip.style.left = `${Math.max(8, left)}px`; tip.style.top = `${top}px`;
+}
+function hideTip() { tip.style.display = "none"; }
+
+/* ---------- generic time chart frame ---------- */
+function frame(container, n, yMax, xLabels, height = 220) {
+  container.innerHTML = "";
+  const W = container.clientWidth || 800, H = height;
+  const m = { l: 36, r: 8, t: 8, b: 26 };
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img" }, container);
+  const iw = W - m.l - m.r, ih = H - m.t - m.b;
+  const x = (i) => m.l + (i + 0.5) * iw / n;
+  const y = (v) => m.t + ih - (v / yMax) * ih;
+  const g = el("g", { class: "grid" }, svg);
+  for (const t of ticks(yMax)) {
+    if (t > 0) el("line", { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t) }, g);
+    const tx = el("text", { x: m.l - 6, y: y(t) + 4, "text-anchor": "end" }, svg); tx.textContent = t;
+  }
+  const perDay = iw / n * 24;
+  let lastX = -1e9;
+  for (const [i, iso, major] of xLabels) {
+    const px = m.l + i * iw / n;
+    if (major) el("line", { x1: px, x2: px, y1: m.t, y2: m.t + ih }, g);
+    const label = perDay < 90 ? fmtDayShort(iso) : fmtDay(iso);
+    if (px - lastX < label.length * 6.2 + 8) continue;  // would collide with the previous label
+    const tx = el("text", { x: px + 4, y: H - 8 }, svg); tx.textContent = label;
+    lastX = px;
+  }
+  el("line", { class: "baseline", x1: m.l, x2: W - m.r, y1: y(0), y2: y(0) }, svg);
+  return { svg, W, H, m, iw, ih, x, y, n };
+}
+function dayLabels(hours) {
+  const out = [];
+  hours.forEach((hr, i) => { if (localHour(hr.t) === 1 || i === 0) out.push([i, hr.t, i !== 0]); });
+  // Avoid overlapping a partial first label with the next day.
+  if (out.length > 1 && out[1][0] - out[0][0] < 10) out.shift();
+  return out;
+}
+function crosshair(container, f, onIndex) {
+  const line = el("line", { x1: 0, x2: 0, y1: f.m.t, y2: f.m.t + f.ih, stroke: "var(--axis)", "stroke-width": 1, visibility: "hidden" }, f.svg);
+  const hit = el("rect", { x: f.m.l, y: 0, width: f.iw, height: f.H, fill: "transparent" }, f.svg);
+  const move = (ev) => {
+    const r = f.svg.getBoundingClientRect();
+    const px = (ev.clientX - r.left) * (f.W / r.width);
+    const i = Math.max(0, Math.min(f.n - 1, Math.floor((px - f.m.l) / (f.iw / f.n))));
+    line.setAttribute("x1", f.x(i)); line.setAttribute("x2", f.x(i)); line.setAttribute("visibility", "visible");
+    const html = onIndex(i);
+    if (html) showTip(container, f.x(i) * (r.width / f.W), (ev.clientY - r.top), html); else hideTip();
+  };
+  hit.addEventListener("pointermove", move);
+  hit.addEventListener("pointerleave", () => { line.setAttribute("visibility", "hidden"); hideTip(); });
+}
+function linePath(pts) {
+  let d = "", pen = false;
+  for (const [px, py] of pts) {
+    if (py == null) { pen = false; continue; }
+    d += (pen ? "L" : "M") + px.toFixed(1) + "," + py.toFixed(1); pen = true;
+  }
+  return d;
+}
+function roundTopBar(x0, w, yTop, yBase) {
+  const hgt = yBase - yTop; if (hgt <= 0) return "";
+  const r = Math.min(4, w / 2, hgt);
+  return `M${x0},${yBase}V${yTop + r}Q${x0},${yTop} ${x0 + r},${yTop}H${x0 + w - r}Q${x0 + w},${yTop} ${x0 + w},${yTop + r}V${yBase}Z`;
+}
+
+/* ---------- next 4 days ---------- */
+function drawNext(fc) {
+  const c = $("#chart-next");
+  const hrs = fc.hours;
+  if (!hrs.length || !fc.models.length) { c.innerHTML = '<div class="empty">No forecasts logged yet.</div>'; return; }
+  const yMax = niceMax(Math.max(0.5, ...hrs.map(x => x.max ?? 0)));
+  const f = frame(c, hrs.length, yMax, dayLabels(hrs));
+  const band = [];
+  hrs.forEach((x, i) => { if (x.max != null) band.push([f.x(i), f.y(x.max)]); });
+  for (let i = hrs.length - 1; i >= 0; i--) if (hrs[i].min != null) band.push([f.x(i), f.y(hrs[i].min)]);
+  if (band.length) el("path", { d: "M" + band.map(p => p.map(v => v.toFixed(1)).join(",")).join("L") + "Z", fill: "var(--s1)", "fill-opacity": 0.1 }, f.svg);
+  el("path", { d: linePath(hrs.map((x, i) => [f.x(i), x.median == null ? null : f.y(x.median)])), fill: "none", stroke: "var(--s1)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, f.svg);
+  // Label the wettest hour only.
+  let iMax = -1; hrs.forEach((x, i) => { if (x.median != null && (iMax < 0 || x.median > hrs[iMax].median)) iMax = i; });
+  if (iMax >= 0 && hrs[iMax].median > 0) {
+    el("circle", { cx: f.x(iMax), cy: f.y(hrs[iMax].median), r: 4, fill: "var(--s1)", stroke: "var(--surface)", "stroke-width": 2 }, f.svg);
+    const t = el("text", { x: f.x(iMax), y: f.y(hrs[iMax].median) - 10, "text-anchor": "middle", style: "fill:var(--text-2)" }, f.svg);
+    t.textContent = `${fmt(hrs[iMax].median, 1)} mm`;
+  }
+  crosshair(c, f, (i) => {
+    const x = hrs[i];
+    let rows = `<tr><td><span class="k" style="background:var(--s1)"></span>Median</td><td class="n">${fmt(x.median, 2)} mm</td></tr>`;
+    rows += `<tr><td class="muted">Range</td><td class="n">${fmt(x.min, 2)}–${fmt(x.max, 2)}</td></tr>`;
+    fc.models.forEach((m, mi) => {
+      const p = x.prob_by_model[m.model];
+      rows += `<tr><td><span class="sw" style="background:${color(mi)}"></span>${esc(modelName(m.model))}</td><td class="n">${fmt(x.by_model[m.model], 2)}${p != null ? ` · ${p}%` : ""}</td></tr>`;
+    });
+    return `<div style="font-weight:600;margin-bottom:4px">${esc(fmtHour(x.t))} AST</div><table>${rows}</table>`;
+  });
+  $("#next-models").innerHTML = fc.models.map((m, mi) =>
+    `<span><span class="chip" style="background:${color(mi)}"></span>${esc(modelName(m.model))}: fetched ${esc(ago(m.age_min))}${m.model_init_time ? `, run ${esc(m.model_init_time.slice(11, 13))}Z` : ""}</span>`).join("");
+}
+
+/* ---------- daily totals ---------- */
+function drawDays(fc) {
+  const c = $("#chart-days");
+  const days = fc.days.filter(d => d.complete_day || Object.values(d.by_model).some(v => v != null));
+  const models = fc.models.map(m => m.model);
+  $("#days-legend").innerHTML = models.map((m, i) => `<span><i style="background:${color(i)}"></i>${esc(modelName(m))}</span>`).join("");
+  if (!days.length) { c.innerHTML = '<div class="empty">No forecasts logged yet.</div>'; $("#table-days").innerHTML = ""; return; }
+  c.innerHTML = "";
+  const W = c.clientWidth || 800, H = 220, m = { l: 36, r: 8, t: 18, b: 26 };
+  const iw = W - m.l - m.r, ih = H - m.t - m.b;
+  const all = days.flatMap(d => models.map(x => d.by_model[x] ?? 0));
+  const yMax = niceMax(Math.max(1, ...all));
+  const y = (v) => m.t + ih - (v / yMax) * ih;
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": "Daily rain totals by model" }, c);
+  const g = el("g", { class: "grid" }, svg);
+  for (const t of ticks(yMax)) {
+    if (t > 0) el("line", { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t) }, g);
+    el("text", { x: m.l - 6, y: y(t) + 4, "text-anchor": "end" }, svg).textContent = t;
+  }
+  const slot = iw / days.length;
+  const bw = Math.min(24, (slot * 0.7 - 2 * (models.length - 1)) / models.length);
+  const groupW = bw * models.length + 2 * (models.length - 1);
+  days.forEach((d, di) => {
+    const gx = m.l + di * slot + (slot - groupW) / 2;
+    const lab = el("text", { x: m.l + di * slot + slot / 2, y: H - 8, "text-anchor": "middle" }, svg);
+    lab.textContent = slot < 110 ? fmtDayShort(d.date + "T16:00:00Z") + (d.complete_day ? "" : "*")
+                                 : fmtDay(d.date + "T16:00:00Z") + (d.complete_day ? "" : " (part)");
+    models.forEach((mo, mi) => {
+      const v = d.by_model[mo];
+      if (v == null) return;
+      const x0 = gx + mi * (bw + 2);
+      const p = el("path", { d: roundTopBar(x0, bw, y(v), y(0)), fill: color(mi) }, svg);
+      const hit = el("rect", { x: x0 - 1, y: m.t, width: bw + 2, height: ih, fill: "transparent" }, svg);
+      hit.addEventListener("pointermove", (ev) => {
+        const r = svg.getBoundingClientRect();
+        showTip(c, (ev.clientX - r.left), (ev.clientY - r.top),
+          `<div style="font-weight:600">${esc(fmtDay(d.date + "T16:00:00Z"))}${d.complete_day ? "" : " (part day)"}</div><span class="sw" style="background:${color(mi)}"></span>${esc(modelName(mo))}: ${fmt(v, 1)} mm`);
+      });
+      hit.addEventListener("pointerleave", hideTip);
+    });
+  });
+  el("line", { class: "baseline", x1: m.l, x2: W - m.r, y1: y(0), y2: y(0) }, svg);
+  $("#table-days").innerHTML = `<table class="data"><thead><tr><th>Day (AST)</th>${models.map((mo, i) => `<th><span class="chip" style="background:${color(i)}"></span>${esc(modelName(mo))}</th>`).join("")}</tr></thead><tbody>${
+    days.map(d => `<tr><td>${esc(fmtDay(d.date + "T16:00:00Z"))}${d.complete_day ? "" : " (part)"}</td>${models.map(mo => `<td>${fmt(d.by_model[mo], 1)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+}
+
+/* ---------- recent ---------- */
+function drawRecent(rc) {
+  const c = $("#chart-recent");
+  $("#recent-sub").innerHTML = rc.interim_station
+    ? `Observed rain comes from <strong>${esc(rc.rain_source)}</strong>, a nearby weather station, not the house.`
+    : `Observed rain comes from <strong>${esc(rc.rain_source)}</strong>.`;
+  const hrs = rc.hours;
+  if (!hrs.length || hrs.every(x => x.observed == null && x.observed_partial == null && x.forecast_median == null)) {
+    c.innerHTML = '<div class="empty">No observations or day-ahead forecasts for this period yet.</div>'; return;
+  }
+  const vals = hrs.flatMap(x => [x.observed ?? 0, x.observed_partial ?? 0, x.forecast_median ?? 0]);
+  const yMax = niceMax(Math.max(0.5, ...vals));
+  const f = frame(c, hrs.length, yMax, dayLabels(hrs));
+  const slot = f.iw / f.n, bw = Math.max(1, Math.min(24, slot - 2));
+  // Not-fully-observed hours: a recessive wash, so a missing hour never reads as "dry".
+  hrs.forEach((x, i) => { if (x.observed == null) el("rect", { x: f.x(i) - slot / 2, y: f.m.t, width: slot, height: f.ih, fill: "var(--wash)" }, f.svg); });
+  hrs.forEach((x, i) => {
+    if (x.observed > 0) el("path", { d: roundTopBar(f.x(i) - bw / 2, bw, f.y(x.observed), f.y(0)), fill: "var(--s1)" }, f.svg);
+  });
+  el("path", { d: linePath(hrs.map((x, i) => [f.x(i), x.forecast_median == null ? null : f.y(x.forecast_median)])), fill: "none", stroke: "var(--s2)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, f.svg);
+  crosshair(c, f, (i) => {
+    const x = hrs[i];
+    const obs = x.observed != null ? `${fmt(x.observed, 2)} mm` : (x.observed_partial != null ? `${fmt(x.observed_partial, 2)} mm (partial hour)` : "not observed");
+    return `<div style="font-weight:600;margin-bottom:4px">Hour to ${esc(fmtHour(x.t))} AST</div><table>
+      <tr><td><span class="sw" style="background:var(--s1)"></span>Observed</td><td class="n">${obs}</td></tr>
+      <tr><td><span class="k" style="background:var(--s2)"></span>Forecast ≥${rc.min_lead_h} h ahead</td><td class="n">${fmt(x.forecast_median, 2)} mm</td></tr></table>`;
+  });
+}
+
+/* ---------- scores ---------- */
+const WINDOW_LABEL = { next_1h: "Next 1 h", next_2h: "Next 2 h", next_3h: "Next 3 h", day1_24h: "Day 1", day2_24h: "Day 2", day3_24h: "Day 3" };
+const MIN_CASES = 200;
+function verdict(r, persistence) {
+  if (r.kind === "baseline") return statusBadge("none", "baseline");
+  if (r.n < MIN_CASES || r.csi == null) return statusBadge("none", `too few cases (${r.n})`);
+  const beatsP = r.csi != null && r.persistence_csi != null && r.csi > r.persistence_csi;
+  const beatsC = r.bss_vs_climatology != null && r.bss_vs_climatology > 0;
+  if (beatsP && beatsC) return statusBadge("good", "beats both");
+  if (beatsP || beatsC) return statusBadge("warning", beatsP ? "beats persistence only" : "beats climatology only");
+  return statusBadge("critical", "beats neither");
+}
+function drawScores() {
+  const sc = STATE.scores;
+  const box = $("#scores-table");
+  if (!sc) { box.innerHTML = '<div class="empty">Computing…</div>'; return; }
+  $("#scores-sub").textContent = `Last ${sc.days} days · rain event = more than ${sc.threshold_mm} mm in the window · observed from ${sc.rain_source}${sc.interim_station ? " (nearby station)" : ""}`;
+  const seg = $("#score-windows");
+  seg.innerHTML = sc.windows.map(w => `<button aria-pressed="${w.name === STATE.window}" data-w="${esc(w.name)}">${esc(WINDOW_LABEL[w.name] || w.name)}</button>`).join("");
+  seg.querySelectorAll("button").forEach(b => b.addEventListener("click", () => { STATE.window = b.dataset.w; drawScores(); }));
+  const w = sc.windows.find(x => x.name === STATE.window) || sc.windows[0];
+  if (!w) { box.innerHTML = `<div class="empty">${esc(sc.note || "Nothing to score yet.")}</div>`; return; }
+  box.innerHTML = `<table class="data"><thead><tr><th>Forecast</th><th>Cases</th><th>Rain rate</th><th>CSI</th><th>CSI persistence</th><th>BSS vs climatology</th><th>Brier</th><th>MAE mm</th><th style="text-align:left">Result</th></tr></thead><tbody>${
+    w.rows.map(r => `<tr><td>${esc(r.forecast.replace("open-meteo ", "").replace(/^(\w+)/, (s) => r.kind === "raw model" ? modelName(s) : s))}</td><td>${r.n}</td><td>${r.base_rate == null ? "—" : (r.base_rate * 100).toFixed(0) + "%"}</td><td>${fmt(r.csi, 2)}</td><td>${fmt(r.persistence_csi, 2)}</td><td>${fmt(r.bss_vs_climatology, 2)}</td><td>${fmt(r.brier, 3)}</td><td>${fmt(r.mae_mm, 2)}</td><td style="text-align:left">${verdict(r)}</td></tr>`).join("")
+  }</tbody></table>`;
+}
+function skillLine() {
+  const sc = STATE.scores, p = $("#next-skill");
+  if (!sc) { p.textContent = ""; return; }
+  const w = sc.windows.find(x => x.name === "day1_24h");
+  const models = w ? w.rows.filter(r => r.kind === "raw model" && r.n >= MIN_CASES) : [];
+  if (!models.length) {
+    p.innerHTML = statusBadge("none", "Not yet scored") + ` <span class="muted">— fewer than ${MIN_CASES} day-ahead cases with observations. Treat these as unverified.</span>`;
+    return;
+  }
+  const best = models.reduce((a, b) => ((b.bss_vs_climatology ?? -9) > (a.bss_vs_climatology ?? -9) ? b : a));
+  const beats = (best.bss_vs_climatology ?? -1) > 0 && best.csi > (best.persistence_csi ?? 1);
+  p.innerHTML = statusBadge(beats ? "good" : "critical", beats ? "Has day-ahead skill" : "No day-ahead skill yet") +
+    ` <span class="muted">— best model, ${esc(modelName(best.forecast.replace("open-meteo ", "")))}: CSI ${fmt(best.csi, 2)} vs persistence ${fmt(best.persistence_csi, 2)}, BSS vs climatology ${fmt(best.bss_vs_climatology, 2)}, over ${best.n} cases.</span>`;
+}
+
+/* ---------- tiles & banners ---------- */
+function drawSummary(s) {
+  TZ = s.site.timezone;
+  $("#title").textContent = `Nevis forecast · ${s.site.name}`;
+  document.title = `Nevis Forecast · ${s.site.name}`;
+  $("#phase").textContent = `Phase ${s.phase}`;
+  const banners = [];
+  if (document.body.dataset.demo) banners.push("<strong>Demo data.</strong> Everything on this page is synthetic, for developing the page. None of it is a real forecast or observation.");
+  if (s.rain_source.interim_station) banners.push(`<strong>Observations come from a nearby weather station</strong> (${esc(s.rain_source.entity_id)}), not the house. Scores here mean "rain near Figtree" until the Tempest is installed.`);
+  $("#banners").innerHTML = banners.map(b => `<div class="banner">${b}</div>`).join("");
+
+  const hc = s.health.checks;
+  const f = hc.forecasts || {}, i = hc.ha_ingest || {};
+  const covLevel = (v) => v >= 0.99 ? "good" : v >= 0.95 ? "warning" : "critical";
+  const tiles = [
+    { label: "Newest forecast", value: ago(f.age_min), badge: f.ok ? statusBadge("good", "Fresh") : statusBadge("critical", "Stale"),
+      detail: `${f.models_logged ?? 0} of ${f.models_configured ?? 0} models logged` },
+    { label: "Home Assistant feed", value: ago(i.age_min), badge: i.ok ? statusBadge("good", "Live") : statusBadge("critical", "Down"),
+      detail: i.last_error ? i.last_error : "last confirmed reading" },
+    { label: "Data coverage, 14 days", value: `${(s.coverage["14d"] * 100).toFixed(1)}%`, badge: statusBadge(covLevel(s.coverage["14d"]), s.coverage["14d"] >= 0.99 ? "Meets the 99% target" : "Below the 99% target"),
+      detail: `last 24 h: ${(s.coverage["24h"] * 100).toFixed(1)}%` },
+    { label: "Catchment ratio (estimate)", value: s.catchment.available ? `${s.catchment.rolling_median_gal_per_in} gal/in` : "—",
+      badge: s.catchment.available ? statusBadge("good", `${s.catchment.n_events} storms`) : statusBadge("none", "Not available"),
+      detail: s.catchment.available ? `dashboard guess: ${s.catchment.dashboard_guess_gal_per_in} gal/in` : s.catchment.reason },
+  ];
+  $("#tiles").innerHTML = tiles.map(t => `<div class="tile"><div class="label">${esc(t.label)}</div><div class="value">${esc(t.value)}</div>${t.badge}<div class="detail">${esc(t.detail)}</div></div>`).join("");
+  $("#updated").textContent = `updated ${new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit" }).format(new Date(s.generated_at))} AST`;
+}
+
+async function getJSON(url) { const r = await fetch(url); if (!r.ok && r.status !== 503) throw new Error(`${url}: ${r.status}`); return r.json(); }
+
+let LAST = {};
+function redraw() {
+  if (LAST.fc) { drawNext(LAST.fc); drawDays(LAST.fc); }
+  if (LAST.rc) drawRecent(LAST.rc);
+}
+async function load() {
+  try {
+    const [s, fc, rc] = await Promise.all([getJSON("/api/summary"), getJSON("/api/forecast"), getJSON("/api/recent")]);
+    drawSummary(s); LAST = { fc, rc }; redraw();
+    reportsList();
+    getJSON("/api/scores").then(sc => { STATE.scores = sc; drawScores(); skillLine(); }).catch(e => { $("#scores-table").innerHTML = `<div class="empty">Scores unavailable: ${esc(e.message)}</div>`; });
+  } catch (e) {
+    $("#banners").innerHTML = `<div class="banner"><strong>Could not load data:</strong> ${esc(e.message)}</div>`;
+  }
+}
+async function reportsList() {
+  const list = await getJSON("/api/reports").catch(() => []);
+  $("#reports").innerHTML = list.length
+    ? `<ul style="margin:6px 0 0;padding-left:18px">${list.filter(r => r.name.endsWith(".html")).slice(0, 12).map(r => `<li><a href="${esc(r.url)}">${esc(r.name.replace("verify_", "").replace(".html", ""))}</a></li>`).join("")}</ul>`
+    : '<p class="muted" style="margin:6px 0 0">None yet. The first one is written on Monday at 06:00 UTC.</p>';
+}
+document.querySelectorAll("[data-view]").forEach(b => b.addEventListener("click", () => {
+  document.querySelectorAll("[data-view]").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+  $("#chart-days").classList.toggle("hidden", b.dataset.view !== "chart");
+  $("#days-legend").classList.toggle("hidden", b.dataset.view !== "chart");
+  $("#table-days").classList.toggle("hidden", b.dataset.view !== "table");
+}));
+let rt; window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(redraw, 150); });
+load();
+setInterval(load, 5 * 60 * 1000);
+</script>
+</body>
+</html>

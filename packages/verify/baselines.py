@@ -93,16 +93,21 @@ def model_window_forecast(fc: pd.DataFrame, issue_times: pd.DatetimeIndex, start
     """
     if fc.empty:
         return pd.Series(np.nan, index=issue_times)
-    out = pd.Series(np.nan, index=issue_times, dtype="float64")
-    runs = {k: g.set_index("valid_time")["value"] for k, g in fc.groupby("fetched_at")}
-    fetched = np.array(sorted(runs))
-    for t in issue_times:
-        i = np.searchsorted(fetched, t, side="right") - 1
-        if i < 0:
-            continue
-        run = runs[fetched[i]]
-        hrs = pd.date_range(t + pd.Timedelta(hours=start_h + 1), periods=length_h, freq="h")
-        vals = run.reindex(hrs)
-        if vals.notna().all():
-            out[t] = float(vals.sum())
+    # Vectorised: a window sum ending at every valid hour of every run, valid
+    # only where the run has `length_h` consecutive hourly values ending there.
+    fc = fc.sort_values(["fetched_at", "valid_time"]).reset_index(drop=True)
+    g = fc.groupby("fetched_at", sort=False)
+    total = g["value"].rolling(length_h, min_periods=length_h).sum().reset_index(level=0, drop=True)
+    span = fc["valid_time"] - g["valid_time"].shift(length_h - 1)
+    total = total.where(span == pd.Timedelta(hours=length_h - 1))
+    lookup = pd.Series(total.to_numpy(), index=pd.MultiIndex.from_arrays([fc["fetched_at"], fc["valid_time"]]))
+    lookup = lookup[~lookup.index.duplicated()]
+
+    fetched = pd.DatetimeIndex(fc["fetched_at"].unique()).sort_values()
+    pos = fetched.searchsorted(issue_times, side="right") - 1
+    has_run = pos >= 0
+    run_for_t = fetched[np.clip(pos, 0, None)].where(has_run)
+    window_end = issue_times + pd.Timedelta(hours=start_h + length_h)
+    vals = lookup.reindex(pd.MultiIndex.from_arrays([run_for_t, window_end])).to_numpy()
+    out = pd.Series(np.where(has_run, vals, np.nan), index=issue_times, dtype="float64")
     return out

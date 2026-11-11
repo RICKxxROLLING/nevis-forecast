@@ -255,6 +255,58 @@ class Database:
             df["valid_time"] = pd.to_datetime(df["valid_time"], utc=True)
         return df
 
+    def latest_runs(self, models: Sequence[str]) -> list[dict]:
+        with self.conn() as c, c.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                """
+                SELECT DISTINCT ON (model) run_id, model, fetched_at, model_init_time, grid_elevation
+                FROM forecast_run WHERE model = ANY(%s)
+                ORDER BY model, fetched_at DESC
+                """,
+                (list(models),),
+            )
+            return cur.fetchall()
+
+    def run_values(self, run_ids: Sequence[int], variables: Sequence[str]) -> pd.DataFrame:
+        with self.conn() as c, c.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                "SELECT run_id, variable, valid_time, value FROM forecast_value "
+                "WHERE run_id = ANY(%s) AND variable = ANY(%s) ORDER BY valid_time",
+                (list(run_ids), list(variables)),
+            )
+            df = pd.DataFrame(cur.fetchall(), columns=["run_id", "variable", "valid_time", "value"])
+        if not df.empty:
+            df["valid_time"] = pd.to_datetime(df["valid_time"], utc=True)
+        return df
+
+    def dayahead_forecasts(self, variable: str, start: datetime, end: datetime, min_lead_h: float) -> pd.DataFrame:
+        """For each model and hour in (start, end]: the value from the most
+        recent run issued at least `min_lead_h` before that hour."""
+        with self.conn() as c, c.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                """
+                SELECT DISTINCT ON (r.model, v.valid_time) r.model, v.valid_time, v.value, r.fetched_at
+                FROM forecast_value v JOIN forecast_run r USING (run_id)
+                WHERE v.variable = %s AND v.valid_time > %s AND v.valid_time <= %s
+                  AND v.valid_time - r.fetched_at >= make_interval(hours => %s)
+                ORDER BY r.model, v.valid_time, r.fetched_at DESC
+                """,
+                (variable, start, end, int(min_lead_h)),
+            )
+            df = pd.DataFrame(cur.fetchall(), columns=["model", "valid_time", "value", "fetched_at"])
+        if not df.empty:
+            df["valid_time"] = pd.to_datetime(df["valid_time"], utc=True)
+        return df
+
+    def ping(self) -> bool:
+        with self.conn() as c:
+            return c.execute("SELECT 1").fetchone()[0] == 1
+
+    def latest_catchment(self) -> dict | None:
+        with self.conn() as c, c.cursor(row_factory=dict_row) as cur:
+            cur.execute("SELECT * FROM catchment_estimate ORDER BY computed_at DESC LIMIT 1")
+            return cur.fetchone()
+
     # -- catchment ------------------------------------------------------------
 
     def write_catchment(self, events: pd.DataFrame, estimate: dict) -> None:

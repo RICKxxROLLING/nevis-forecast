@@ -103,6 +103,18 @@ class Storage(BaseModel):
     warn_free_gb: float = 20
 
 
+class Web(BaseModel):
+    host: str = "0.0.0.0"
+    port: int = 8080
+    # /health fails when the newest forecast fetch is older than this.
+    forecast_max_age_minutes: float = 120
+    # /health fails when live HA ingest has not confirmed data for this long.
+    ingest_max_age_minutes: float = 10
+    # Scores on the page cover this many days, recomputed at most this often.
+    score_days: int = 30
+    score_cache_minutes: float = 30
+
+
 class Settings(BaseModel):
     site: Site
     home_assistant: HomeAssistant
@@ -112,6 +124,7 @@ class Settings(BaseModel):
     catchment: Catchment
     gaps: Gaps
     storage: Storage
+    web: Web = Web()
 
 
 class Secrets(BaseSettings):

@@ -55,6 +55,10 @@ def _main(argv: list[str] | None = None) -> int:
     v.add_argument("--days", type=float, default=90)
     v.add_argument("--out", help="report directory (default from settings)")
     sub.add_parser("run", help="run the service: live ingest + scheduled jobs")
+    w = sub.add_parser("web", help="serve the web page, JSON API and /health")
+    w.add_argument("--host", help="default from settings (0.0.0.0)")
+    w.add_argument("--port", type=int, help="default from settings (8080)")
+    w.add_argument("--demo", action="store_true", help="synthetic data, no database; for developing the page")
 
     a = p.parse_args(argv)
     logging.basicConfig(
@@ -69,6 +73,22 @@ def _main(argv: list[str] | None = None) -> int:
         db.init_schema()
         db.sync_pairing(settings.pairing)
         print("schema applied")
+        return 0
+
+    if a.cmd == "web":
+        import uvicorn
+
+        from nevis_forecast.web.app import create_app
+
+        if a.demo:
+            from nevis_forecast.web.demo import DemoDatabase
+
+            db = DemoDatabase(settings.open_meteo.models)
+        else:
+            db = _db(secrets)
+        app = create_app(settings, db, demo=a.demo)
+        uvicorn.run(app, host=a.host or settings.web.host, port=a.port or settings.web.port,
+                    log_level="debug" if a.verbose else "info")
         return 0
 
     if a.cmd == "run":
