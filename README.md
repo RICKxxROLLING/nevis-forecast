@@ -204,7 +204,7 @@ Set `NEVIS_TEST_DSN` to run the database tests against a TimescaleDB instance.
 
 1. Put the house coordinates in the Unraid `.env` (`NEVIS_LATITUDE`/`NEVIS_LONGITUDE`); they stay out of the repo. The roof catchment area is still unknown.
 2. Install the Tempest and the cistern gauge at Figtree. Then uncomment their entries, confirm the IDs with `nevis check-entities`, and switch `pairing` to the house keys.
-3. **Second station ISAINTTH45 (Paradise Estate, 6 km NW of the house, 36 m, leeward):** add it to Figtree HA with the Wunderground integration, uncomment its entities in `settings.yaml`, and set its `rain_key` under `stations`. The nowcast is already logged at its position.
+3. **Second station ISAINTTH45** (Paradise Estate, 6 km NW of the house, 36 m, leeward) has been in Figtree HA since 2026-11-11 under the `pws2_*` keys. The weekly report scores the models and the nowcast at it in separate tables. Its HA history only starts that day, so the gap report measures it from its first reading and marks it as new.
 4. **Calibrate the rain proxy** against the Tempest once it exists. Warm showers are the gap. Bump `nowcast.proxy.version` when you do.
 5. Phase 1 acceptance: 14 days unattended, then beating persistence and climatology on CSI at 1 h and 2 h. Until then, the entities are informational only.
 6. Phase 0 acceptance is still pending: 14 consecutive days under 1% missing, from the gap report.

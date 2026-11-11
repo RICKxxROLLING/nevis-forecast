@@ -108,7 +108,15 @@ def test_gap_report():
     assert "FAIL" in rep.to_markdown()
 
 
-def test_unavailable_before_first_sample():
+def test_new_entity_is_measured_from_its_first_reading():
+    """A sensor added mid-window (ISAINTTH45, 2026-11-11) must not fail the
+    14-day gap check for two weeks; its outages after it appears still count."""
     t0 = datetime(2026, 11, 1, tzinfo=UTC)
-    obs = pd.DataFrame({"ts": pd.to_datetime([t0 + timedelta(hours=12)], utc=True), "value": [1.0]})
-    assert unavailable_fraction(obs, t0, t0 + timedelta(days=1)) == pytest.approx(0.5)
+    end = t0 + timedelta(days=1)
+    obs = pd.DataFrame({"ts": pd.to_datetime([t0 + timedelta(hours=12), t0 + timedelta(hours=18)], utc=True),
+                        "value": [1.0, np.nan]})
+    assert unavailable_fraction(obs, t0, end) == pytest.approx(0.5)   # 6 h unavailable of 12 h known
+    rep = build_report([(t0, end)], {"new": obs.iloc[:1]}, t0, end, 0.01)
+    assert rep.entity_unavailable_fraction["new"] == 0 and rep.passed
+    assert rep.entity_since["new"] == t0 + timedelta(hours=12)
+    assert "new: since 2026-11-01 12:00" in rep.to_markdown()

@@ -47,13 +47,16 @@ home_assistant:
     - {key: pws_pressure,        entity_id: sensor.isaint9262_pressure,             kind: instant,     quantity: pressure}
     - {key: pws_wind_speed,      entity_id: sensor.isaint9262_wind_speed,           kind: instant,     quantity: speed}
     - {key: pws_wind_direction,  entity_id: sensor.isaint9262_wind_direction_degrees, kind: instant,   quantity: angle}
-    # Second station, ISAINTTH45 ("Paradise Estate") — uncomment once it is
-    # in Figtree HA (Wunderground integration), confirm with check-entities,
-    # then set its rain_key under `stations` below. Rain only is enough for
-    # verification; the rest are cheap to log.
-    # - {key: pws2_rain_today,   entity_id: sensor.isaintth45_precipitation_today, kind: daily_total, quantity: rain}
-    # - {key: pws2_wind_speed,   entity_id: sensor.isaintth45_wind_speed,          kind: instant,     quantity: speed}
-    # - {key: pws2_wind_direction, entity_id: sensor.isaintth45_wind_direction_degrees, kind: instant, quantity: angle}
+    # Second station — WU ISAINTTH45 "Paradise Estate", 118 ft, ~6 km NW of
+    # the house, leeward and low: a contrast to ISAINT9262 (upwind, 800 ft).
+    # Added to Figtree HA 2026-11-11; units checked the same day: in, °F, %,
+    # inHg, mph, °. Its pressure is near sea level, unlike ISAINT9262's.
+    - {key: pws2_rain_today,     entity_id: sensor.isaintth45_precipitation_today,  kind: daily_total, quantity: rain}
+    - {key: pws2_temperature,    entity_id: sensor.isaintth45_temperature,          kind: instant,     quantity: temperature}
+    - {key: pws2_humidity,       entity_id: sensor.isaintth45_relative_humidity,    kind: instant,     quantity: percent}
+    - {key: pws2_pressure,       entity_id: sensor.isaintth45_pressure,             kind: instant,     quantity: pressure}
+    - {key: pws2_wind_speed,     entity_id: sensor.isaintth45_wind_speed,           kind: instant,     quantity: speed}
+    - {key: pws2_wind_direction, entity_id: sensor.isaintth45_wind_direction_degrees, kind: instant,   quantity: angle}
     # Solar radiation left out: read 0 W/m² at 11:00 local on 2026-11-11 and
     # had not changed since the previous evening — broken or not fitted.
     # Units checked the same day: in, °F, %, inHg, mph, °.
@@ -198,10 +201,8 @@ stations:
   # usually reach it a few minutes before the house. The interim gauge.
   - {name: ISAINT9262, rain_key: pws_rain_today, latitude: 17.141, longitude: -62.566, elevation_m: 244}
   # "Paradise Estate", ~6 km NW of the house, 118 ft, leeward and low: a
-  # contrast to ISAINT9262. Not yet in Figtree HA. Add it with the
-  # Wunderground integration, uncomment its entities above, then set
-  # rain_key: pws2_rain_today.
-  - {name: ISAINTTH45, rain_key: null, latitude: 17.170, longitude: -62.623, elevation_m: 36}
+  # contrast to ISAINT9262. Scored in its own tables in the weekly report.
+  - {name: ISAINTTH45, rain_key: pws2_rain_today, latitude: 17.170, longitude: -62.623, elevation_m: 36}
 
 # Phase 1 — GOES-19 satellite ingest.
 goes:
