@@ -127,6 +127,13 @@ class Service:
                           args=["rollup", lambda: ingestor.rollup(utcnow() - timedelta(hours=72), utcnow())], id="rollup")
             sched.add_job(self._job, "cron", hour=4, minute=20,
                           args=["catchment", lambda: ingestor.catchment().as_dict()], id="catchment")
+        if self.s.arome is not None and self.s.arome.enabled:
+            from . import arome
+
+            args = [self.s.arome, self.s.site, self.db, None, None, Path(self.s.storage.data_path)]
+            sched.add_job(self._job, "cron", minute=self.s.arome.check_minute,
+                          args=["arome", arome.log_arome, *args], id="arome", max_instances=1, coalesce=True)
+            sched.add_job(self._job, args=["arome", arome.log_arome, *args], id="arome_now")
         sched.add_job(self._job, "cron", hour=5, minute=0,
                       args=["gaps", lambda: self._log_gaps()], id="gaps")
         sched.add_job(self._job, "cron", day_of_week="mon", hour=6, minute=0,

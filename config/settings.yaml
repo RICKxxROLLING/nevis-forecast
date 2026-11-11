@@ -245,3 +245,25 @@ mqtt:
   discovery_prefix: homeassistant
   base_topic: nevis
   imminent_probability: 0.5
+
+# Météo-France AROME Outre-Mer Antilles: ~2.5 km, convection-permitting,
+# 00/06/12/18 UTC to 48 h, open data (Licence Ouverte 2.0) from a public
+# object store. Its terrain has Nevis in it (123 m at the house's cell,
+# 488 m at ISAINT9262's) where the global models see one 763 m cell. Logged
+# and scored beside the Open-Meteo models; its scores decide whether Phase 3
+# (a home-run 1 km model) is worth building. Rain only by default: ~15 MB
+# per run (~60 MB/day), by HTTP range reads of just the rain message.
+arome:
+  enabled: true
+  model: arome_antilles
+  run_hours: [0, 6, 12, 18]
+  max_lead_h: 48
+  variables:
+    precipitation: tp
+    # temperature_2m: 2t          # each extra field ~15–20 MB per run
+    # relative_humidity_2m: 2r
+    # pressure_msl: prmsl
+    # wind_speed_10m: 10si
+    # wind_direction_10m: 10wdir
+  check_minute: 37
+  max_run_age_hours: 9

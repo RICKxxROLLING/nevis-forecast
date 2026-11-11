@@ -9,7 +9,7 @@
   color-scheme: light;
   --page: #f9f9f7; --surface: #fcfcfb; --text: #0b0b0b; --text-2: #52514e; --muted: #898781;
   --grid: #e1e0d9; --axis: #c3c2b7; --ring: rgba(11,11,11,0.10);
-  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --s5: #e87ba4;
+  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --s5: #e87ba4; --s6: #008300;
   --good: #0ca30c; --warning: #fab219; --serious: #ec835a; --critical: #d03b3b; --good-text: #006300;
   --wash: rgba(137,135,129,0.14); --banner: #fff6e0; --banner-border: #f1d58a;
 }
@@ -18,7 +18,7 @@
     color-scheme: dark;
     --page: #0d0d0d; --surface: #1a1a19; --text: #f0efec; --text-2: #c3c2b7; --muted: #898781;
     --grid: #2c2c2a; --axis: #383835; --ring: rgba(255,255,255,0.10);
-    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181;
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #008300;
     --good-text: #0ca30c; --wash: rgba(137,135,129,0.18); --banner: #2a2414; --banner-border: #5c4a17;
   }
 }
@@ -26,7 +26,7 @@
   color-scheme: dark;
   --page: #0d0d0d; --surface: #1a1a19; --text: #f0efec; --text-2: #c3c2b7; --muted: #898781;
   --grid: #2c2c2a; --axis: #383835; --ring: rgba(255,255,255,0.10);
-  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181;
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #008300;
   --good-text: #0ca30c; --wash: rgba(137,135,129,0.18); --banner: #2a2414; --banner-border: #5c4a17;
 }
 * { box-sizing: border-box; }
@@ -197,7 +197,7 @@ footer { color: var(--muted); font-size: 12px; margin-top: 20px; }
 
 <script>
 "use strict";
-const SERIES = ["--s1", "--s2", "--s3", "--s4", "--s5"];
+const SERIES = ["--s1", "--s2", "--s3", "--s4", "--s5", "--s6"];
 const $ = (s) => document.querySelector(s);
 const NS = "http://www.w3.org/2000/svg";
 let TZ = "America/St_Kitts";
@@ -224,7 +224,7 @@ const fmtHour = (iso) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, weekda
 const fmtDay = (iso) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, weekday: "short", day: "numeric", month: "short" }).format(new Date(iso));
 const fmtDayShort = (iso) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, weekday: "short", day: "numeric" }).format(new Date(iso));
 const localHour = (iso) => Number(new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", hourCycle: "h23" }).format(new Date(iso)));
-const modelName = (m) => m.replace("_seamless", "").replace("ecmwf_ifs025", "ECMWF IFS").replace(/^gfs$/, "GFS").replace(/^icon$/, "ICON").replace(/^ukmo$/, "UKMO").replace(/^meteofrance$/, "Météo-France");
+const modelName = (m) => m.replace("_seamless", "").replace("ecmwf_ifs025", "ECMWF IFS").replace(/^gfs$/, "GFS").replace(/^icon$/, "ICON").replace(/^ukmo$/, "UKMO").replace(/^meteofrance$/, "Météo-France").replace(/^arome_antilles$/, "AROME Antilles");
 
 function statusBadge(level, text) {
   const c = { good: "var(--good)", warning: "var(--warning)", serious: "var(--serious)", critical: "var(--critical)", none: "var(--muted)" }[level];
@@ -476,7 +476,7 @@ function drawConvergence(cv) {
     showTip(c, px * (r.width / W), ev.clientY - r.top, `<div style="font-weight:600;margin-bottom:4px">Forecast as of ${esc(fmtHour(new Date(t).toISOString()))} AST</div><table>${rows}</table>`);
   });
   hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
-  const sgn = (v) => v == null ? "—" : (v > 0 ? "+" : "") + fmt(v, 1);
+  const sgn = (v) => v == null ? "—" : Math.abs(v) < 0.05 ? "0.0" : (v > 0 ? "+" : "") + fmt(v, 1);
   $("#conv-table").innerHTML = `<table class="data"><thead><tr><th>Model</th><th>Latest, mm</th><th>24 h ago</th><th>Change</th><th>Range, last 24 runs</th><th>Runs</th></tr></thead><tbody>${
     models.map((mo, mi) => { const v = d.models[mo]; return `<tr><td><span class="chip" style="background:${color(mi)}"></span>${esc(modelName(mo))}</td><td>${fmt(v.latest_mm, 1)}</td><td>${fmt(v.mm_24h_ago, 1)}</td><td>${sgn(v.change_24h_mm)}</td><td>${fmt(v.range_24h_mm, 1)}</td><td>${v.runs}</td></tr>`; }).join("")
   }</tbody></table>`;
@@ -534,7 +534,7 @@ function drawScores() {
   const w = sc.windows.find(x => x.name === STATE.window) || sc.windows[0];
   if (!w) { box.innerHTML = `<div class="empty">${esc(sc.note || "Nothing to score yet.")}</div>`; return; }
   box.innerHTML = `<table class="data"><thead><tr><th>Forecast</th><th>Cases</th><th>Rain rate</th><th>CSI</th><th>CSI persistence</th><th>BSS vs climatology</th><th>Brier</th><th>MAE mm</th><th style="text-align:left">Result</th></tr></thead><tbody>${
-    w.rows.map(r => `<tr><td>${esc(r.forecast.replace("open-meteo ", "").replace(/^(\w+)/, (s) => r.kind === "raw model" ? modelName(s) : s))}</td><td>${r.n}</td><td>${r.base_rate == null ? "—" : (r.base_rate * 100).toFixed(0) + "%"}</td><td>${fmt(r.csi, 2)}</td><td>${fmt(r.persistence_csi, 2)}</td><td>${fmt(r.bss_vs_climatology, 2)}</td><td>${fmt(r.brier, 3)}</td><td>${fmt(r.mae_mm, 2)}</td><td style="text-align:left">${verdict(r)}</td></tr>`).join("")
+    w.rows.map(r => `<tr><td>${esc(r.forecast.replace(/^(open-meteo|meteo-france) /, "").replace(/^(\w+)/, (s) => r.kind === "raw model" ? modelName(s) : s))}</td><td>${r.n}</td><td>${r.base_rate == null ? "—" : (r.base_rate * 100).toFixed(0) + "%"}</td><td>${fmt(r.csi, 2)}</td><td>${fmt(r.persistence_csi, 2)}</td><td>${fmt(r.bss_vs_climatology, 2)}</td><td>${fmt(r.brier, 3)}</td><td>${fmt(r.mae_mm, 2)}</td><td style="text-align:left">${verdict(r)}</td></tr>`).join("")
   }</tbody></table>`;
 }
 function skillLine() {
@@ -549,7 +549,7 @@ function skillLine() {
   const best = models.reduce((a, b) => ((b.bss_vs_climatology ?? -9) > (a.bss_vs_climatology ?? -9) ? b : a));
   const beats = (best.bss_vs_climatology ?? -1) > 0 && best.csi > (best.persistence_csi ?? 1);
   p.innerHTML = statusBadge(beats ? "good" : "critical", beats ? "Has day-ahead skill" : "No day-ahead skill yet") +
-    ` <span class="muted">— best model, ${esc(modelName(best.forecast.replace("open-meteo ", "")))}: CSI ${fmt(best.csi, 2)} vs persistence ${fmt(best.persistence_csi, 2)}, BSS vs climatology ${fmt(best.bss_vs_climatology, 2)}, over ${best.n} cases.</span>`;
+    ` <span class="muted">— best model, ${esc(modelName(best.forecast.replace(/^(open-meteo|meteo-france) /, "")))}: CSI ${fmt(best.csi, 2)} vs persistence ${fmt(best.persistence_csi, 2)}, BSS vs climatology ${fmt(best.bss_vs_climatology, 2)}, over ${best.n} cases.</span>`;
 }
 
 

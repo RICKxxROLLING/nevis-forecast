@@ -47,7 +47,8 @@ def score_window(hourly: pd.DataFrame, model_fc: dict[str, pd.DataFrame], w: Win
         "climatology": ("baseline", None, clim),
     }
     for model, fc in model_fc.items():
-        forecasts[f"open-meteo {model}"] = ("raw model", model_window_forecast(fc, targets.index, w.start_h, w.length_h), None)
+        prefix = "meteo-france" if settings.arome is not None and model == settings.arome.model else "open-meteo"
+        forecasts[f"{prefix} {model}"] = ("raw model", model_window_forecast(fc, targets.index, w.start_h, w.length_h), None)
     # The nowcast reaches 3.5 h, so it is scored on the 0–3 h windows only.
     if nowcast is not None and w.start_h + w.length_h <= 3:
         amt, pr = nowcast_window_forecast(nowcast, targets.index, w.start_h, w.length_h, thr)
@@ -182,7 +183,7 @@ def run(settings: Settings, db: Database, start: datetime, end: datetime, out_di
     else:
         if (~hourly["complete"]).mean() > 0.01:
             notes.append(f"{(~hourly['complete']).mean():.1%} of hours are incompletely observed and excluded.")
-        model_fc = {m: db.load_forecast_values(m, "precipitation", start, end) for m in settings.open_meteo.models}
+        model_fc = {m: db.load_forecast_values(m, "precipitation", start, end) for m in settings.forecast_models()}
         for m, fc in model_fc.items():
             if fc.empty:
                 notes.append(f"No logged forecasts for {m} in this period.")

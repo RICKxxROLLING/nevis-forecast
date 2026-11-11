@@ -16,7 +16,7 @@ S = load_settings(Path(__file__).resolve().parents[1] / "config" / "settings.yam
 
 @pytest.fixture(scope="module")
 def demo_db():
-    return DemoDatabase(S.open_meteo.models, days=10)
+    return DemoDatabase(S.forecast_models(), days=10)
 
 
 @pytest.fixture
@@ -78,7 +78,7 @@ def test_summary_labels_interim_station(client):
 def test_forecast_shape(client):
     f = client.get("/api/forecast?hours=48").json()
     assert len(f["hours"]) == 48
-    assert [m["model"] for m in f["models"]] == S.open_meteo.models  # config order, so colors stay fixed
+    assert [m["model"] for m in f["models"]] == S.forecast_models()  # config order, so colors stay fixed
     assert all(m["age_min"] is not None for m in f["models"])
     assert "uncorrected" in f["label"]
     h = next(x for x in f["hours"] if x["median"] is not None)
@@ -159,8 +159,8 @@ def test_convergence_shape(client):
     cv = client.get("/api/convergence").json()
     assert [d["date"] for d in cv["days"]] == sorted(d["date"] for d in cv["days"]) and len(cv["days"]) == 3
     d = cv["days"][1]
-    assert set(d["models"]) == set(S.open_meteo.models)
-    m = d["models"][S.open_meteo.models[0]]
+    assert set(d["models"]) == set(S.forecast_models())
+    m = d["models"][S.forecast_models()[0]]
     assert m["runs"] > 24 and m["latest_mm"] is not None and m["change_24h_mm"] is not None
     times = [p["t"] for p in m["points"]]
     assert times == sorted(times)

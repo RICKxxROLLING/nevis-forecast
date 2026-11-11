@@ -25,6 +25,8 @@ dependencies = [
     "scipy>=1.13",
     "pysteps>=1.10",
     "paho-mqtt>=2.1",
+    # AROME-Antilles GRIB2 (ships its own ecCodes binary)
+    "eccodes>=2.37",
 ]
 
 [project.optional-dependencies]

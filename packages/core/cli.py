@@ -46,6 +46,7 @@ def _main(argv: list[str] | None = None) -> int:
     b.add_argument("--start", help="ISO-8601 UTC start (overrides --days)")
     b.add_argument("--end", help="ISO-8601 UTC end (default now)")
     sub.add_parser("log-forecasts", help="fetch and store one round of Open-Meteo forecasts")
+    sub.add_parser("log-arome", help="store the newest complete AROME-Antilles run, if not stored yet")
     r = sub.add_parser("rollup", help="recompute hourly observations")
     r.add_argument("--days", type=float, default=3)
     sub.add_parser("catchment", help="recompute the catchment ratio estimate")
@@ -105,7 +106,7 @@ def _main(argv: list[str] | None = None) -> int:
         if a.demo:
             from nevis_forecast.web.demo import DemoDatabase
 
-            db = DemoDatabase(settings.open_meteo.models)
+            db = DemoDatabase(settings.forecast_models())
         else:
             db = _db(secrets)
         app = create_app(settings, db, demo=a.demo)
@@ -147,6 +148,18 @@ def _main(argv: list[str] | None = None) -> int:
         for p_, size in record(settings, parse_ts(a.start), a.frames, Path(a.out)):
             print(f"{p_}  {size / 1e3:.0f} kB")
         return 0
+
+    if a.cmd == "log-arome":
+        from pathlib import Path
+
+        from nevis_forecast.obs.arome import log_arome
+
+        if settings.arome is None or not settings.arome.enabled:
+            print("arome is not enabled in settings.yaml")
+            return 1
+        out = log_arome(settings.arome, settings.site, _db(secrets), cache_dir=Path(settings.storage.data_path))
+        print(out)
+        return 0 if out["status"] in ("stored", "current", "duplicate", "waiting") else 1
 
     if a.cmd == "log-forecasts":
         from nevis_forecast.obs.service import log_forecasts

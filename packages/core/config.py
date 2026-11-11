@@ -68,6 +68,38 @@ class OpenMeteo(BaseModel):
         return v
 
 
+class Arome(BaseModel):
+    """Météo-France AROME Outre-Mer Antilles (see obs/arome.py)."""
+
+    enabled: bool = True
+    model: str = "arome_antilles"
+    base_url: str = "https://meteofrance-pnt.s3.rbx.io.cloud.ovh.net"
+    domain: str = "ANTIL"
+    resolution: str = "0025"
+    package: str = "SP1"
+    run_hours: list[int] = [0, 6, 12, 18]
+    max_lead_h: int = 48
+    # our variable name → GRIB short name. Rain alone is ~15 MB per run
+    # (measured); each extra field adds ~15–20 MB per run.
+    variables: dict[str, str] = {"precipitation": "tp"}
+    check_minute: int = 37
+    # Never fetch a run older than this: it would be a stale forecast.
+    max_run_age_hours: float = 9
+    workers: int = 8
+    constants_url: str = ("https://static.data.gouv.fr/resources/champs-constant-1/20250217-090658/"
+                          "constant-caraib0025.grib2")
+
+    @field_validator("variables")
+    @classmethod
+    def _known(cls, v: dict[str, str]) -> dict[str, str]:
+        from nevis_forecast.obs.arome import PARAMS
+
+        bad = sorted(set(v.values()) - set(PARAMS))
+        if bad:
+            raise ValueError(f"arome.variables: unknown GRIB fields {bad}; known: {sorted(PARAMS)}")
+        return v
+
+
 class Window(BaseModel):
     name: str
     start_h: int = Field(ge=0)
@@ -209,7 +241,15 @@ class Settings(BaseModel):
     gaps: Gaps
     storage: Storage
     web: Web = Web()
+    arome: Arome | None = None
     stations: list[Station] = []
+
+    def forecast_models(self) -> list[str]:
+        """Every model logged and scored, in a fixed order (colours follow)."""
+        out = list(self.open_meteo.models)
+        if self.arome is not None and self.arome.enabled:
+            out.append(self.arome.model)
+        return out
 
     def scoring_point(self) -> str:
         """Where verification observes rain: the station carrying the paired

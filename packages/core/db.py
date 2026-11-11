@@ -278,6 +278,11 @@ class Database:
             df["valid_time"] = pd.to_datetime(df["valid_time"], utc=True)
         return df
 
+    def has_run(self, model: str, init_time: datetime) -> bool:
+        with self.conn() as c:
+            return c.execute("SELECT 1 FROM forecast_run WHERE model = %s AND model_init_time = %s LIMIT 1",
+                             (model, init_time)).fetchone() is not None
+
     def latest_runs(self, models: Sequence[str]) -> list[dict]:
         with self.conn() as c, c.cursor(row_factory=dict_row) as cur:
             cur.execute(

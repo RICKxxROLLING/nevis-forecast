@@ -26,6 +26,15 @@ What has been checked and what hasn't:
 - The database integration tests (idempotent backfill, the pairs-by-lead query) only run where TimescaleDB is available. CI runs them on every push.
 - **Interim observations come from a nearby weather station.** As of 2026-11-11 Figtree HA has no Tempest and no cistern gauge. Until they're installed, rain, wind, pressure, humidity and temperature come from the Weather Underground station ISAINT9262. That station is not the house, so its scores mean "rain near Figtree". The catchment ratio needs the house gauges and skips itself until they exist. The Tempest and cistern entries are already in `settings.yaml`, commented out.
 
+## AROME-Antilles (the Phase 3 test)
+
+Météo-France's **AROME Outre-Mer Antilles** is a regional model at about 2.5 km that resolves convection directly. It runs at 00/06/12/18 UTC out to 48 h, and its domain covers 9.7–22.9 °N, 75.3–51.7 °W. Its terrain includes Nevis: 123 m at the house's grid cell and 488 m at ISAINT9262's, where the global models put a single 763 m cell, or ocean. It is open data (Licence Ouverte 2.0) in a public object store, with no key. The service logs it as a sixth model, `arome_antilles`, and verification scores it beside the five Open-Meteo models, the baselines and the nowcast.
+
+- **Bandwidth.** Each lead hour's surface file is about 5 MB, but the service reads only each message's first kilobyte over range requests to find the rain field, then fetches just that one. Measured on 2026-11-11: about 15 MB per run, roughly 60 MB a day.
+- **Storage.** A run is stored once, when all 48 hours are present: `model_init_time` is the run, and `fetched_at` (the issue time for scoring) is when we had it. It is never back-filled from an older run, and never stored if under 90% of its values could be read. Each field is checked by GRIB short name, because Météo-France encodes accumulated rain at code 0/1/52, not the WMO 0/1/8.
+- **Why it matters.** If AROME doesn't beat the global models at Nevis, a home-run 1 km WRF very likely won't either, and Phase 3 stays shelved. Its scores are the evidence the plan's gate asks for.
+- **Hardware for Phase 3,** recorded 2026-11-11: the Unraid box is an i7-4790K (4 cores / 8 threads, 2014) with 31 GB RAM. The plan's 9/3/1 km WRF would need about 5–8 h per 48 h run there, so the box is not suitable. Use a cloud spot instance for any trial, and a dedicated 16-core machine if it earns its place.
+
 ## How Phase 1 works
 
 ```
@@ -124,6 +133,7 @@ The service publishes via MQTT discovery when `MQTT_HOST` is set in `.env`. With
 | `nevis init-db` | applies the schema (idempotent) |
 | `nevis backfill --days N` | pulls HA history (idempotent; safe to re-run) |
 | `nevis log-forecasts` | runs one round of Open-Meteo fetches |
+| `nevis log-arome` | stores the newest complete AROME-Antilles run, if not stored yet |
 | `nevis rollup --days N` | recomputes hourly observations |
 | `nevis catchment` | recomputes the catchment ratio estimate and compares it with the dashboard's 1373 gal/in guess |
 | `nevis gaps [--days 14]` | gap report; exits 2 if more than 1% is missing |

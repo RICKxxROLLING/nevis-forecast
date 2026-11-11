@@ -114,13 +114,13 @@ class WebData:
             checks["database"] = {"ok": False, "detail": str(e)}
             return {"ok": False, "checked_at": now.isoformat(), "checks": checks}
 
-        runs = self.db.latest_runs(self.s.open_meteo.models)
+        runs = self.db.latest_runs(self.s.forecast_models())
         newest = max((r["fetched_at"] for r in runs), default=None)
         age = _age_min(newest, now)
         checks["forecasts"] = {
             "ok": age is not None and age <= w.forecast_max_age_minutes,
             "newest_fetch": _iso(newest), "age_min": age, "limit_min": w.forecast_max_age_minutes,
-            "models_logged": len(runs), "models_configured": len(self.s.open_meteo.models),
+            "models_logged": len(runs), "models_configured": len(self.s.forecast_models()),
         }
 
         end = self.db.last_covered_end(self.s.home_assistant.source_name)
@@ -186,8 +186,8 @@ class WebData:
 
     def forecast(self, hours: int = 96) -> dict:
         now = utcnow()
-        runs = self.db.latest_runs(self.s.open_meteo.models)
-        order = {m: i for i, m in enumerate(self.s.open_meteo.models)}
+        runs = self.db.latest_runs(self.s.forecast_models())
+        order = {m: i for i, m in enumerate(self.s.forecast_models())}
         runs = sorted(runs, key=lambda r: order.get(r["model"], 99))
         start = pd.Timestamp(now).floor("h")
         hrs = pd.date_range(start + pd.Timedelta(hours=1), periods=hours, freq="h", tz="UTC")
@@ -246,7 +246,7 @@ class WebData:
         hrs = pd.date_range(pd.Timestamp(start).ceil("h"), pd.Timestamp(now).floor("h"), freq="h", tz="UTC")
         o = obs.set_index("hour_end") if not obs.empty else pd.DataFrame(columns=["value", "complete"])
         f = fc.pivot_table(index="valid_time", columns="model", values="value", aggfunc="first") if not fc.empty else pd.DataFrame()
-        models = [m for m in self.s.open_meteo.models if m in f.columns]
+        models = [m for m in self.s.forecast_models() if m in f.columns]
         out = []
         for t in hrs:
             ov = o["value"].get(t) if t in o.index else None
@@ -276,7 +276,7 @@ class WebData:
         less trustworthy than one that has settled, whatever its value."""
         now = utcnow()
         tz = self.s.site.timezone
-        models = list(self.s.open_meteo.models)
+        models = list(self.s.forecast_models())
         today = pd.Timestamp(now).tz_convert(tz).normalize()
         out = {"generated_at": now.isoformat(), "history_hours": history_hours, "models": models,
                "label": "raw model output, uncorrected — each point is one hourly fetch",
@@ -447,7 +447,7 @@ class WebData:
         if hourly.empty:
             base["note"] = "No hourly observations yet — nothing can be scored."
             return base
-        model_fc = {m: self.db.load_forecast_values(m, PRECIP, start, now) for m in self.s.open_meteo.models}
+        model_fc = {m: self.db.load_forecast_values(m, PRECIP, start, now) for m in self.s.forecast_models()}
         nowcast = load_nowcast(self.s, self.db, start, now)
         for w in self.s.verification.windows:
             rows = score_window(hourly, model_fc, w, self.s, nowcast)
