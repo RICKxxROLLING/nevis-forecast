@@ -57,6 +57,17 @@ home_assistant:
     - {key: pws2_pressure,       entity_id: sensor.isaintth45_pressure,             kind: instant,     quantity: pressure}
     - {key: pws2_wind_speed,     entity_id: sensor.isaintth45_wind_speed,           kind: instant,     quantity: speed}
     - {key: pws2_wind_direction, entity_id: sensor.isaintth45_wind_direction_degrees, kind: instant,   quantity: angle}
+    # Third station — WU ISAINTGE361 "Pond Hill", Davis Vantage Pro2,
+    # 954 ft, ~1.2 km N of the house: the closest gauge to it. Added to
+    # Figtree HA 2026-11-11; units in, °F, %, mph, °. Pressure left out: it
+    # reports a sea-level-corrected value that doesn't match the others.
+    # Humidity read 100 % at dusk on the first day: possibly saturation on
+    # the hill, possibly a sticking sensor; watch it.
+    - {key: pws3_rain_today,     entity_id: sensor.isaintge361_precipitation_today,  kind: daily_total, quantity: rain}
+    - {key: pws3_temperature,    entity_id: sensor.isaintge361_temperature,          kind: instant,     quantity: temperature}
+    - {key: pws3_humidity,       entity_id: sensor.isaintge361_relative_humidity,    kind: instant,     quantity: percent}
+    - {key: pws3_wind_speed,     entity_id: sensor.isaintge361_wind_speed,           kind: instant,     quantity: speed}
+    - {key: pws3_wind_direction, entity_id: sensor.isaintge361_wind_direction_degrees, kind: instant,   quantity: angle}
     # Solar radiation left out: read 0 W/m² at 11:00 local on 2026-11-11 and
     # had not changed since the previous evening — broken or not fitted.
     # Units checked the same day: in, °F, %, inHg, mph, °.
@@ -92,6 +103,7 @@ home_assistant:
   reset_noise_tolerance:
     pws_rain_today: 0.0
     pws2_rain_today: 0.0
+    pws3_rain_today: 0.0
     rain_today: 0.0
     lightning_count: 0.0
     cistern_caught_today: 2.0
@@ -203,6 +215,10 @@ stations:
   # "Paradise Estate", ~6 km NW of the house, 118 ft, leeward and low: a
   # contrast to ISAINT9262. Scored in its own tables in the weekly report.
   - {name: ISAINTTH45, rain_key: pws2_rain_today, latitude: 17.170, longitude: -62.623, elevation_m: 36}
+  # "Pond Hill", Davis Vantage Pro2, ~1.2 km N of the house, 954 ft: the
+  # closest gauge to the house. Candidate to replace ISAINT9262 as the
+  # scored gauge once it has proven reliable (2–4 weeks, from 2026-11-11).
+  - {name: ISAINTGE361, rain_key: pws3_rain_today, latitude: 17.135, longitude: -62.585, elevation_m: 291}
 
 # Phase 1 — GOES-19 satellite ingest.
 goes:
