@@ -12,19 +12,20 @@ Global models see Nevis as one grid cell, often as open ocean, and there is no u
 
 | Phase | State |
 |---|---|
-| 0: observation spine, forecast log, baselines, gap report | **built; deploying on Unraid** |
-| 1: GOES nowcast, MQTT entities, satellite loop | **built, not yet deployed; unverified** |
-| 2: MOS | not started |
+| 0: observation spine, forecast log, baselines, gap report | **running on Unraid since 2026-11-11**; acceptance (14 clean days) can start counting about 16 Nov |
+| 1: GOES nowcast, MQTT entities, satellite loop | **running since 2026-11-11; 9 entities live in Figtree HA; unverified** |
+| AROME-Antilles as a sixth model (the Phase 3 test) | **logging since 2026-11-11** |
+| 2: MOS | not started; needs about 6 months of pairs (around May 2027) |
 | 3: WRF 1 km | gated; if opened, a trial on a personal PC first (below) |
 
 What has been checked and what hasn't:
 
-- Tests (69, plus 5 that need TimescaleDB or a broker and run in CI) pass. Phase 0 covers resets and noise in daily totals, hourly rollup completeness, coverage gaps, an expired-token error, clock skew, per-model failure isolation, no-leakage climatology, scores, and catchment-ratio recovery with overflow exclusion.
+- Tests: 100 pass in CI, including the ones that need TimescaleDB and a Mosquitto broker. CI also smoke-tests the image. Phase 0 covers resets and noise in daily totals, hourly rollup completeness, coverage gaps, an expired-token error, clock skew, per-model failure isolation, no-leakage climatology, scores, and catchment-ratio recovery with overflow exclusion.
 - Phase 1 tests run offline on 11 **recorded GOES-19 frames** (`tests/fixtures/goes`, 516 KB). They come from deep convection on 8 Nov and clear sky on 11 Nov, cut down to the domain but read by the full-disk code path. The tests cover geolocation against the GOES-R PUG worked example, motion direction, the STEPS ensemble, dry, stale and gap states, the S3 outage, publish failure, MQTT availability, and scoring with no look-ahead.
 - The live GOES path was exercised on 2026-11-11. Each frame cost 1.4–1.8 MB using range reads (the budget is 5 MB), and a full cycle of 5 frames plus the nowcast took 7 s. The nowcast itself has **no skill measured yet**.
 - The live Open-Meteo API was exercised for all 5 configured models (2026-11-11). All returned 96 h of complete hourly data, about 1.7 KB gzipped per fetch.
 - The database integration tests (idempotent backfill, the pairs-by-lead query) only run where TimescaleDB is available. CI runs them on every push.
-- **Interim observations come from a nearby weather station.** As of 2026-11-11 Figtree HA has no Tempest and no cistern gauge. Until they're installed, rain, wind, pressure, humidity and temperature come from the Weather Underground station ISAINT9262. That station is not the house, so its scores mean "rain near Figtree". The catchment ratio needs the house gauges and skips itself until they exist. The Tempest and cistern entries are already in `settings.yaml`, commented out.
+- **Interim observations come from nearby weather stations.** As of 2026-11-11 Figtree HA has no Tempest and no cistern gauge (install planned around mid-December 2026). Until then the scored gauge is the Weather Underground station ISAINT9262, with ISAINTTH45 (leeward) and ISAINTGE361 (Pond Hill, closest to the house) logged and scored alongside it. The decision on making Pond Hill the scored gauge is due around 25 Nov 2026. That station is not the house, so its scores mean "rain near Figtree". The catchment ratio needs the house gauges and skips itself until they exist. The Tempest and cistern entries are already in `settings.yaml`, commented out.
 
 ## AROME-Antilles (the Phase 3 test)
 
