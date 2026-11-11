@@ -15,7 +15,7 @@ Global models see Nevis as one grid cell, often as open ocean, and there is no u
 | 0: observation spine, forecast log, baselines, gap report | **built; deploying on Unraid** |
 | 1: GOES nowcast, MQTT entities, satellite loop | **built, not yet deployed; unverified** |
 | 2: MOS | not started |
-| 3: WRF | gated; probably never |
+| 3: WRF 1 km | gated; if opened, a trial on a personal PC first (below) |
 
 What has been checked and what hasn't:
 
@@ -33,7 +33,19 @@ Météo-France's **AROME Outre-Mer Antilles** is a regional model at about 2.5 k
 - **Bandwidth.** Each lead hour's surface file is about 5 MB, but the service reads only each message's first kilobyte over range requests to find the rain field, then fetches just that one. Measured on 2026-11-11: about 15 MB per run, roughly 60 MB a day.
 - **Storage.** A run is stored once, when all 48 hours are present: `model_init_time` is the run, and `fetched_at` (the issue time for scoring) is when we had it. It is never back-filled from an older run, and never stored if under 90% of its values could be read. Each field is checked by GRIB short name, because Météo-France encodes accumulated rain at code 0/1/52, not the WMO 0/1/8.
 - **Why it matters.** If AROME doesn't beat the global models at Nevis, a home-run 1 km WRF very likely won't either, and Phase 3 stays shelved. Its scores are the evidence the plan's gate asks for.
-- **Hardware for Phase 3,** recorded 2026-11-11: the Unraid box is an i7-4790K (4 cores / 8 threads, 2014) with 31 GB RAM. The plan's 9/3/1 km WRF would need about 5–8 h per 48 h run there, so the box is not suitable. Use a cloud spot instance for any trial, and a dedicated 16-core machine if it earns its place.
+- **Hardware for Phase 3,** recorded 2026-11-11: the Unraid box is an i7-4790K (4 cores / 8 threads, 2014, DDR3) with 31 GB RAM. The plan's 9/3/1 km WRF would need about 5–8 h per 48 h run there, so the box is not suitable. That socket has no faster CPU to swap in, so any upgrade means a new board, CPU and RAM.
+
+### Phase 3 plan (decided 2026-11-11)
+
+Buy no hardware until a trial earns it.
+
+1. **Gate.** Phases 0–2 have run for six months (mid-2027 at the earliest), and the reports, AROME-Antilles included, show a specific day-ahead gap that 1 km terrain could plausibly fill. Write that justification here before any code.
+2. **Trial machine:** the personal PC at Beach, a Ryzen 7 3800X (8 cores / 16 threads, AVX2).
+   - Runs WRF 9/3/1 km in WSL2 or a Linux container, **one run a day, overnight**, from the 00 UTC GFS: an estimated 2.5–4 h per 48 h run.
+   - Results go straight into the Unraid TimescaleDB as one more model (`wrf_1km`), over the LAN only, never exposed beyond it. Verification, the web page and convergence then pick it up unchanged.
+   - Nights the PC is off are missing runs, and are reported as such.
+3. **Kill criteria,** written down before starting: a run must finish in under half its lead time, and within 3 months it must beat the Phase 2 correction on 24 h rain totals. If it doesn't, stop, and Phase 3 is closed with the evidence.
+4. **Only if it wins:** upgrade the Unraid box (AM4 Ryzen 9 5950X with DDR4 on a budget, or used EPYC Rome with used server RAM), with WRF pinned to its own cores and capped in memory. Or keep the PC if one overnight run a day is enough. Recheck prices then, because DRAM was expensive in late 2026.
 
 ## How Phase 1 works
 
