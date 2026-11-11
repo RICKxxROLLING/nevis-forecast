@@ -152,6 +152,19 @@ footer { color: var(--muted); font-size: 12px; margin-top: 20px; }
     <div class="scroll hidden" id="table-days"></div>
   </section>
 
+  <section class="card" aria-labelledby="h-conv">
+    <div class="row">
+      <div><h2 id="h-conv">Run-to-run convergence</h2>
+        <p class="sub" style="margin:0">How each model's total for one local day has changed with every hourly fetch over the last 3 days. Flat lines mean the model has settled; swings mean it's still changing its mind.</p></div>
+      <div class="seg" role="group" aria-label="Day" id="conv-days"></div>
+    </div>
+    <p class="skill" id="conv-verdict"></p>
+    <div class="legend" id="conv-legend"></div>
+    <div class="chart" id="chart-conv"></div>
+    <div class="scroll" id="conv-table" style="margin-top:8px"></div>
+    <p class="muted" style="font-size:12px;margin:8px 0 0">Settling says nothing about accuracy: a model can converge on the wrong answer. Accuracy is in the scores below.</p>
+  </section>
+
   <section class="card" aria-labelledby="h-recent">
     <h2 id="h-recent">Last 7 days, observed against forecast</h2>
     <p class="sub" id="recent-sub"></p>
@@ -386,6 +399,87 @@ function drawDays(fc) {
   el("line", { class: "baseline", x1: m.l, x2: W - m.r, y1: y(0), y2: y(0) }, svg);
   $("#table-days").innerHTML = `<table class="data"><thead><tr><th>Day (AST)</th>${models.map((mo, i) => `<th><span class="chip" style="background:${color(i)}"></span>${esc(modelName(mo))}</th>`).join("")}</tr></thead><tbody>${
     days.map(d => `<tr><td>${esc(fmtDay(d.date + "T16:00:00Z"))}${d.complete_day ? "" : " (part)"}</td>${models.map(mo => `<td>${fmt(d.by_model[mo], 1)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+}
+
+
+/* ---------- run-to-run convergence ---------- */
+const CONV = { data: null, day: 1 };
+function drawConvergence(cv) {
+  if (cv) CONV.data = cv;
+  cv = CONV.data; if (!cv) return;
+  const c = $("#chart-conv");
+  const days = cv.days || [];
+  if (!days.length) { c.innerHTML = '<div class="empty">No forecasts logged yet.</div>'; return; }
+  if (CONV.day >= days.length) CONV.day = days.length - 1;
+  const dayName = (d, i) => i === 0 ? "Today" : i === 1 ? "Tomorrow" : fmtDayShort(d.date + "T16:00:00Z");
+  const seg = $("#conv-days");
+  seg.innerHTML = days.map((d, i) => `<button aria-pressed="${i === CONV.day}" data-i="${i}">${esc(dayName(d, i))}</button>`).join("");
+  seg.querySelectorAll("button").forEach(b => b.addEventListener("click", () => { CONV.day = Number(b.dataset.i); drawConvergence(); }));
+  const d = days[CONV.day];
+  const lvl = { settled: "good", shifting: "warning", unsettled: "critical", unknown: "none" }[d.verdict.state];
+  const label = { settled: "Settled", shifting: "Still shifting", unsettled: "Unsettled", unknown: "Too early to say" }[d.verdict.state];
+  $("#conv-verdict").innerHTML = statusBadge(lvl, label) + ` <span class="muted">— ${esc(fmtDay(d.date + "T16:00:00Z"))}: ${esc(d.verdict.text)}. Latest median ${fmt(d.median_mm, 1)} mm, spread between models ${fmt(d.spread_mm, 1)} mm.</span>`;
+  const models = cv.models;
+  $("#conv-legend").innerHTML = models.map((m, i) => `<span><i class="line" style="background:${color(i)}"></i>${esc(modelName(m))}</span>`).join("");
+  const all = models.flatMap(m => d.models[m].points);
+  if (!all.length) { c.innerHTML = '<div class="empty">No complete runs for this day yet.</div>'; $("#conv-table").innerHTML = ""; return; }
+  c.innerHTML = "";
+  const W = c.clientWidth || 800, H = 220, m = { l: 36, r: 8, t: 8, b: 26 };
+  const iw = W - m.l - m.r, ih = H - m.t - m.b;
+  const t1 = new Date(cv.generated_at).getTime(), t0 = t1 - cv.history_hours * 3600e3;
+  const x = (t) => m.l + (new Date(t).getTime() - t0) / (t1 - t0) * iw;
+  const yMax = niceMax(Math.max(1, ...all.map(p => p.mm ?? 0)));
+  const y = (v) => m.t + ih - (v / yMax) * ih;
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": "Forecast total for the day by run time" }, c);
+  const g = el("g", { class: "grid" }, svg);
+  for (const tk of ticks(yMax)) {
+    if (tk > 0) el("line", { x1: m.l, x2: W - m.r, y1: y(tk), y2: y(tk) }, g);
+    el("text", { x: m.l - 6, y: y(tk) + 4, "text-anchor": "end" }, svg).textContent = tk;
+  }
+  // Day boundaries along the run-time axis, labelled by local day.
+  let lastX = -1e9;
+  for (let t = t0 - (t0 % 3600e3); t <= t1; t += 3600e3) {
+    const iso = new Date(t).toISOString();
+    if (localHour(iso) !== 0) continue;
+    const px = x(iso);
+    el("line", { x1: px, x2: px, y1: m.t, y2: m.t + ih }, g);
+    if (px - lastX > 60) { el("text", { x: px + 4, y: H - 8 }, svg).textContent = fmtDayShort(iso); lastX = px; }
+  }
+  // Target day ending inside the window: mark it, nothing after it is a forecast.
+  const de = new Date(d.end).getTime();
+  if (de < t1) el("rect", { x: x(d.end), y: m.t, width: W - m.r - x(d.end), height: ih, fill: "var(--wash)" }, svg);
+  el("line", { class: "baseline", x1: m.l, x2: W - m.r, y1: y(0), y2: y(0) }, svg);
+  models.forEach((mo, mi) => {
+    const pts = d.models[mo].points.filter(p => p.mm != null);
+    if (!pts.length) return;
+    let dd = "";
+    pts.forEach((p, k) => {
+      const px = x(p.t).toFixed(1), py = y(p.mm).toFixed(1);
+      dd += k === 0 ? `M${px},${py}` : `H${px}V${py}`;
+    });
+    dd += `H${x(new Date(Math.min(t1, de)).toISOString()).toFixed(1)}`;
+    el("path", { d: dd, fill: "none", stroke: color(mi), "stroke-width": 2, "stroke-linejoin": "round" }, svg);
+  });
+  const cross = el("line", { y1: m.t, y2: m.t + ih, stroke: "var(--axis)", visibility: "hidden" }, svg);
+  const hit = el("rect", { x: m.l, y: 0, width: iw, height: H, fill: "transparent" }, svg);
+  hit.addEventListener("pointermove", (ev) => {
+    const r = svg.getBoundingClientRect();
+    const px = (ev.clientX - r.left) * (W / r.width);
+    const t = t0 + (px - m.l) / iw * (t1 - t0);
+    cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("visibility", "visible");
+    let rows = "";
+    models.forEach((mo, mi) => {
+      const pts = d.models[mo].points.filter(p => new Date(p.t).getTime() <= t);
+      const v = pts.length ? pts[pts.length - 1].mm : null;
+      rows += `<tr><td><span class="k" style="background:${color(mi)}"></span>${esc(modelName(mo))}</td><td class="n">${fmt(v, 1)} mm</td></tr>`;
+    });
+    showTip(c, px * (r.width / W), ev.clientY - r.top, `<div style="font-weight:600;margin-bottom:4px">Forecast as of ${esc(fmtHour(new Date(t).toISOString()))} AST</div><table>${rows}</table>`);
+  });
+  hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
+  const sgn = (v) => v == null ? "—" : (v > 0 ? "+" : "") + fmt(v, 1);
+  $("#conv-table").innerHTML = `<table class="data"><thead><tr><th>Model</th><th>Latest, mm</th><th>24 h ago</th><th>Change</th><th>Range, last 24 runs</th><th>Runs</th></tr></thead><tbody>${
+    models.map((mo, mi) => { const v = d.models[mo]; return `<tr><td><span class="chip" style="background:${color(mi)}"></span>${esc(modelName(mo))}</td><td>${fmt(v.latest_mm, 1)}</td><td>${fmt(v.mm_24h_ago, 1)}</td><td>${sgn(v.change_24h_mm)}</td><td>${fmt(v.range_24h_mm, 1)}</td><td>${v.runs}</td></tr>`; }).join("")
+  }</tbody></table>`;
 }
 
 /* ---------- recent ---------- */
@@ -683,6 +777,7 @@ let LAST = {};
 function redraw() {
   if (LAST.fc) { drawNext(LAST.fc); drawDays(LAST.fc); }
   if (LAST.nc) drawNowcast(LAST.nc);
+  drawConvergence();
   if (SAT.data) satFrame(SAT.i);
   if (LAST.rc) drawRecent(LAST.rc);
 }
@@ -691,6 +786,7 @@ async function load() {
     const [s, fc, rc, nc] = await Promise.all([getJSON("/api/summary"), getJSON("/api/forecast"), getJSON("/api/recent"), getJSON("/api/nowcast")]);
     drawSummary(s); LAST = { fc, rc, nc }; redraw();
     if (nc.enabled) getJSON("/api/satellite").then(drawSatellite).catch(() => {});
+    getJSON("/api/convergence").then(drawConvergence).catch(e => { $("#chart-conv").innerHTML = `<div class="empty">Unavailable: ${esc(e.message)}</div>`; });
     reportsList();
     getJSON("/api/scores").then(sc => { STATE.scores = sc; STATE.thr = sc.threshold_mm; drawScores(); skillLine(); ncSkill(); }).catch(e => { $("#scores-table").innerHTML = `<div class="empty">Scores unavailable: ${esc(e.message)}</div>`; });
   } catch (e) {

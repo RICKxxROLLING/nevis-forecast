@@ -85,7 +85,14 @@ class DemoDatabase:
                 vt = pd.date_range(it.floor("h") + pd.Timedelta(hours=1), periods=96, freq="h", tz="UTC")
                 lead = np.arange(1, 97)
                 base = smooth.reindex(vt).fillna(0).to_numpy() * bias
-                noise = rng.normal(0, 0.05 + 0.004 * lead) * (base > 0.02)
+                # Real models change only when a new cycle runs (every 6 h
+                # here); fetches in between repeat it. Each cycle carries a
+                # bias that shrinks with lead, so successive runs converge.
+                cycle = it.floor("6h")
+                crng = np.random.default_rng(abs(hash((m, cycle.value))) % 2**32)
+                drift = 1 + crng.normal(0, 0.006 * lead)
+                base = base * np.clip(drift, 0.2, None)
+                noise = crng.normal(0, 0.05 + 0.004 * lead) * (base > 0.02)
                 val = np.clip(base + noise, 0, None).round(2)
                 runs.append({"run_id": run_id, "model": m, "fetched_at": it, "model_init_time": it.floor("6h"),
                              "grid_elevation": 763.0})
@@ -121,6 +128,18 @@ class DemoDatabase:
                         & (self.values["fetched_at"] >= pd.Timestamp(start) - pd.Timedelta(days=4))
                         & (self.values["fetched_at"] < pd.Timestamp(end))]
         return v[["fetched_at", "valid_time", "value"]].copy()
+
+    def run_window_totals(self, models, variable, start, end, issued_since):
+        v = self.values[(self.values["variable"] == variable) & self.values["model"].isin(models)
+                        & (self.values["fetched_at"] >= pd.Timestamp(issued_since))
+                        & (self.values["fetched_at"] <= pd.Timestamp(end))
+                        & (self.values["valid_time"] > pd.Timestamp(start))
+                        & (self.values["valid_time"] <= pd.Timestamp(end))]
+        if v.empty:
+            return pd.DataFrame(columns=["model", "fetched_at", "model_init_time", "total", "hours"])
+        g = v.groupby(["run_id", "model", "fetched_at"], as_index=False).agg(total=("value", "sum"), hours=("value", "count"))
+        g["model_init_time"] = g["fetched_at"].dt.floor("6h")
+        return g[["model", "fetched_at", "model_init_time", "total", "hours"]].sort_values(["model", "fetched_at"])
 
     def load_obs_hourly(self, key, start, end):
         o = self.obs

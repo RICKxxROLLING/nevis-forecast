@@ -140,6 +140,7 @@ The `nevis-web` container serves `http://<unraid>:8080`. It's built for checking
 - **Health tiles:** forecast freshness, the Home Assistant feed, 14-day data coverage against the 99% target, and the catchment estimate (or why it isn't available).
 - **Rain over the next 4 days:** the median of the five models, with the range across them shown as a band. It's labelled as raw and uncorrected, and every model shows how long ago it was fetched. A line above the chart states the current day-ahead skill against the baselines, or that the forecast is not yet scored.
 - **Daily totals by model**, as a chart or a table.
+- **Run-to-run convergence:** for today, tomorrow and the day after, how each model's total for that day has changed with every hourly fetch over the last 3 days. It's labelled *settled*, *still shifting* or *unsettled*: settled means no model moved more than max(1 mm, 25% of the median) in 24 h. This shows stability, not accuracy, because a model can settle on the wrong answer.
 - **The last 7 days:** observed rain against what the models said at least 24 h ahead. Hours that weren't fully observed are shaded, never drawn as dry.
 - **Scores against baselines** for each window, with persistence and climatology on the same cases and a verdict for each model.
 - **Links to the weekly reports.**

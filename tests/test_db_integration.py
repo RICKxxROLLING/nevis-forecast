@@ -100,3 +100,16 @@ def test_web_login_can_read_but_never_write(db):
     with pytest.raises(psycopg.Error):
         ro.insert_goes_frame({"scan_start": T0, "frame_time": T0, "source": "x", "object_key": "k", "satellite": "G19",
                               "band": 13, "bytes_read": 1, "read_seconds": 0.1, "valid_fraction": 1.0})
+
+
+def test_run_window_totals_counts_only_the_window(db):
+    hours = [T0 + timedelta(hours=h) for h in range(1, 49)]
+    for k in range(3):
+        fetched = T0 - timedelta(hours=6 * (2 - k))
+        run = {"provider": "open-meteo", "model": "m1", "latitude": 17.15, "longitude": -62.58,
+               "fetched_at": fetched, "model_init_time": None, "grid_latitude": 17.15, "grid_longitude": -62.58,
+               "grid_elevation": 10.0, "response_sha256": f"sha{k}", "raw_gz": None}
+        db.insert_forecast_run(run, [("precipitation", t, 0.1 * (k + 1)) for t in hours])
+    df = db.run_window_totals(["m1"], "precipitation", T0, T0 + timedelta(hours=24), T0 - timedelta(days=1))
+    assert len(df) == 3 and (df["hours"] == 24).all()
+    assert df["total"].round(6).tolist() == [2.4, 4.8, 7.2]

@@ -51,6 +51,22 @@ def _age_min(ts, now) -> float | None:
     return round((pd.Timestamp(now) - pd.Timestamp(ts)).total_seconds() / 60, 1)
 
 
+def convergence_verdict(changes_24h: list[float], latest: list[float], tol_mm: float = 1.0,
+                        tol_frac: float = 0.25) -> dict:
+    """Settled when no model moved more than max(1 mm, 25 % of the median)
+    over the last 24 h of runs. A plain description, not a skill claim."""
+    if not changes_24h:
+        return {"state": "unknown", "text": "not enough runs yet (needs 24 h of fetches)"}
+    med = float(np.median(latest)) if latest else 0.0
+    tol = max(tol_mm, tol_frac * med)
+    worst = max(changes_24h)
+    if worst <= tol:
+        return {"state": "settled", "text": f"settled: no model moved more than {worst:.1f} mm in 24 h"}
+    if worst <= 3 * tol:
+        return {"state": "shifting", "text": f"still shifting: up to {worst:.1f} mm change in 24 h"}
+    return {"state": "unsettled", "text": f"unsettled: a model moved {worst:.1f} mm in 24 h"}
+
+
 class WebData:
     def __init__(self, settings: Settings, db, status_path: Path | None = None):
         self.s = settings
@@ -251,6 +267,52 @@ class WebData:
             "models_with_history": models,
             "hours": out,
         }
+
+    # -- run-to-run convergence -----------------------------------------------------
+
+    def convergence(self, days: int = 3, history_hours: int = 72) -> dict:
+        """How each model's forecast for each coming local day has moved
+        across its successive runs. A forecast still swinging a day out is
+        less trustworthy than one that has settled, whatever its value."""
+        now = utcnow()
+        tz = self.s.site.timezone
+        models = list(self.s.open_meteo.models)
+        today = pd.Timestamp(now).tz_convert(tz).normalize()
+        out = {"generated_at": now.isoformat(), "history_hours": history_hours, "models": models,
+               "label": "raw model output, uncorrected — each point is one hourly fetch",
+               "days": []}
+        since = now - timedelta(hours=history_hours)
+        for k in range(days):
+            d0 = today + pd.Timedelta(days=k)
+            d1 = d0 + pd.Timedelta(days=1)
+            start, end = d0.tz_convert("UTC").to_pydatetime(), d1.tz_convert("UTC").to_pydatetime()
+            rows = self.db.run_window_totals(models, PRECIP, start, end, since)
+            rows = rows[rows["hours"] >= 24] if not rows.empty else rows
+            per = {}
+            for m in models:
+                r = rows[rows["model"] == m] if not rows.empty else rows
+                pts = [{"t": _iso(x.fetched_at), "mm": _num(x.total, 2)} for x in r.itertuples()]
+                latest = pts[-1]["mm"] if pts else None
+                ref = r[r["fetched_at"] <= pd.Timestamp(now) - pd.Timedelta(hours=24)]
+                ago = _num(ref["total"].iloc[-1], 2) if len(ref) else None
+                vals = r["total"].to_numpy(dtype="float64") if len(r) else np.array([])
+                tail = vals[-24:] if len(vals) else vals
+                per[m] = {
+                    "points": pts, "latest_mm": latest, "mm_24h_ago": ago,
+                    "change_24h_mm": _num(latest - ago, 2) if latest is not None and ago is not None else None,
+                    "range_24h_mm": _num(float(tail.max() - tail.min()), 2) if len(tail) else None,
+                    "runs": len(pts),
+                }
+            latest = [v["latest_mm"] for v in per.values() if v["latest_mm"] is not None]
+            changes = [abs(v["change_24h_mm"]) for v in per.values() if v["change_24h_mm"] is not None]
+            out["days"].append({
+                "date": str(d0.date()), "start": _iso(start), "end": _iso(end),
+                "models": per,
+                "spread_mm": _num(max(latest) - min(latest), 2) if len(latest) > 1 else None,
+                "median_mm": _num(float(np.median(latest)), 2) if latest else None,
+                "verdict": convergence_verdict(changes, latest),
+            })
+        return out
 
     # -- nowcast ------------------------------------------------------------------
 

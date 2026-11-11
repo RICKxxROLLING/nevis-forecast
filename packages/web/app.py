@@ -77,6 +77,10 @@ def create_app(settings: Settings, db, *, status_path: Path | None = None,
     def recent(days: int = Query(7, ge=1, le=60), min_lead_h: int = Query(24, ge=0, le=96)):
         return data.recent(days, min_lead_h)
 
+    @app.get("/api/convergence")
+    def convergence(days: int = Query(3, ge=1, le=4), history_hours: int = Query(72, ge=12, le=168)):
+        return data.convergence(days, history_hours)
+
     @app.get("/api/nowcast")
     def nowcast(request: Request, history_hours: int = Query(24, ge=1, le=168)):
         n = data.nowcast(history_hours)

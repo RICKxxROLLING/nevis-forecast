@@ -151,3 +151,29 @@ def test_always_public_mode(demo_db, tmp_path):
     s.web.public = "always"
     c = TestClient(create_app(s, demo_db, status_path=tmp_path / "s.json", reports_dir=tmp_path))
     assert c.get("/api/docs").status_code == 404
+
+
+# -- run-to-run convergence ------------------------------------------------------------
+
+def test_convergence_shape(client):
+    cv = client.get("/api/convergence").json()
+    assert [d["date"] for d in cv["days"]] == sorted(d["date"] for d in cv["days"]) and len(cv["days"]) == 3
+    d = cv["days"][1]
+    assert set(d["models"]) == set(S.open_meteo.models)
+    m = d["models"][S.open_meteo.models[0]]
+    assert m["runs"] > 24 and m["latest_mm"] is not None and m["change_24h_mm"] is not None
+    times = [p["t"] for p in m["points"]]
+    assert times == sorted(times)
+    # Nothing issued after the target day ended is a forecast for it.
+    assert all(t <= d["end"] for t in times)
+    assert d["verdict"]["state"] in ("settled", "shifting", "unsettled")
+
+
+def test_convergence_verdicts():
+    from nevis_forecast.web.api import convergence_verdict
+
+    assert convergence_verdict([], [1.0])["state"] == "unknown"
+    assert convergence_verdict([0.4, 0.2], [2.0, 2.5])["state"] == "settled"          # within 1 mm
+    assert convergence_verdict([2.0], [20.0, 21.0])["state"] == "settled"             # within 25 % of a wet day
+    assert convergence_verdict([2.5], [2.0, 3.0])["state"] == "shifting"
+    assert convergence_verdict([8.0], [2.0, 3.0])["state"] == "unsettled"

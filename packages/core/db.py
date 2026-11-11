@@ -321,6 +321,28 @@ class Database:
             df["valid_time"] = pd.to_datetime(df["valid_time"], utc=True)
         return df
 
+    def run_window_totals(self, models: Sequence[str], variable: str, start: datetime, end: datetime,
+                          issued_since: datetime) -> pd.DataFrame:
+        """For every run of each model fetched in [issued_since, end]: its total
+        of `variable` over valid times (start, end], and how many hours it
+        covered. Run-to-run convergence is built from this."""
+        with self.conn() as c, c.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                """
+                SELECT r.model, r.fetched_at, r.model_init_time, sum(v.value) AS total, count(v.value) AS hours
+                FROM forecast_run r JOIN forecast_value v USING (run_id)
+                WHERE r.model = ANY(%s) AND r.fetched_at >= %s AND r.fetched_at <= %s
+                  AND v.variable = %s AND v.valid_time > %s AND v.valid_time <= %s
+                GROUP BY r.run_id, r.model, r.fetched_at, r.model_init_time
+                ORDER BY r.model, r.fetched_at
+                """,
+                (list(models), issued_since, end, variable, start, end),
+            )
+            df = pd.DataFrame(cur.fetchall(), columns=["model", "fetched_at", "model_init_time", "total", "hours"])
+        if not df.empty:
+            df["fetched_at"] = pd.to_datetime(df["fetched_at"], utc=True)
+        return df
+
     def ping(self) -> bool:
         with self.conn() as c:
             return c.execute("SELECT 1").fetchone()[0] == 1
