@@ -1,0 +1,153 @@
+# Nevis forecast — all site-specific values live here. Secrets live in .env.
+# Every timestamp in the system is UTC; `timezone` is only for presentation and
+# for climatology's hour-of-day grouping.
+
+site:
+  name: Figtree House
+  # Island centre only. The exact house position goes in .env as
+  # NEVIS_LATITUDE / NEVIS_LONGITUDE and overrides these (plan §10: no
+  # coordinates in source or the image). This matters: at the island centre
+  # Open-Meteo picks a 763 m grid elevation, near the peak.
+  latitude: 17.15
+  longitude: -62.58
+  timezone: America/St_Kitts
+
+home_assistant:
+  # URL and token come from HA_URL / HA_TOKEN in .env.
+  source_name: ha:figtree
+  backfill_chunk_hours: 24
+  # Warn when the HA server clock and ours disagree by more than this.
+  max_clock_skew_seconds: 60
+  # Overlap applied when backfilling after a reconnect, so nothing at the
+  # seam is lost. Inserts are idempotent, so overlap is free.
+  reconnect_backfill_margin_minutes: 10
+  # `kind`:
+  #   instant      — a reading at a moment (temperature, depth)
+  #   daily_total  — accumulates and resets (utility_meter, "today" sensors)
+  #   event        — state is a timestamp or label, stored as text
+  #
+  # Entity IDs below are PLACEHOLDERS. As of 2026-11-11 no reachable Home
+  # Assistant exposes the Figtree cistern or Tempest; the gauge firmware is
+  # only visible as the `pool_level_test` rig. Confirm every ID against the
+  # Figtree instance before the first backfill — `nevis check-entities` does it.
+  entities:
+    # Tempest. Build `rain_today` in HA as a utility_meter (daily cycle) over
+    # the Tempest precipitation sensor; the core integration's precipitation
+    # sensor is a 1-minute accumulation, not a total.
+    - {key: rain_today,        entity_id: sensor.tempest_rain_today,            kind: daily_total, quantity: rain}
+    - {key: precip_type,       entity_id: sensor.tempest_precipitation_type,    kind: event,       quantity: label}
+    - {key: wind_speed,        entity_id: sensor.tempest_wind_speed_average,    kind: instant,     quantity: speed}
+    - {key: wind_direction,    entity_id: sensor.tempest_wind_direction_average, kind: instant,    quantity: angle}
+    - {key: pressure,          entity_id: sensor.tempest_air_pressure,          kind: instant,     quantity: pressure}
+    - {key: humidity,          entity_id: sensor.tempest_humidity,              kind: instant,     quantity: percent}
+    - {key: temperature,       entity_id: sensor.tempest_temperature,           kind: instant,     quantity: temperature}
+    - {key: solar_radiation,   entity_id: sensor.tempest_irradiance,            kind: instant,     quantity: irradiance}
+    - {key: lightning_count,   entity_id: sensor.tempest_lightning_count,       kind: daily_total, quantity: count}
+    - {key: lightning_distance, entity_id: sensor.tempest_lightning_average_distance, kind: instant, quantity: distance}
+    # Cistern (ESPHome radar gauge). The firmware's test build names the
+    # catch sensor "Water added today"; the plan calls it "Water caught today".
+    - {key: cistern_volume,    entity_id: sensor.cistern_cistern_volume,        kind: instant,     quantity: volume}
+    - {key: cistern_usable_depth, entity_id: sensor.cistern_usable_depth,       kind: instant,     quantity: length}
+    - {key: cistern_caught_today, entity_id: sensor.cistern_water_added_today,  kind: daily_total, quantity: volume}
+    - {key: cistern_used_today, entity_id: sensor.cistern_water_used_today,     kind: daily_total, quantity: volume}
+    - {key: cistern_net_flow,  entity_id: sensor.cistern_cistern_net_flow,      kind: instant,     quantity: flow}
+    - {key: cistern_water_depth, entity_id: sensor.cistern_water_depth,         kind: instant,     quantity: length}
+  # Drops in a daily_total smaller than this (in the sensor's own unit) are
+  # treated as sensor noise, larger drops as a reset.
+  reset_noise_tolerance:
+    rain_today: 0.0
+    lightning_count: 0.0
+    cistern_caught_today: 2.0
+    cistern_used_today: 2.0
+
+open_meteo:
+  base_url: https://api.open-meteo.com/v1/forecast
+  # Each model is fetched and stored separately — never `best_match`.
+  # Names change occasionally; a model that errors is logged and skipped, the
+  # rest still log.
+  models:
+    - ecmwf_ifs025
+    - gfs_seamless
+    - icon_seamless
+    - ukmo_seamless
+    - meteofrance_seamless
+  hourly:
+    - precipitation
+    - rain
+    - showers
+    - precipitation_probability
+    - temperature_2m
+    - relative_humidity_2m
+    - pressure_msl
+    - wind_speed_10m
+    - wind_direction_10m
+    - cloud_cover
+    - cape
+  forecast_days: 4
+  # Fetch at this minute past every hour.
+  fetch_minute: 7
+  # Optional: Open-Meteo model metadata directories, used only to record the
+  # model initialisation time next to each fetch. Unverified mapping; a
+  # missing or failing entry stores NULL and never blocks the fetch.
+  # Lead time is always measured from `fetched_at`, which is certain.
+  metadata_dirs:
+    ecmwf_ifs025: ecmwf_ifs025
+    gfs_seamless: ncep_gfs025
+    icon_seamless: dwd_icon
+    ukmo_seamless: ukmo_global_deterministic_10km
+    meteofrance_seamless: meteofrance_arpege_world025
+  store_raw_response: true
+
+# Which Open-Meteo variables pair with which observation, after both are put
+# in canonical units (mm, °C, hPa, m/s, %, degrees).
+pairing:
+  precipitation: rain_today
+  temperature_2m: temperature
+  relative_humidity_2m: humidity
+  pressure_msl: pressure
+  wind_speed_10m: wind_speed
+  wind_direction_10m: wind_direction
+
+verification:
+  # "Measurable rain". Tempest resolves ~0.01 mm but has a haptic sensor that
+  # can false-trigger on light rain; 0.2 mm is a conservative default.
+  rain_threshold_mm: 0.2
+  # Target windows scored, as (start offset after issue, length), hours.
+  windows:
+    - {name: next_1h,  start_h: 0,  length_h: 1}
+    - {name: next_2h,  start_h: 0,  length_h: 2}
+    - {name: next_3h,  start_h: 0,  length_h: 3}
+    - {name: day1_24h, start_h: 0,  length_h: 24}
+    - {name: day2_24h, start_h: 24, length_h: 24}
+    - {name: day3_24h, start_h: 48, length_h: 24}
+  # Climatology is P(rain | month, local hour), shrunk toward the overall rate
+  # with this many pseudo-observations, using only data known at issue time.
+  climatology_prior_strength: 5
+  reports_dir: /data/reports
+
+catchment:
+  # Rain separated by at least this long starts a new storm event.
+  event_dry_gap_hours: 3
+  # Gutters, first-flush diverter and pipework delay inflow after rain stops.
+  inflow_lag_hours: 2
+  min_event_rain_in: 0.10
+  rolling_events: 10
+  min_events_for_regression: 5
+  # Events where the cistern reached this fraction of usable capacity are
+  # excluded — overflow makes the ratio look low.
+  usable_capacity_gal: 12283
+  overflow_fraction: 0.98
+  # The guess currently hardcoded in the cistern dashboard, kept only so the
+  # report can show how far the measured estimate is from it.
+  dashboard_guess_gal_per_inch: 1373
+
+gaps:
+  max_missing_fraction: 0.01
+  default_days: 14
+
+storage:
+  # Writes stop (and the service exits non-zero) below this much free space
+  # on the data path.
+  data_path: /data
+  min_free_gb: 5
+  warn_free_gb: 20

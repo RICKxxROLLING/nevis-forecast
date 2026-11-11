@@ -1,0 +1,279 @@
+"""TimescaleDB access. Plain SQL, synchronous psycopg; async callers use
+asyncio.to_thread. Every insert is idempotent so backfills can be re-run."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import datetime
+from importlib.resources import files
+
+import pandas as pd
+import psycopg
+from psycopg.rows import dict_row
+
+from .config import EntitySpec
+
+
+def schema_sql() -> str:
+    return files("nevis_forecast").joinpath("schema.sql").read_text(encoding="utf-8")
+
+
+@dataclass(frozen=True)
+class ObsRow:
+    series_id: int
+    ts: datetime
+    value: float | None
+    state: str | None
+
+
+class Database:
+    def __init__(self, dsn: str):
+        self._dsn = dsn
+
+    @contextmanager
+    def conn(self):
+        with psycopg.connect(self._dsn, autocommit=False) as c:
+            with c.cursor() as cur:
+                cur.execute("SET TIME ZONE 'UTC'")
+            yield c
+
+    # -- schema ---------------------------------------------------------------
+
+    def init_schema(self) -> None:
+        with self.conn() as c:
+            c.execute(schema_sql())
+            c.commit()
+
+    def sync_pairing(self, pairing: dict[str, str]) -> None:
+        with self.conn() as c:
+            c.execute("DELETE FROM variable_pairing")
+            with c.cursor() as cur:
+                cur.executemany(
+                    "INSERT INTO variable_pairing (variable, obs_key) VALUES (%s, %s)",
+                    list(pairing.items()),
+                )
+            c.commit()
+
+    # -- observations ---------------------------------------------------------
+
+    def upsert_series(self, source: str, spec: EntitySpec, unit: str | None) -> int:
+        with self.conn() as c:
+            row = c.execute(
+                """
+                INSERT INTO obs_series (source, key, entity_id, kind, quantity, unit)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                ON CONFLICT (source, entity_id) DO UPDATE
+                    SET key = EXCLUDED.key, kind = EXCLUDED.kind,
+                        quantity = EXCLUDED.quantity,
+                        unit = COALESCE(EXCLUDED.unit, obs_series.unit)
+                RETURNING series_id
+                """,
+                (source, spec.key, spec.entity_id, spec.kind, spec.quantity, unit),
+            ).fetchone()
+            c.commit()
+            return row[0]
+
+    def insert_observations(self, rows: Sequence[ObsRow]) -> int:
+        """Insert; existing (series_id, ts) rows are left untouched. Returns
+        how many were new."""
+        if not rows:
+            return 0
+        with self.conn() as c:
+            with c.cursor() as cur:
+                cur.execute(
+                    "CREATE TEMP TABLE _obs (LIKE observation INCLUDING DEFAULTS) ON COMMIT DROP"
+                )
+                with cur.copy("COPY _obs (series_id, ts, value, state) FROM STDIN") as cp:
+                    for r in rows:
+                        cp.write_row((r.series_id, r.ts, r.value, r.state))
+                cur.execute(
+                    """
+                    INSERT INTO observation (series_id, ts, value, state)
+                    SELECT DISTINCT ON (series_id, ts) series_id, ts, value, state FROM _obs
+                    ON CONFLICT (series_id, ts) DO NOTHING
+                    """
+                )
+                n = cur.rowcount
+            c.commit()
+            return n
+
+    def add_coverage(self, source: str, method: str, start: datetime, end: datetime) -> int:
+        with self.conn() as c:
+            row = c.execute(
+                "INSERT INTO ingest_coverage (source, method, start_ts, end_ts) "
+                "VALUES (%s, %s, %s, %s) RETURNING coverage_id",
+                (source, method, start, end),
+            ).fetchone()
+            c.commit()
+            return row[0]
+
+    def extend_coverage(self, coverage_id: int, end: datetime) -> None:
+        with self.conn() as c:
+            c.execute(
+                "UPDATE ingest_coverage SET end_ts = GREATEST(end_ts, %s) WHERE coverage_id = %s",
+                (end, coverage_id),
+            )
+            c.commit()
+
+    def coverage_intervals(self, source: str, start: datetime, end: datetime) -> list[tuple[datetime, datetime]]:
+        with self.conn() as c:
+            return [
+                (r[0], r[1])
+                for r in c.execute(
+                    "SELECT start_ts, end_ts FROM ingest_coverage "
+                    "WHERE source = %s AND end_ts > %s AND start_ts < %s ORDER BY start_ts",
+                    (source, start, end),
+                )
+            ]
+
+    def last_covered_end(self, source: str) -> datetime | None:
+        with self.conn() as c:
+            row = c.execute(
+                "SELECT max(end_ts) FROM ingest_coverage WHERE source = %s", (source,)
+            ).fetchone()
+            return row[0]
+
+    def series_meta(self, source: str) -> pd.DataFrame:
+        with self.conn() as c, c.cursor(row_factory=dict_row) as cur:
+            cur.execute("SELECT * FROM obs_series WHERE source = %s", (source,))
+            return pd.DataFrame(cur.fetchall())
+
+    def load_observations(self, source: str, key: str, start: datetime, end: datetime) -> pd.DataFrame:
+        """Rows in [start, end) plus the last row before start, so cumulative
+        and instant series have a baseline at the window edge."""
+        with self.conn() as c, c.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                """
+                WITH s AS (SELECT series_id FROM obs_series WHERE source = %(src)s AND key = %(key)s)
+                (SELECT o.ts, o.value, o.state FROM observation o JOIN s USING (series_id)
+                  WHERE o.ts < %(start)s ORDER BY o.ts DESC LIMIT 1)
+                UNION ALL
+                (SELECT o.ts, o.value, o.state FROM observation o JOIN s USING (series_id)
+                  WHERE o.ts >= %(start)s AND o.ts < %(end)s)
+                ORDER BY ts
+                """,
+                {"src": source, "key": key, "start": start, "end": end},
+            )
+            df = pd.DataFrame(cur.fetchall(), columns=["ts", "value", "state"])
+        if not df.empty:
+            df["ts"] = pd.to_datetime(df["ts"], utc=True)
+            df["value"] = df["value"].astype("float64")
+        return df
+
+    def upsert_obs_hourly(self, rows: Iterable[tuple]) -> int:
+        """rows: (key, hour_end, value, unit, n_samples, complete). Recomputed
+        hours replace earlier values — late-arriving backfill improves them."""
+        rows = list(rows)
+        if not rows:
+            return 0
+        with self.conn() as c:
+            with c.cursor() as cur:
+                cur.executemany(
+                    """
+                    INSERT INTO obs_hourly (key, hour_end, value, unit, n_samples, complete)
+                    VALUES (%s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (key, hour_end) DO UPDATE SET
+                        value = EXCLUDED.value, unit = EXCLUDED.unit,
+                        n_samples = EXCLUDED.n_samples, complete = EXCLUDED.complete,
+                        computed_at = now()
+                    """,
+                    rows,
+                )
+            c.commit()
+        return len(rows)
+
+    def load_obs_hourly(self, key: str, start: datetime, end: datetime) -> pd.DataFrame:
+        with self.conn() as c, c.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                "SELECT hour_end, value, complete FROM obs_hourly "
+                "WHERE key = %s AND hour_end > %s AND hour_end <= %s ORDER BY hour_end",
+                (key, start, end),
+            )
+            df = pd.DataFrame(cur.fetchall(), columns=["hour_end", "value", "complete"])
+        if not df.empty:
+            df["hour_end"] = pd.to_datetime(df["hour_end"], utc=True)
+        return df
+
+    # -- forecasts ------------------------------------------------------------
+
+    def insert_forecast_run(self, run: dict, values: Sequence[tuple[str, datetime, float | None]]) -> int | None:
+        """Store one fetch. Returns run_id, or None if this exact fetch was
+        already stored (idempotent re-runs)."""
+        with self.conn() as c:
+            row = c.execute(
+                """
+                INSERT INTO forecast_run (provider, model, latitude, longitude, fetched_at,
+                    model_init_time, grid_latitude, grid_longitude, grid_elevation,
+                    response_sha256, raw_gz)
+                VALUES (%(provider)s, %(model)s, %(latitude)s, %(longitude)s, %(fetched_at)s,
+                    %(model_init_time)s, %(grid_latitude)s, %(grid_longitude)s,
+                    %(grid_elevation)s, %(response_sha256)s, %(raw_gz)s)
+                ON CONFLICT (provider, model, latitude, longitude, fetched_at) DO NOTHING
+                RETURNING run_id
+                """,
+                run,
+            ).fetchone()
+            if row is None:
+                c.rollback()
+                return None
+            run_id = row[0]
+            with c.cursor() as cur:
+                with cur.copy("COPY forecast_value (run_id, variable, valid_time, value) FROM STDIN") as cp:
+                    for var, vt, val in values:
+                        cp.write_row((run_id, var, vt, val))
+            c.commit()
+            return run_id
+
+    def load_forecast_values(self, model: str, variable: str, start: datetime, end: datetime) -> pd.DataFrame:
+        """All values for runs fetched in [start - 4 days, end), for baseline
+        reconstruction."""
+        with self.conn() as c, c.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                """
+                SELECT r.fetched_at, v.valid_time, v.value
+                FROM forecast_value v JOIN forecast_run r USING (run_id)
+                WHERE r.model = %s AND v.variable = %s
+                  AND r.fetched_at >= %s::timestamptz - INTERVAL '4 days' AND r.fetched_at < %s
+                ORDER BY r.fetched_at, v.valid_time
+                """,
+                (model, variable, start, end),
+            )
+            df = pd.DataFrame(cur.fetchall(), columns=["fetched_at", "valid_time", "value"])
+        if not df.empty:
+            df["fetched_at"] = pd.to_datetime(df["fetched_at"], utc=True)
+            df["valid_time"] = pd.to_datetime(df["valid_time"], utc=True)
+        return df
+
+    # -- catchment ------------------------------------------------------------
+
+    def write_catchment(self, events: pd.DataFrame, estimate: dict) -> None:
+        with self.conn() as c:
+            with c.cursor() as cur:
+                cur.executemany(
+                    """
+                    INSERT INTO catchment_event (event_start, event_end, rain_in, caught_gal,
+                        ratio_gal_per_in, excluded, exclude_reason)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (event_start) DO UPDATE SET
+                        event_end = EXCLUDED.event_end, rain_in = EXCLUDED.rain_in,
+                        caught_gal = EXCLUDED.caught_gal,
+                        ratio_gal_per_in = EXCLUDED.ratio_gal_per_in,
+                        excluded = EXCLUDED.excluded, exclude_reason = EXCLUDED.exclude_reason,
+                        computed_at = now()
+                    """,
+                    [
+                        (r.start, r.end, r.rain_in, r.caught_gal, r.ratio, r.excluded, r.exclude_reason)
+                        for r in events.itertuples()
+                    ],
+                )
+                cur.execute(
+                    """
+                    INSERT INTO catchment_estimate (computed_at, rolling_median_gal_per_in, n_events,
+                        regression_slope_gal_per_in, regression_intercept_gal, method)
+                    VALUES (now(), %(rolling_median)s, %(n_events)s, %(slope)s, %(intercept)s, %(method)s)
+                    """,
+                    estimate,
+                )
+            c.commit()

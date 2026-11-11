@@ -1,0 +1,36 @@
+# Unraid: install the "Docker Compose Manager" plugin, create a stack, paste
+# this file and your .env, then Compose Up. See README → Deploying on Unraid.
+
+services:
+  timescaledb:
+    image: timescale/timescaledb:2.17.2-pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-nevis}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-nevis}
+    volumes:
+      - ${NEVIS_DATA_HOST_PATH:-/mnt/user/appdata/nevis-forecast}/pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-nevis} -d ${POSTGRES_DB:-nevis}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  nevis:
+    image: ghcr.io/${NEVIS_GHCR_OWNER:-rickxxrolling}/nevis-forecast:${NEVIS_TAG:-latest}
+    # To build on the Unraid box instead of pulling: comment `image` above,
+    # uncomment `build`.
+    # build: .
+    restart: unless-stopped
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      NEVIS_DSN: postgresql://${POSTGRES_USER:-nevis}:${POSTGRES_PASSWORD}@timescaledb:5432/${POSTGRES_DB:-nevis}
+    volumes:
+      - ${NEVIS_DATA_HOST_PATH:-/mnt/user/appdata/nevis-forecast}/data:/data
+      # Edit settings on the host without rebuilding the image.
+      - ${NEVIS_DATA_HOST_PATH:-/mnt/user/appdata/nevis-forecast}/config/settings.yaml:/app/config/settings.yaml:ro
+    command: ["run"]

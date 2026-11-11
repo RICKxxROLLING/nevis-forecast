@@ -1,0 +1,199 @@
+"""Observation ingest orchestration: register series, backfill, live, rollup,
+catchment. Glue between HA, the pure series logic and the database."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import datetime, timedelta
+
+import pandas as pd
+
+from nevis_forecast.config import Secrets, Settings
+from nevis_forecast.db import Database, ObsRow
+from nevis_forecast.timeutil import utcnow
+from nevis_forecast.units import CANONICAL, mm_to_in, to_canonical
+
+from . import catchment as catch
+from .ha_client import HAClient, HAEntityMissing, HATokenError, live_states, sleep_backoff
+from .series import backfill_window, hourly_rollup, increments, parse_state
+
+log = logging.getLogger(__name__)
+
+
+def history_to_rows(history: dict[str, list[tuple[datetime, str]]], series_ids: dict[str, int]) -> list[ObsRow]:
+    rows = []
+    for eid, changes in history.items():
+        sid = series_ids.get(eid)
+        if sid is None:
+            continue
+        for ts, state in changes:
+            value, raw = parse_state(state)
+            rows.append(ObsRow(sid, ts, value, raw))
+    return rows
+
+
+class Ingestor:
+    def __init__(self, settings: Settings, db: Database, client: HAClient, base_url: str, token: str):
+        self.s = settings
+        self.ha = settings.home_assistant
+        self.db = db
+        self.client = client
+        self._base_url = base_url
+        self._token = token
+        self.series_ids: dict[str, int] = {}
+
+    @classmethod
+    def from_env(cls, settings: Settings, db: Database, secrets: Secrets | None = None) -> "Ingestor":
+        secrets = secrets or Secrets()
+        url, token = secrets.require_ha()
+        client = HAClient(url, token, max_skew_s=settings.home_assistant.max_clock_skew_seconds)
+        return cls(settings, db, client, url, token)
+
+    @property
+    def entity_ids(self) -> list[str]:
+        return [e.entity_id for e in self.ha.entities]
+
+    def check_entities(self) -> dict[str, str | None]:
+        """Return {entity_id: unit} for every configured entity, or raise
+        listing ALL missing ones at once."""
+        units, missing = {}, []
+        for spec in self.ha.entities:
+            try:
+                units[spec.entity_id] = self.client.unit_of(spec.entity_id)
+            except HAEntityMissing:
+                missing.append(f"{spec.key} → {spec.entity_id}")
+        if missing:
+            raise HAEntityMissing(
+                "these entities in settings.yaml do not exist in Figtree HA:\n  " + "\n  ".join(missing)
+            )
+        return units
+
+    def register_series(self) -> None:
+        units = self.check_entities()
+        for spec in self.ha.entities:
+            self.series_ids[spec.entity_id] = self.db.upsert_series(
+                self.ha.source_name, spec, units.get(spec.entity_id)
+            )
+
+    def backfill(self, start: datetime, end: datetime) -> int:
+        """Idempotent: re-running over the same window inserts nothing new.
+        Coverage is recorded per chunk only after that chunk is stored."""
+        if not self.series_ids:
+            self.register_series()
+        total = 0
+        chunk = timedelta(hours=self.ha.backfill_chunk_hours)
+        for c0, c1, hist in self.client.history_chunked(self.entity_ids, start, end, chunk):
+            n = self.db.insert_observations(history_to_rows(hist, self.series_ids))
+            self.db.add_coverage(self.ha.source_name, "backfill", c0, c1)
+            log.info("backfill %s → %s: %d new rows", c0.isoformat(), c1.isoformat(), n)
+            total += n
+        return total
+
+    async def run_live(self, stop: asyncio.Event, initial_lookback: timedelta = timedelta(days=10)) -> None:
+        """Live ingest forever. On every (re)connect: subscribe first, then
+        backfill from the last known-good moment, so nothing falls in the
+        seam. A rejected token stops the loop — it will not fix itself."""
+        await asyncio.to_thread(self.register_series)
+        margin = timedelta(minutes=self.ha.reconnect_backfill_margin_minutes)
+        attempt = 0
+        while not stop.is_set():
+            buffer: list[ObsRow] = []
+            state: dict = {}
+
+            async def on_connected():
+                nonlocal attempt
+                attempt = 0
+                now = utcnow()
+                last = await asyncio.to_thread(self.db.last_covered_end, self.ha.source_name)
+                state["cov"] = await asyncio.to_thread(self.db.add_coverage, self.ha.source_name, "live", now, now)
+                b0, b1 = backfill_window(last, now, margin, initial_lookback)
+                log.info("live connected; backfilling %s → %s", b0.isoformat(), b1.isoformat())
+                await asyncio.to_thread(self.backfill, b0, b1)
+                state["flusher"] = asyncio.create_task(self._flush_loop(buffer, state["cov"]))
+
+            try:
+                async for eid, ts, st in live_states(self._base_url, self._token, self.entity_ids, on_connected):
+                    sid = self.series_ids.get(eid)
+                    if sid is not None:
+                        v, raw = parse_state(st)
+                        buffer.append(ObsRow(sid, ts, v, raw))
+                    if stop.is_set():
+                        break
+            except HATokenError:
+                log.critical("Home Assistant token rejected; live ingest stopped")
+                raise
+            except Exception as e:  # VPN drop, HA restart, network
+                log.warning("live connection lost: %s", e)
+            finally:
+                if "flusher" in state:
+                    state["flusher"].cancel()
+                if "cov" in state:
+                    await asyncio.to_thread(self._flush, buffer, state["cov"])
+            if not stop.is_set():
+                attempt += 1
+                await sleep_backoff(attempt)
+
+    def _flush(self, buffer: list[ObsRow], coverage_id: int) -> None:
+        rows = buffer[:]
+        del buffer[: len(rows)]
+        now = utcnow()
+        self.db.insert_observations(rows)
+        # Coverage only advances to moments whose data is safely stored.
+        self.db.extend_coverage(coverage_id, now)
+
+    async def _flush_loop(self, buffer: list[ObsRow], coverage_id: int, every_s: float = 15) -> None:
+        while True:
+            await asyncio.sleep(every_s)
+            await asyncio.to_thread(self._flush, buffer, coverage_id)
+
+    # -- derived ----------------------------------------------------------------
+
+    def rollup(self, start: datetime, end: datetime) -> int:
+        """Recompute obs_hourly for hours ending in (start, end]. Idempotent."""
+        meta = self.db.series_meta(self.ha.source_name)
+        if meta.empty:
+            return 0
+        hour_ends = pd.date_range(pd.Timestamp(start).ceil("h"), pd.Timestamp(end).floor("h"), freq="h", tz="UTC")
+        if len(hour_ends) == 0:
+            return 0
+        coverage = self.db.coverage_intervals(self.ha.source_name, start - timedelta(hours=1), end)
+        n = 0
+        for row in meta.itertuples():
+            if row.kind == "event":
+                continue
+            obs = self.db.load_observations(self.ha.source_name, row.key, hour_ends[0] - pd.Timedelta(hours=1), end)
+            obs = obs.dropna(subset=["value"]).copy() if not obs.empty else obs
+            if not obs.empty:
+                obs["value"] = [to_canonical(row.quantity, row.unit, v) for v in obs["value"]]
+            tol = self.ha.reset_noise_tolerance.get(row.key, 0.0)
+            if tol and row.unit:
+                tol = to_canonical(row.quantity, row.unit, tol)
+            hourly = hourly_rollup(obs, row.kind, hour_ends, coverage, tol)
+            unit = CANONICAL.get(row.quantity, "")
+            n += self.db.upsert_obs_hourly(
+                (row.key, r.hour_end.to_pydatetime(), r.value, unit, r.n_samples, bool(r.complete))
+                for r in hourly.itertuples()
+            )
+        return n
+
+    def catchment(self, days: int = 365) -> catch.Estimate:
+        end = utcnow()
+        start = end - timedelta(days=days)
+        meta = self.db.series_meta(self.ha.source_name).set_index("key")
+
+        def canon(key: str) -> pd.Series:
+            df = self.db.load_observations(self.ha.source_name, key, start, end).dropna(subset=["value"])
+            q, u = meta.loc[key, "quantity"], meta.loc[key, "unit"]
+            return pd.Series([to_canonical(q, u, v) for v in df["value"]], index=df["ts"], dtype="float64")
+
+        rain_mm = canon("rain_today")
+        tol = self.ha.reset_noise_tolerance
+        rain_in = increments(rain_mm, tol.get("rain_today", 0.0)).map(mm_to_in)
+        caught = increments(canon("cistern_caught_today"), tol.get("cistern_caught_today", 0.0))
+        volume = canon("cistern_volume")
+        events = catch.analyse_events(rain_in, caught, volume, self.s.catchment, now=pd.Timestamp(end))
+        est = catch.estimate(events, self.s.catchment)
+        if not events.empty:
+            self.db.write_catchment(events, est.as_dict())
+        return est

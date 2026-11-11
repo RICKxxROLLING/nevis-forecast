@@ -1,0 +1,164 @@
+"""Pure time-series logic for observations: parsing HA states, turning
+resetting daily totals into increments, hourly rollups, and coverage."""
+
+from __future__ import annotations
+
+import math
+from datetime import datetime, timedelta
+
+import numpy as np
+import pandas as pd
+
+UNAVAILABLE_STATES = {"unavailable", "unknown", "none", ""}
+
+
+def parse_state(state: str | None) -> tuple[float | None, str | None]:
+    """Return (value, raw_state). value is None when the state is not a
+    finite number; raw_state is kept only in that case."""
+    if state is None:
+        return None, "none"
+    s = str(state).strip()
+    try:
+        v = float(s)
+    except ValueError:
+        return None, s
+    if not math.isfinite(v):
+        return None, s
+    return v, None
+
+
+def increments(values: pd.Series, noise_tolerance: float = 0.0) -> pd.Series:
+    """Per-sample increments of a resetting cumulative series.
+
+    - value rises: increment is the rise
+    - value drops by more than `noise_tolerance`: a reset; the new value is
+      what accumulated since the reset
+    - value drops by no more than the tolerance: sensor noise; increment 0
+      and the baseline stays at the previous high, so recovering to it is
+      not double-counted
+    NaN samples (unavailable) produce 0 and do not move the baseline.
+    The first sample has increment 0: it is the baseline.
+    """
+    out = np.zeros(len(values))
+    baseline: float | None = None
+    for i, v in enumerate(values.to_numpy(dtype="float64")):
+        if np.isnan(v):
+            continue
+        if baseline is None:
+            baseline = v
+            continue
+        if v >= baseline:
+            out[i] = v - baseline
+            baseline = v
+        elif baseline - v > noise_tolerance:
+            out[i] = v
+            baseline = v
+        # else: noise, keep baseline
+    return pd.Series(out, index=values.index)
+
+
+def merge_intervals(intervals: list[tuple[datetime, datetime]]) -> list[tuple[datetime, datetime]]:
+    merged: list[list[datetime]] = []
+    for s, e in sorted(intervals):
+        if merged and s <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], e)
+        else:
+            merged.append([s, e])
+    return [(s, e) for s, e in merged]
+
+
+def covered_seconds(intervals: list[tuple[datetime, datetime]], start: datetime, end: datetime) -> float:
+    total = 0.0
+    for s, e in merge_intervals(intervals):
+        lo, hi = max(s, start), min(e, end)
+        if hi > lo:
+            total += (hi - lo).total_seconds()
+    return total
+
+
+def uncovered(intervals: list[tuple[datetime, datetime]], start: datetime, end: datetime) -> list[tuple[datetime, datetime]]:
+    """The gaps in [start, end) not covered by any interval."""
+    gaps = []
+    cursor = start
+    for s, e in merge_intervals(intervals):
+        if e <= cursor:
+            continue
+        if s >= end:
+            break
+        if s > cursor:
+            gaps.append((cursor, min(s, end)))
+        cursor = max(cursor, e)
+    if cursor < end:
+        gaps.append((cursor, end))
+    return gaps
+
+
+def backfill_window(last_covered_end: datetime | None, now: datetime, margin: timedelta,
+                    initial_lookback: timedelta) -> tuple[datetime, datetime]:
+    """Where to backfill from after a (re)connect: from just before the last
+    known-good moment, or `initial_lookback` on first start."""
+    if last_covered_end is None:
+        return now - initial_lookback, now
+    return min(last_covered_end - margin, now), now
+
+
+def hourly_rollup(
+    obs: pd.DataFrame,
+    kind: str,
+    hour_ends: pd.DatetimeIndex,
+    coverage: list[tuple[datetime, datetime]],
+    noise_tolerance: float = 0.0,
+) -> pd.DataFrame:
+    """Roll native-cadence observations (columns ts, value — value already in
+    canonical units) up to hours ending at `hour_ends`.
+
+    daily_total → sum of increments in (hour_end - 1h, hour_end]
+    instant     → time-weighted mean over the hour, holding each value until
+                  the next sample (HA records on change)
+    `complete` is True only when coverage spans the whole hour.
+    """
+    rows = []
+    obs = obs.sort_values("ts").reset_index(drop=True) if not obs.empty else obs
+    if kind == "daily_total" and not obs.empty:
+        inc = increments(obs["value"], noise_tolerance)
+        inc.index = obs["ts"]
+    for he in hour_ends:
+        hs = he - pd.Timedelta(hours=1)
+        complete = covered_seconds(coverage, hs.to_pydatetime(), he.to_pydatetime()) >= 3600 - 1e-6
+        if obs.empty:
+            rows.append((he, None, 0, complete))
+            continue
+        if kind == "daily_total":
+            in_hour = inc[(inc.index > hs) & (inc.index <= he)]
+            n = int(len(in_hour))
+            # Zero samples in a fully covered hour means nothing changed: 0.
+            value = float(in_hour.sum()) if (n or complete) else None
+            rows.append((he, value, n, complete))
+        elif kind == "instant":
+            value, n = _time_weighted_mean(obs, hs, he)
+            rows.append((he, value, n, complete))
+        else:
+            raise ValueError(f"cannot roll up kind {kind!r}")
+    return pd.DataFrame(rows, columns=["hour_end", "value", "n_samples", "complete"])
+
+
+def _time_weighted_mean(obs: pd.DataFrame, hs: pd.Timestamp, he: pd.Timestamp) -> tuple[float | None, int]:
+    before = obs[obs["ts"] <= hs]
+    inside = obs[(obs["ts"] > hs) & (obs["ts"] < he)]
+    pts = []
+    if not before.empty:
+        pts.append((hs, before["value"].iloc[-1]))
+    pts.extend(zip(inside["ts"], inside["value"]))
+    if not pts:
+        return None, 0
+    total_w, total = 0.0, 0.0
+    for i, (t, v) in enumerate(pts):
+        t_next = pts[i + 1][0] if i + 1 < len(pts) else he
+        w = (t_next - t).total_seconds()
+        if v is None or (isinstance(v, float) and np.isnan(v)) or w <= 0:
+            continue
+        total_w += w
+        total += w * v
+    if total_w == 0:
+        return None, len(inside)
+    return total / total_w, len(inside)

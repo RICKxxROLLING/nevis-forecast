@@ -1,0 +1,145 @@
+"""The long-running Phase 0 service: live HA ingest plus scheduled jobs."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import shutil
+from datetime import timedelta
+from pathlib import Path
+
+import httpx
+import psycopg
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+
+from nevis_forecast.config import Secrets, Settings
+from nevis_forecast.db import Database
+from nevis_forecast.timeutil import utcnow
+from nevis_forecast.verify import gaps as gapmod
+from nevis_forecast.verify import report
+
+from . import openmeteo
+from .ha_client import HATokenError
+from .ingest import Ingestor
+
+log = logging.getLogger(__name__)
+
+EXIT_DISK = 3
+EXIT_TOKEN = 4
+
+
+class DiskLow(RuntimeError):
+    pass
+
+
+def check_disk(settings: Settings) -> float:
+    p = Path(settings.storage.data_path)
+    if not p.exists():
+        return float("inf")
+    free_gb = shutil.disk_usage(p).free / 1e9
+    if free_gb < settings.storage.min_free_gb:
+        raise DiskLow(f"only {free_gb:.1f} GB free on {p} (minimum {settings.storage.min_free_gb} GB); stopping writes")
+    if free_gb < settings.storage.warn_free_gb:
+        log.warning("disk filling: %.1f GB free on %s (warn below %s GB)", free_gb, p, settings.storage.warn_free_gb)
+    return free_gb
+
+
+def log_forecasts(settings: Settings, db: Database) -> dict:
+    with httpx.Client(headers={"User-Agent": "nevis-forecast/0.1"}) as client:
+        runs, failures = openmeteo.fetch_all(client, settings.open_meteo, settings.site)
+    stored = 0
+    for r in runs:
+        if db.insert_forecast_run(r.run, r.values) is not None:
+            stored += 1
+    log.info("forecasts: %d stored, %d failed %s", stored, len(failures), list(failures) or "")
+    return {"stored": stored, "failures": failures}
+
+
+def gap_report(settings: Settings, db: Database, days: int) -> gapmod.GapReport:
+    end = utcnow()
+    start = end - timedelta(days=days)
+    src = settings.home_assistant.source_name
+    coverage = db.coverage_intervals(src, start, end)
+    per_entity = {
+        e.key: db.load_observations(src, e.key, start, end)[["ts", "value"]]
+        for e in settings.home_assistant.entities
+    }
+    return gapmod.build_report(coverage, per_entity, start, end, settings.gaps.max_missing_fraction)
+
+
+class Service:
+    def __init__(self, settings: Settings, secrets: Secrets | None = None):
+        self.s = settings
+        self.secrets = secrets or Secrets()
+        self.db = Database(self.secrets.require_dsn())
+        self.stop = asyncio.Event()
+        self.exit_code = 0
+        self.status: dict = {"started_at": utcnow().isoformat(), "jobs": {}}
+
+    def _status_path(self) -> Path:
+        return Path(self.s.storage.data_path) / "status.json"
+
+    def _record(self, job: str, ok: bool, detail=None) -> None:
+        self.status["jobs"][job] = {"at": utcnow().isoformat(), "ok": ok, "detail": detail}
+        try:
+            self._status_path().write_text(json.dumps(self.status, indent=2, default=str))
+        except OSError:
+            pass
+
+    async def _job(self, name: str, fn, *args):
+        try:
+            check_disk(self.s)
+            result = await asyncio.to_thread(fn, *args)
+            self._record(name, True, result if isinstance(result, (dict, int, str)) else None)
+        except (DiskLow, psycopg.errors.DiskFull) as e:
+            log.critical("DISK: %s", e)
+            self._record(name, False, str(e))
+            self.exit_code = EXIT_DISK
+            self.stop.set()
+        except Exception as e:
+            log.exception("job %s failed", name)
+            self._record(name, False, str(e))
+
+    async def run(self) -> int:
+        check_disk(self.s)
+        self.db.init_schema()
+        self.db.sync_pairing(self.s.pairing)
+        ingestor = Ingestor.from_env(self.s, self.db, self.secrets)
+
+        sched = AsyncIOScheduler(timezone="UTC")
+        sched.add_job(self._job, "cron", minute=self.s.open_meteo.fetch_minute,
+                      args=["forecasts", log_forecasts, self.s, self.db], id="forecasts")
+        sched.add_job(self._job, "cron", minute="*/15",
+                      args=["rollup", lambda: ingestor.rollup(utcnow() - timedelta(hours=72), utcnow())], id="rollup")
+        sched.add_job(self._job, "cron", hour=4, minute=20,
+                      args=["catchment", lambda: ingestor.catchment().as_dict()], id="catchment")
+        sched.add_job(self._job, "cron", hour=5, minute=0,
+                      args=["gaps", lambda: self._log_gaps()], id="gaps")
+        sched.add_job(self._job, "cron", day_of_week="mon", hour=6, minute=0,
+                      args=["verify", lambda: str(report.run(self.s, self.db, utcnow() - timedelta(days=90), utcnow())[1])],
+                      id="verify")
+        sched.start()
+
+        live = asyncio.create_task(ingestor.run_live(self.stop))
+        stopper = asyncio.create_task(self.stop.wait())
+        done, _ = await asyncio.wait({live, stopper}, return_when=asyncio.FIRST_COMPLETED)
+        if live in done and live.exception() is not None:
+            exc = live.exception()
+            if isinstance(exc, HATokenError):
+                log.critical("%s", exc)
+                self.exit_code = EXIT_TOKEN
+            else:
+                log.critical("live ingest crashed: %r", exc)
+                self.exit_code = 1
+        self.stop.set()
+        live.cancel()
+        sched.shutdown(wait=False)
+        return self.exit_code
+
+    def _log_gaps(self) -> str:
+        r = gap_report(self.s, self.db, self.s.gaps.default_days)
+        (log.info if r.passed else log.warning)(
+            "gap report %s: worst missing %.2f%%", "PASS" if r.passed else "FAIL", 100 * r.worst_fraction
+        )
+        return f"{'PASS' if r.passed else 'FAIL'} {r.worst_fraction:.4f}"

@@ -1,0 +1,116 @@
+"""`nevis` command line."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import logging
+import sys
+from datetime import timedelta
+
+from .config import Secrets, load_settings
+from .timeutil import parse_ts, utcnow
+
+
+def _db(secrets: Secrets):
+    from .db import Database
+
+    return Database(secrets.require_dsn())
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="nevis", description="Nevis hyperlocal forecast — Phase 0")
+    p.add_argument("--config", help="path to settings.yaml (default: $NEVIS_CONFIG)")
+    p.add_argument("-v", "--verbose", action="store_true")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("init-db", help="apply the schema (idempotent)")
+    sub.add_parser("check-entities", help="confirm every configured entity exists in HA and show units")
+    b = sub.add_parser("backfill", help="pull HA history into the database (idempotent)")
+    b.add_argument("--days", type=float, default=10)
+    b.add_argument("--start", help="ISO-8601 UTC start (overrides --days)")
+    b.add_argument("--end", help="ISO-8601 UTC end (default now)")
+    sub.add_parser("log-forecasts", help="fetch and store one round of Open-Meteo forecasts")
+    r = sub.add_parser("rollup", help="recompute hourly observations")
+    r.add_argument("--days", type=float, default=3)
+    sub.add_parser("catchment", help="recompute the catchment ratio estimate")
+    g = sub.add_parser("gaps", help="observation gap report")
+    g.add_argument("--days", type=int)
+    v = sub.add_parser("verify", help="score baselines and raw models; write report")
+    v.add_argument("--days", type=float, default=90)
+    v.add_argument("--out", help="report directory (default from settings)")
+    sub.add_parser("run", help="run the service: live ingest + scheduled jobs")
+
+    a = p.parse_args(argv)
+    logging.basicConfig(
+        level=logging.DEBUG if a.verbose else logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    settings = load_settings(a.config)
+    secrets = Secrets()
+
+    if a.cmd == "init-db":
+        db = _db(secrets)
+        db.init_schema()
+        db.sync_pairing(settings.pairing)
+        print("schema applied")
+        return 0
+
+    if a.cmd == "run":
+        from nevis_forecast.obs.service import Service
+
+        return asyncio.run(Service(settings, secrets).run())
+
+    if a.cmd == "log-forecasts":
+        from nevis_forecast.obs.service import log_forecasts
+
+        res = log_forecasts(settings, _db(secrets))
+        return 1 if res["failures"] and not res["stored"] else 0
+
+    if a.cmd == "gaps":
+        from nevis_forecast.obs.service import gap_report
+
+        rep = gap_report(settings, _db(secrets), a.days or settings.gaps.default_days)
+        print(rep.to_markdown())
+        return 0 if rep.passed else 2
+
+    if a.cmd == "verify":
+        from nevis_forecast.verify import report
+
+        md, path = report.run(settings, _db(secrets), utcnow() - timedelta(days=a.days), utcnow(), a.out)
+        print(md)
+        if path:
+            print(f"\nwritten: {path}")
+        return 0
+
+    from nevis_forecast.obs.ingest import Ingestor
+
+    ing = Ingestor.from_env(settings, _db(secrets) if a.cmd != "check-entities" else None, secrets)
+    if a.cmd == "check-entities":
+        for eid, unit in ing.check_entities().items():
+            print(f"ok  {eid}  [{unit or 'no unit'}]")
+        return 0
+    if a.cmd == "backfill":
+        end = parse_ts(a.end) if a.end else utcnow()
+        start = parse_ts(a.start) if a.start else end - timedelta(days=a.days)
+        n = ing.backfill(start, end)
+        ing.rollup(start, end)
+        print(f"{n} new observation rows")
+        return 0
+    if a.cmd == "rollup":
+        print(f"{ing.rollup(utcnow() - timedelta(days=a.days), utcnow())} hourly rows")
+        return 0
+    if a.cmd == "catchment":
+        est = ing.catchment()
+        print("catchment ratio — ESTIMATE")
+        for k, v in est.as_dict().items():
+            print(f"  {k}: {v}")
+        guess = settings.catchment.dashboard_guess_gal_per_inch
+        if guess and est.rolling_median:
+            print(f"  vs dashboard guess {guess:.0f} gal/in: {est.rolling_median / guess - 1:+.0%}")
+        return 0
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

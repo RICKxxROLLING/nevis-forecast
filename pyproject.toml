@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nevis-forecast"
+version = "0.1.0"
+description = "Hyperlocal rain forecasting and verification for Figtree House, Nevis"
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.27",
+    "websockets>=13",
+    "psycopg[binary]>=3.2",
+    "pydantic>=2.8",
+    "pydantic-settings>=2.4",
+    "pyyaml>=6",
+    "pandas>=2.2",
+    "numpy>=2",
+    "apscheduler>=3.10,<4",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio>=0.24"]
+
+[project.scripts]
+nevis = "nevis_forecast.cli:main"
+
+# Each phase lives in its own folder under packages/, all under one import
+# namespace so nothing collides with generic names like `obs` or `verify`.
+[tool.setuptools]
+package-dir = { "nevis_forecast" = "packages/core", "nevis_forecast.obs" = "packages/obs", "nevis_forecast.verify" = "packages/verify" }
+packages = ["nevis_forecast", "nevis_forecast.obs", "nevis_forecast.verify"]
+
+[tool.setuptools.package-data]
+nevis_forecast = ["schema.sql"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
