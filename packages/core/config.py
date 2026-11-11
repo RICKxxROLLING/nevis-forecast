@@ -115,6 +115,85 @@ class Web(BaseModel):
     score_cache_minutes: float = 30
 
 
+class Station(BaseModel):
+    """A rain gauge away from the house. The nowcast is computed at every
+    station as well as at the house, and scored at the station whose rain
+    key is the one verification uses — where the rain is actually measured."""
+
+    name: str
+    # Its daily-rain key in home_assistant.entities; None until the station
+    # is in Home Assistant (the nowcast is still logged for it meanwhile).
+    rain_key: str | None = None
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+    elevation_m: float | None = None
+
+
+class Domain(BaseModel):
+    lat_min: float
+    lat_max: float
+    lon_min: float
+    lon_max: float
+    step_deg: float = 0.02
+
+
+class Goes(BaseModel):
+    enabled: bool = True
+    bucket_url: str = "https://noaa-goes19.s3.amazonaws.com"
+    product: str = "ABI-L2-CMIPF"
+    band: int = 13
+    domain: Domain
+    # Frames are fetched at this cadence (10 = every full-disk scan). Raise to
+    # 20 or 30 if bandwidth per frame ever exceeds max_bytes_per_frame.
+    cadence_minutes: int = 10
+    max_bytes_per_frame: int = 5_000_000
+    # How far back to catch up after a restart or outage.
+    catchup_minutes: int = 60
+    tiles_dir: str = "/data/goes"
+    tile_retention_days: float = 14
+
+
+class ProxyParams(BaseModel):
+    version: str = "ae1998-v1"
+    a: float = 1.1183e11
+    b: float = 3.6382e-2
+    c: float = 1.2
+    # Tops warmer than this are treated as not raining.
+    max_tb_k: float = 253.0
+    cap_mm_h: float = 72.0
+
+
+class NowcastParams(BaseModel):
+    step_minutes: int = 10
+    horizon_minutes: int = 210
+    motion_frames: int = 3
+    # Newest frame older than this → stale: nothing published as current.
+    max_frame_age_minutes: float = 35
+    # Gap between consecutive frames above this breaks the sequence.
+    max_frame_gap_minutes: float = 15
+    min_valid_fraction: float = 0.95
+    members: int = 20
+    # Average over this radius around a point: absorbs geolocation error and
+    # parallax (cloud tops 10 km up appear ~3–4 km from where they are).
+    point_radius_km: float = 5.0
+    steps_min_wet_fraction: float = 0.02
+    wet_rate_mm_h: float = 0.1
+    # Advection ensemble: s.d. of the motion perturbation, as a fraction of
+    # speed, with a floor (pixels per step).
+    motion_perturbation: float = 0.3
+    motion_perturbation_floor_px: float = 0.3
+    proxy: ProxyParams = ProxyParams()
+
+
+class Mqtt(BaseModel):
+    enabled: bool = True
+    discovery_prefix: str = "homeassistant"
+    base_topic: str = "nevis"
+    # binary_sensor.nevis_rain_imminent is on above this probability of
+    # measurable rain in the next hour.
+    imminent_probability: float = 0.5
+
+
 class Settings(BaseModel):
     site: Site
     home_assistant: HomeAssistant
@@ -125,6 +204,19 @@ class Settings(BaseModel):
     gaps: Gaps
     storage: Storage
     web: Web = Web()
+    stations: list[Station] = []
+
+    def scoring_point(self) -> str:
+        """Where verification observes rain: the station carrying the paired
+        rain key, else the house."""
+        key = self.pairing.get("precipitation")
+        for st in self.stations:
+            if st.rain_key and st.rain_key == key:
+                return st.name
+        return "house"
+    goes: Goes | None = None
+    nowcast: NowcastParams = NowcastParams()
+    mqtt: Mqtt = Mqtt()
 
 
 class Secrets(BaseSettings):
@@ -135,6 +227,10 @@ class Secrets(BaseSettings):
     ha_url: str | None = None
     ha_token: SecretStr | None = None
     nevis_dsn: SecretStr | None = None
+    mqtt_host: str | None = None
+    mqtt_port: int = 1883
+    mqtt_username: str | None = None
+    mqtt_password: SecretStr | None = None
 
     def require_ha(self) -> tuple[str, str]:
         if not self.ha_url or not self.ha_token or not self.ha_token.get_secret_value():
@@ -170,4 +266,10 @@ def load_settings(path: str | Path | None = None) -> Settings:
     missing = sorted(set(settings.pairing.values()) - keys)
     if missing:
         raise ValueError(f"pairing refers to unknown entity keys: {missing}")
+    names = [st.name for st in settings.stations]
+    if len(set(names)) != len(names) or "house" in names:
+        raise ValueError("station names must be unique and not 'house'")
+    bad = sorted(st.rain_key for st in settings.stations if st.rain_key and st.rain_key not in keys)
+    if bad:
+        raise ValueError(f"stations refer to unknown rain keys: {bad}")
     return settings

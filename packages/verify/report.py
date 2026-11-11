@@ -18,7 +18,7 @@ import pandas as pd
 from nevis_forecast.config import Settings, Window
 from nevis_forecast.db import Database
 
-from .baselines import climatology_prob, model_window_forecast, persistence, window_totals
+from .baselines import climatology_prob, model_window_forecast, nowcast_window_forecast, persistence, window_totals
 from .scores import Scores, brier_skill, score
 
 RAIN_KEY = "rain_today"
@@ -33,7 +33,8 @@ class Row:
     climatology_brier: float | None
 
 
-def score_window(hourly: pd.DataFrame, model_fc: dict[str, pd.DataFrame], w: Window, settings: Settings) -> list[Row]:
+def score_window(hourly: pd.DataFrame, model_fc: dict[str, pd.DataFrame], w: Window, settings: Settings,
+                 nowcast: pd.DataFrame | None = None) -> list[Row]:
     v = settings.verification
     thr = v.rain_threshold_mm
     targets = window_totals(hourly, w.start_h, w.length_h)
@@ -47,6 +48,10 @@ def score_window(hourly: pd.DataFrame, model_fc: dict[str, pd.DataFrame], w: Win
     }
     for model, fc in model_fc.items():
         forecasts[f"open-meteo {model}"] = ("raw model", model_window_forecast(fc, targets.index, w.start_h, w.length_h), None)
+    # The nowcast reaches 3.5 h, so it is scored on the 0–3 h windows only.
+    if nowcast is not None and w.start_h + w.length_h <= 3:
+        amt, pr = nowcast_window_forecast(nowcast, targets.index, w.start_h, w.length_h, thr)
+        forecasts["nowcast GOES IR proxy"] = ("nowcast", amt, pr)
 
     rows = []
     for name, (kind, amount, prob) in forecasts.items():
@@ -148,6 +153,23 @@ def markdown_to_html(md: str, title: str) -> str:
             f"<style>{css}</style>" + "\n".join(body))
 
 
+def load_nowcast(settings: Settings, db, start: datetime, end: datetime, notes: list[str] | None = None,
+                 point: str | None = None):
+    """Nowcast runs at the point where the rain is measured."""
+    if settings.goes is None or not settings.goes.enabled:
+        return None
+    point = point or settings.scoring_point()
+    runs = db.nowcast_points(point, start, end)
+    if notes is not None:
+        if runs.empty:
+            notes.append("No nowcast runs in this period.")
+        else:
+            where = point if point != "house" else "the house"
+            notes.append(f"Nowcast scored at {where}. It is a GOES IR cloud-top **proxy**, not a measurement, "
+                         "and cannot see warm trade-wind showers.")
+    return runs
+
+
 def run(settings: Settings, db: Database, start: datetime, end: datetime, out_dir: str | None = None) -> tuple[str, Path | None]:
     rain_key = settings.pairing.get("precipitation", RAIN_KEY)
     hourly = db.load_obs_hourly(rain_key, start, end)
@@ -164,7 +186,20 @@ def run(settings: Settings, db: Database, start: datetime, end: datetime, out_di
         for m, fc in model_fc.items():
             if fc.empty:
                 notes.append(f"No logged forecasts for {m} in this period.")
-        results = {w.name: score_window(hourly, model_fc, w, settings) for w in settings.verification.windows}
+        nowcast = load_nowcast(settings, db, start, end, notes)
+        results = {w.name: score_window(hourly, model_fc, w, settings, nowcast) for w in settings.verification.windows}
+        # Every other station with a rain gauge in HA gets its own tables:
+        # how much the island's rain differs over a few km is itself evidence.
+        for st in settings.stations:
+            if not st.rain_key or st.rain_key == rain_key:
+                continue
+            h2 = db.load_obs_hourly(st.rain_key, start, end)
+            if h2.empty:
+                notes.append(f"No hourly observations yet from {st.name} (`{st.rain_key}`).")
+                continue
+            nc2 = load_nowcast(settings, db, start, end, None, st.name)
+            for w in settings.verification.windows:
+                results[f"{w.name} · at {st.name}"] = score_window(h2, model_fc, w, settings, nc2)
         md = render_markdown(results, settings, start, end, notes)
     path = None
     out_dir = out_dir or settings.verification.reports_dir

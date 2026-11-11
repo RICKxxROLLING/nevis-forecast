@@ -29,9 +29,12 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
+      # The official image ships a no-auth config for exactly this.
+      - run: docker run -d --name mqtt -p 1883:1883 eclipse-mosquitto:2.0.20 mosquitto -c /mosquitto-no-auth.conf
       - run: pytest -q
         env:
           NEVIS_TEST_DSN: postgresql://postgres:test@localhost:5432/postgres
+          NEVIS_TEST_MQTT: localhost:1883
 
   image:
     needs: test
@@ -61,3 +64,10 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      # The image must import the nowcast stack as the Unraid user, with no
+      # writable home — the way it runs on the box.
+      - name: smoke test the image
+        run: |
+          img=ghcr.io/${{ github.repository_owner }}/nevis-forecast:sha-$(git rev-parse --short HEAD)
+          docker run --rm --entrypoint python "$img" -c "import pysteps.motion, pysteps.nowcasts, h5py, pyproj; import nevis_forecast.nowcast.job, nevis_forecast.publish.mqtt, nevis_forecast.web.app; print('ok')"
+          docker run --rm "$img" --help

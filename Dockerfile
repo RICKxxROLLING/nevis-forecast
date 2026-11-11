@@ -11,7 +11,9 @@ WORKDIR /app
 COPY config ./config
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
-    NEVIS_CONFIG=/app/config/settings.yaml
+    NEVIS_CONFIG=/app/config/settings.yaml \
+    HOME=/tmp \
+    MPLCONFIGDIR=/tmp/matplotlib
 # Unraid convention: nobody:users (99:100).
 USER 99:100
 VOLUME ["/data"]

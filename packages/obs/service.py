@@ -130,6 +130,14 @@ class Service:
         sched.add_job(self._job, "cron", day_of_week="mon", hour=6, minute=0,
                       args=["verify", lambda: str(report.run(self.s, self.db, utcnow() - timedelta(days=90), utcnow())[1])],
                       id="verify")
+        nowcast, publisher = self._nowcast_job()
+        if nowcast is not None:
+            # GOES-19 full-disk scans start on the 10 minutes and land in the
+            # bucket ~11 min later; run 2 min after each lands.
+            sched.add_job(self._job, "cron", minute="2-59/10", args=["nowcast", nowcast.run_once], id="nowcast",
+                          max_instances=1, coalesce=True)
+            sched.add_job(self._job, args=["nowcast", nowcast.run_once], id="nowcast_now")
+            sched.add_job(self._job, "cron", hour=3, minute=40, args=["goes_prune", nowcast.prune], id="goes_prune")
         sched.start()
 
         live = asyncio.create_task(self.supervise_live(ingestor)) if ingestor is not None else None
@@ -137,7 +145,26 @@ class Service:
         if live is not None:
             live.cancel()
         sched.shutdown(wait=False)
+        if publisher is not None:
+            publisher.close()
         return self.exit_code
+
+    def _nowcast_job(self):
+        """Phase 1, if configured. MQTT is optional: without MQTT_HOST the
+        nowcast still runs, is stored and shows on the web page."""
+        if self.s.goes is None or not self.s.goes.enabled:
+            log.info("GOES nowcast disabled in settings")
+            return None, None
+        from nevis_forecast.nowcast.job import NowcastJob
+
+        publisher = None
+        if self.s.mqtt.enabled and self.secrets.mqtt_host:
+            from nevis_forecast.publish.mqtt import MqttPublisher, extras_from_db
+
+            publisher = MqttPublisher(self.s, self.secrets, extras_from_db(self.s, self.db))
+        else:
+            log.warning("MQTT publishing off: set MQTT_HOST in .env to publish entities to Home Assistant")
+        return NowcastJob(self.s, self.db, publisher=publisher), publisher
 
     async def supervise_live(self, ingestor, retry_s: float = LIVE_RETRY_S) -> None:
         """Keep live HA ingest running without ever taking the scheduler

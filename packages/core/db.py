@@ -12,6 +12,7 @@ from importlib.resources import files
 import pandas as pd
 import psycopg
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 
 from .config import EntitySpec
 
@@ -306,6 +307,85 @@ class Database:
         with self.conn() as c, c.cursor(row_factory=dict_row) as cur:
             cur.execute("SELECT * FROM catchment_estimate ORDER BY computed_at DESC LIMIT 1")
             return cur.fetchone()
+
+    # -- Phase 1: GOES frames and nowcasts -------------------------------------
+
+    def insert_goes_frame(self, row: dict) -> None:
+        cols = list(row)
+        with self.conn() as c:
+            c.execute(
+                f"INSERT INTO goes_frame ({', '.join(cols)}) VALUES ({', '.join('%s' for _ in cols)}) "
+                "ON CONFLICT (scan_start) DO NOTHING",
+                [row[k] for k in cols],
+            )
+            c.commit()
+
+    def known_scans(self, since: datetime) -> set[datetime]:
+        with self.conn() as c:
+            rows = c.execute("SELECT scan_start FROM goes_frame WHERE scan_start >= %s", (since,)).fetchall()
+        return {r[0] for r in rows}
+
+    def goes_frame_stats(self, since: datetime) -> dict:
+        with self.conn() as c, c.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                "SELECT count(*) AS frames, avg(bytes_read) AS mean_bytes, max(bytes_read) AS max_bytes, "
+                "max(frame_time) AS newest FROM goes_frame WHERE scan_start >= %s",
+                (since,),
+            )
+            return cur.fetchone()
+
+    def insert_nowcast(self, run: dict, points: dict[str, tuple[list, list]]) -> int | None:
+        """`points`: name → (valid_end list, members × steps list)."""
+        cols = list(run)
+        with self.conn() as c:
+            row = c.execute(
+                f"INSERT INTO nowcast_run ({', '.join(cols)}) VALUES ({', '.join('%s' for _ in cols)}) "
+                "ON CONFLICT (issued_at) DO NOTHING RETURNING run_id",
+                [Jsonb(run[k]) if k == "motion" and run[k] is not None else run[k] for k in cols],
+            ).fetchone()
+            if row is None:
+                c.rollback()
+                return None
+            with c.cursor() as cur:
+                cur.executemany(
+                    "INSERT INTO nowcast_point (run_id, point, valid_end, member_mm) VALUES (%s, %s, %s, %s)",
+                    [(row[0], name, ve, mm) for name, (ve, mm) in points.items()],
+                )
+            c.commit()
+            return row[0]
+
+    def latest_nowcast(self) -> dict | None:
+        with self.conn() as c, c.cursor(row_factory=dict_row) as cur:
+            cur.execute("SELECT * FROM nowcast_run ORDER BY issued_at DESC LIMIT 1")
+            return cur.fetchone()
+
+    def nowcast_points(self, point: str, start: datetime, end: datetime, statuses=("ok", "dry")) -> pd.DataFrame:
+        """Runs issued in [start, end] with their ensemble for `point`."""
+        with self.conn() as c, c.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                """
+                SELECT r.run_id, r.issued_at, r.frame_time, r.status, r.method, r.step_minutes,
+                       p.valid_end, p.member_mm
+                FROM nowcast_run r JOIN nowcast_point p USING (run_id)
+                WHERE p.point = %s AND r.issued_at >= %s AND r.issued_at <= %s AND r.status = ANY(%s)
+                ORDER BY r.issued_at
+                """,
+                (point, start, end, list(statuses)),
+            )
+            df = pd.DataFrame(cur.fetchall(), columns=["run_id", "issued_at", "frame_time", "status", "method",
+                                                       "step_minutes", "valid_end", "member_mm"])
+        if not df.empty:
+            df["issued_at"] = pd.to_datetime(df["issued_at"], utc=True)
+        return df
+
+    def nowcast_history(self, start: datetime, end: datetime) -> pd.DataFrame:
+        with self.conn() as c, c.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                "SELECT issued_at, frame_time, status, method FROM nowcast_run "
+                "WHERE issued_at >= %s AND issued_at <= %s ORDER BY issued_at",
+                (start, end),
+            )
+            return pd.DataFrame(cur.fetchall(), columns=["issued_at", "frame_time", "status", "method"])
 
     # -- catchment ------------------------------------------------------------
 

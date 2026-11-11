@@ -111,3 +111,35 @@ def model_window_forecast(fc: pd.DataFrame, issue_times: pd.DatetimeIndex, start
     vals = lookup.reindex(pd.MultiIndex.from_arrays([run_for_t, window_end])).to_numpy()
     out = pd.Series(np.where(has_run, vals, np.nan), index=issue_times, dtype="float64")
     return out
+
+
+def nowcast_window_forecast(runs: pd.DataFrame, issue_times: pd.DatetimeIndex, start_h: int, length_h: int,
+                            threshold: float, max_age_minutes: float = 30) -> tuple[pd.Series, pd.Series]:
+    """Ensemble mean amount and P(rain > threshold) for (t+start, t+start+length],
+    from the latest nowcast run issued at or before each issue time t and at
+    most `max_age_minutes` before it. Nothing from after t is used.
+
+    `runs`: columns issued_at, step_minutes, valid_end, member_mm (as
+    `Database.nowcast_points` returns them).
+    """
+    from nevis_forecast.nowcast.engine import window_stats
+
+    amount = pd.Series(np.nan, index=issue_times, dtype="float64")
+    prob = pd.Series(np.nan, index=issue_times, dtype="float64")
+    if runs is None or runs.empty or not len(issue_times):
+        return amount, prob
+    r = runs.sort_values("issued_at").reset_index(drop=True)
+    left = pd.DataFrame({"t": issue_times.sort_values()})
+    m = pd.merge_asof(left, r.assign(row=r.index)[["issued_at", "row"]], left_on="t", right_on="issued_at",
+                      direction="backward", tolerance=pd.Timedelta(minutes=max_age_minutes))
+    for t, row in zip(m["t"], m["row"]):
+        if pd.isna(row):
+            continue
+        run = r.loc[int(row)]
+        ve = [pd.Timestamp(v).to_pydatetime() for v in run["valid_end"]]
+        w = window_stats(ve, np.asarray(run["member_mm"], dtype="float64"), int(run["step_minutes"]),
+                         (t + pd.Timedelta(hours=start_h)).to_pydatetime(), length_h, threshold)
+        if w is not None:
+            amount[t] = w["mean_mm"]
+            prob[t] = w["prob"]
+    return amount, prob

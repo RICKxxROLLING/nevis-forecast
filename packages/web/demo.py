@@ -12,6 +12,45 @@ import pandas as pd
 from nevis_forecast.timeutil import utcnow
 
 
+class DemoTiles:
+    """Synthetic satellite frames: cold shower cells drifting west on the
+    trades over a warm sea. For developing the loop only."""
+
+    def __init__(self, now: pd.Timestamp, shape=(86, 226), step_min=10, seed=3):
+        rng = np.random.default_rng(seed)
+        self.shape, self.step = shape, step_min
+        self.t_end = now.floor("10min") + pd.Timedelta(minutes=3)
+        h, w = shape
+        self.cells = [(rng.uniform(5, h - 5), rng.uniform(40, w + 60), rng.uniform(3, 9), rng.uniform(215, 250))
+                      for _ in range(9)]
+        self.u_px = -2.2   # px per step, westward (≈ 28 km/h)
+        self.v_px = 0.2
+        yy, xx = np.mgrid[0:h, 0:w]
+        self.yy, self.xx = yy, xx
+        self.base = 296 + rng.normal(0, 0.6, shape)
+
+    def _frame(self, k: int) -> np.ndarray:
+        tb = self.base.copy()
+        for (r, c, s, tmin) in self.cells:
+            rr, cc = r + self.v_px * k, c + self.u_px * k
+            g = np.exp(-((self.yy - rr) ** 2 + (self.xx - cc) ** 2) / (2 * s * s))
+            tb = np.minimum(tb, 296 - (296 - tmin) * g)
+        return tb.astype("float32")
+
+    def recent(self, since, until=None):
+        out = []
+        for k in range(-36, 1):
+            t = self.t_end + pd.Timedelta(minutes=self.step * k)
+            if pd.Timestamp(since) <= t <= pd.Timestamp(until or t):
+                out.append((t.to_pydatetime(), self._frame(k)))
+        return out
+
+    def motion(self):
+        V = np.empty((2,) + self.shape, dtype="float32")
+        V[0], V[1] = self.u_px, self.v_px
+        return {"velocity": V, "frame_time": self.t_end.to_pydatetime(), "step_minutes": self.step}
+
+
 class DemoDatabase:
     def __init__(self, models: list[str], days: int = 30, seed: int = 7):
         rng = np.random.default_rng(seed)
@@ -54,6 +93,7 @@ class DemoDatabase:
         self.runs = pd.DataFrame(runs)
         self.values = pd.concat(rows, ignore_index=True)
         self.values = self.values.merge(self.runs[["run_id", "model", "fetched_at"]], on="run_id")
+        self._attach_nowcast()
 
     # -- the Database methods the web layer uses ------------------------------------
 
@@ -94,3 +134,62 @@ class DemoDatabase:
 
     def latest_catchment(self):
         return None
+
+    # -- Phase 1 nowcast stand-ins --------------------------------------------------
+
+    def _attach_nowcast(self, seed: int = 11) -> None:
+        rng = np.random.default_rng(seed)
+        now = pd.Timestamp(utcnow())
+        self.tiles = DemoTiles(now)
+        runs, pts = [], []
+        issues = pd.date_range(now.floor("10min") - pd.Timedelta(hours=24), now.floor("10min"), freq="10min", tz="UTC")
+        issues = issues + pd.Timedelta(minutes=2)
+        issues = issues[issues <= now]
+        for i, it in enumerate(issues):
+            status = "stale" if 40 <= i < 46 else "ok"   # a one-hour S3 outage
+            frame = it - pd.Timedelta(minutes=12)
+            runs.append({"run_id": i + 1, "issued_at": it.to_pydatetime(), "frame_time": frame.to_pydatetime(),
+                         "status": status, "method": "steps" if status == "ok" else None, "n_frames": 3,
+                         "step_minutes": 10, "wet_fraction": 0.03 if status == "ok" else None,
+                         "motion": {"speed_kmh": 28.0, "from_deg": 78, "east_kmh": -27.4, "north_kmh": -5.8},
+                         "detail": "newest frame is 70 min old (limit 35)" if status != "ok" else None,
+                         "proxy_version": "ae1998-v1", "engine_version": "demo"})
+            if status != "ok":
+                continue
+            ve = [(frame + pd.Timedelta(minutes=10 * (k + 1))).to_pydatetime() for k in range(21)]
+            wet = 0.5 + 0.5 * np.sin(i / 9)
+            for name in ("house",):
+                m = np.where(rng.random((20, 21)) < 0.08 * wet, rng.exponential(0.6, (20, 21)), 0.0).round(3)
+                pts.append({"run_id": i + 1, "point": name, "valid_end": ve, "member_mm": m.tolist()})
+        self.nc_runs = runs
+        self.nc_points = pts
+
+
+    def latest_nowcast(self):
+        return dict(self.nc_runs[-1]) if self.nc_runs else None
+
+
+    def nowcast_points(self, point, start, end, statuses=("ok", "dry")):
+        by_id = {r["run_id"]: r for r in self.nc_runs}
+        rows = []
+        for p in self.nc_points:
+            r = by_id[p["run_id"]]
+            if r["status"] in statuses and pd.Timestamp(start) <= pd.Timestamp(r["issued_at"]) <= pd.Timestamp(end):
+                rows.append({"run_id": r["run_id"], "issued_at": r["issued_at"], "frame_time": r["frame_time"],
+                             "status": r["status"], "method": r["method"], "step_minutes": r["step_minutes"],
+                             "valid_end": p["valid_end"], "member_mm": p["member_mm"]})
+        df = pd.DataFrame(rows, columns=["run_id", "issued_at", "frame_time", "status", "method", "step_minutes",
+                                         "valid_end", "member_mm"])
+        if not df.empty:
+            df["issued_at"] = pd.to_datetime(df["issued_at"], utc=True)
+        return df
+
+
+    def nowcast_history(self, start, end):
+        rows = [r for r in self.nc_runs if pd.Timestamp(start) <= pd.Timestamp(r["issued_at"]) <= pd.Timestamp(end)]
+        return pd.DataFrame([{k: r[k] for k in ("issued_at", "frame_time", "status", "method")} for r in rows],
+                            columns=["issued_at", "frame_time", "status", "method"])
+
+
+    def goes_frame_stats(self, since):
+        return {"frames": 144, "mean_bytes": 1.6e6, "max_bytes": 1.85e6, "newest": self.nc_runs[-1]["frame_time"]}

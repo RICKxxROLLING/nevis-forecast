@@ -151,3 +151,57 @@ CREATE TABLE IF NOT EXISTS catchment_estimate (
     regression_intercept_gal    double precision,   -- ≈ first-flush loss, negative
     method             text NOT NULL
 );
+
+------------------------------------------------------------------------------
+-- Phase 1: GOES frames and nowcasts
+------------------------------------------------------------------------------
+
+-- One row per satellite frame read. bytes_read is the bandwidth actually
+-- used (plan §5 acceptance: < 5 MB per frame, measured and logged). The
+-- point values are kept forever: they are what the rain proxy will be
+-- calibrated on once the Tempest exists.
+CREATE TABLE IF NOT EXISTS goes_frame (
+    scan_start    timestamptz PRIMARY KEY,
+    frame_time    timestamptz NOT NULL,      -- when the scan crossed the domain
+    source        text NOT NULL,
+    object_key    text NOT NULL,
+    satellite     text NOT NULL,
+    band          int NOT NULL,
+    bytes_read    bigint NOT NULL,
+    read_seconds  double precision NOT NULL,
+    valid_fraction double precision NOT NULL,
+    tb_house_k    double precision,
+    tb_min_house_k double precision,          -- coldest top within the point radius
+    tb_obs_k      double precision,
+    fetched_at    timestamptz NOT NULL DEFAULT now()
+);
+
+-- Every nowcast run, including stale and dry ones, so the record shows when
+-- the system could not forecast as well as what it said.
+CREATE TABLE IF NOT EXISTS nowcast_run (
+    run_id        bigserial PRIMARY KEY,
+    issued_at     timestamptz NOT NULL,
+    frame_time    timestamptz,
+    status        text NOT NULL CHECK (status IN ('ok', 'dry', 'stale', 'insufficient')),
+    method        text,
+    n_frames      int NOT NULL,
+    step_minutes  int NOT NULL,
+    wet_fraction  double precision,
+    motion        jsonb,
+    detail        text,
+    proxy_version text NOT NULL,
+    engine_version text NOT NULL,
+    UNIQUE (issued_at)
+);
+CREATE INDEX IF NOT EXISTS nowcast_run_issued ON nowcast_run (issued_at DESC);
+
+-- Per point, the whole ensemble at native steps: rain in mm per step,
+-- members × steps. Any window can be recomputed from it later, which is
+-- what lets verification line runs up with clock hours.
+CREATE TABLE IF NOT EXISTS nowcast_point (
+    run_id        bigint NOT NULL REFERENCES nowcast_run (run_id) ON DELETE CASCADE,
+    point         text NOT NULL,             -- 'house' or a station name
+    valid_end     timestamptz[] NOT NULL,
+    member_mm     real[][] NOT NULL,
+    PRIMARY KEY (run_id, point)
+);

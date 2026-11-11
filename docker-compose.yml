@@ -35,6 +35,20 @@ services:
       - ${NEVIS_DATA_HOST_PATH:-/mnt/user/appdata/nevis-forecast}/config/settings.yaml:/app/config/settings.yaml:ro
     command: ["run"]
 
+  # Optional MQTT broker for Figtree HA (plan §8). Start it with
+  #   docker compose --profile mqtt up -d
+  # after creating its password file (README → MQTT). Skip it if a broker
+  # already runs on Unraid, and point MQTT_HOST at that one instead.
+  mosquitto:
+    image: eclipse-mosquitto:2.0.20
+    profiles: ["mqtt"]
+    restart: unless-stopped
+    ports:
+      - "${MQTT_PORT:-1883}:1883"
+    volumes:
+      - ${NEVIS_DATA_HOST_PATH:-/mnt/user/appdata/nevis-forecast}/mosquitto/config:/mosquitto/config
+      - ${NEVIS_DATA_HOST_PATH:-/mnt/user/appdata/nevis-forecast}/mosquitto/data:/mosquitto/data
+
   # The web page, JSON API and /health. Same image, read-only data; it never
   # writes. Point Uptime Kuma at http://<unraid>:${NEVIS_WEB_PORT}/health.
   nevis-web:

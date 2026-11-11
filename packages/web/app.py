@@ -49,6 +49,14 @@ def create_app(settings: Settings, db, *, status_path: Path | None = None,
     def recent(days: int = Query(7, ge=1, le=60), min_lead_h: int = Query(24, ge=0, le=96)):
         return data.recent(days, min_lead_h)
 
+    @app.get("/api/nowcast")
+    def nowcast(history_hours: int = Query(24, ge=1, le=168)):
+        return data.nowcast(history_hours)
+
+    @app.get("/api/satellite")
+    def satellite(minutes: int = Query(120, ge=10, le=360)):
+        return data.satellite(minutes)
+
     @app.get("/api/scores")
     def scores():
         return data.scores()

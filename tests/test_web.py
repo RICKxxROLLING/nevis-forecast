@@ -35,7 +35,7 @@ def test_health_ok_with_fresh_data(client):
     r = client.get("/health")
     body = r.json()
     assert r.status_code == 200, body
-    assert body["ok"] and set(body["checks"]) == {"database", "forecasts", "ha_ingest"}
+    assert body["ok"] and set(body["checks"]) == {"database", "forecasts", "ha_ingest", "nowcast"}
 
 
 def test_health_503_when_forecasts_stale(demo_db, tmp_path):

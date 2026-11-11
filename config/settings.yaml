@@ -47,6 +47,13 @@ home_assistant:
     - {key: pws_pressure,        entity_id: sensor.isaint9262_pressure,             kind: instant,     quantity: pressure}
     - {key: pws_wind_speed,      entity_id: sensor.isaint9262_wind_speed,           kind: instant,     quantity: speed}
     - {key: pws_wind_direction,  entity_id: sensor.isaint9262_wind_direction_degrees, kind: instant,   quantity: angle}
+    # Second station, ISAINTTH45 ("Paradise Estate") — uncomment once it is
+    # in Figtree HA (Wunderground integration), confirm with check-entities,
+    # then set its rain_key under `stations` below. Rain only is enough for
+    # verification; the rest are cheap to log.
+    # - {key: pws2_rain_today,   entity_id: sensor.isaintth45_precipitation_today, kind: daily_total, quantity: rain}
+    # - {key: pws2_wind_speed,   entity_id: sensor.isaintth45_wind_speed,          kind: instant,     quantity: speed}
+    # - {key: pws2_wind_direction, entity_id: sensor.isaintth45_wind_direction_degrees, kind: instant, quantity: angle}
     # Solar radiation left out: read 0 W/m² at 11:00 local on 2026-11-11 and
     # had not changed since the previous evening — broken or not fitted.
     # Units checked the same day: in, °F, %, inHg, mph, °.
@@ -81,6 +88,7 @@ home_assistant:
   # treated as sensor noise, larger drops as a reset.
   reset_noise_tolerance:
     pws_rain_today: 0.0
+    pws2_rain_today: 0.0
     rain_today: 0.0
     lightning_count: 0.0
     cistern_caught_today: 2.0
@@ -180,3 +188,59 @@ storage:
   data_path: /data
   min_free_gb: 5
   warn_free_gb: 20
+
+# Rain gauges away from the house. The nowcast is computed at each one as
+# well as at the house, and scored at the station whose rain_key is the one
+# `pairing.precipitation` uses. Positions and elevations are public on
+# wunderground.com (checked 2026-11-11).
+stations:
+  # ~2.9 km NE of the house, 800 ft: roughly upwind in the trades, so showers
+  # usually reach it a few minutes before the house. The interim gauge.
+  - {name: ISAINT9262, rain_key: pws_rain_today, latitude: 17.141, longitude: -62.566, elevation_m: 244}
+  # "Paradise Estate", ~6 km NW of the house, 118 ft, leeward and low: a
+  # contrast to ISAINT9262. Not yet in Figtree HA. Add it with the
+  # Wunderground integration, uncomment its entities above, then set
+  # rain_key: pws2_rain_today.
+  - {name: ISAINTTH45, rain_key: null, latitude: 17.170, longitude: -62.623, elevation_m: 36}
+
+# Phase 1 — GOES-19 satellite ingest.
+goes:
+  enabled: true
+  bucket_url: https://noaa-goes19.s3.amazonaws.com
+  # Cloud and moisture imagery, full disk, band 13 (10.3 µm clean IR, 2 km,
+  # every 10 min). The legacy RRQPE rain-rate product stopped appearing in
+  # the bucket on 2026-11-02 (checked 2026-11-11), so nothing depends on it.
+  product: ABI-L2-CMIPF
+  band: 13
+  # Extends ~330 km upwind (east): 3 h at 30 kt reaches ~165 km.
+  domain: {lat_min: 16.3, lat_max: 18.0, lon_min: -64.0, lon_max: -59.5, step_deg: 0.02}
+  # Measured 2026-11-11: 1.4–1.8 MB per frame with range reads (limit 5 MB),
+  # so every scan is fetched.
+  cadence_minutes: 10
+  max_bytes_per_frame: 5000000
+  catchup_minutes: 60
+  tiles_dir: /data/goes
+  tile_retention_days: 14
+
+nowcast:
+  step_minutes: 10
+  horizon_minutes: 210
+  motion_frames: 3
+  max_frame_age_minutes: 35
+  members: 20
+  point_radius_km: 5
+  proxy:
+    # Auto-Estimator power law. A PROXY: misses warm trade-wind showers.
+    # Recalibrate against the Tempest, and bump `version` when you do.
+    version: ae1998-v1
+    max_tb_k: 253
+    cap_mm_h: 72
+
+# Publishing to Figtree HA. Broker address and credentials come from
+# MQTT_HOST / MQTT_PORT / MQTT_USERNAME / MQTT_PASSWORD in .env; with no
+# MQTT_HOST, publishing is off and everything else still runs.
+mqtt:
+  enabled: true
+  discovery_prefix: homeassistant
+  base_topic: nevis
+  imminent_probability: 0.5

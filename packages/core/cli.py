@@ -34,7 +34,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(prog="nevis", description="Nevis hyperlocal forecast — Phase 0")
+    p = argparse.ArgumentParser(prog="nevis", description="Nevis hyperlocal forecast")
     p.add_argument("--config", help="path to settings.yaml (default: $NEVIS_CONFIG)")
     p.add_argument("-v", "--verbose", action="store_true")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -54,6 +54,11 @@ def _main(argv: list[str] | None = None) -> int:
     v = sub.add_parser("verify", help="score baselines and raw models; write report")
     v.add_argument("--days", type=float, default=90)
     v.add_argument("--out", help="report directory (default from settings)")
+    sub.add_parser("nowcast", help="run one GOES nowcast cycle: fetch frames, nowcast, store (no MQTT)")
+    gr = sub.add_parser("goes-record", help="record small GOES-format fixture files of the domain")
+    gr.add_argument("--start", required=True, help="ISO-8601 UTC time of the first scan")
+    gr.add_argument("--frames", type=int, default=6)
+    gr.add_argument("--out", required=True)
     sub.add_parser("run", help="run the service: live ingest + scheduled jobs")
     w = sub.add_parser("web", help="serve the web page, JSON API and /health")
     w.add_argument("--host", help="default from settings (0.0.0.0)")
@@ -65,6 +70,9 @@ def _main(argv: list[str] | None = None) -> int:
         level=logging.DEBUG if a.verbose else logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
+    if not a.verbose:
+        # One line per HTTP range request (7 per satellite frame) is noise.
+        logging.getLogger("httpx").setLevel(logging.WARNING)
     settings = load_settings(a.config)
     secrets = Secrets()
 
@@ -95,6 +103,36 @@ def _main(argv: list[str] | None = None) -> int:
         from nevis_forecast.obs.service import Service
 
         return asyncio.run(Service(settings, secrets).run())
+
+    if a.cmd == "nowcast":
+        from nevis_forecast.nowcast.job import NowcastJob
+
+        db = _db(secrets)
+        db.init_schema()
+        job = NowcastJob(settings, db)
+        out = job.run_once()
+        res = job.last
+        print(f"status {out['status']} ({out['method']}), frame {out['frame_time']}, ingest {out['ingest']}")
+        if out["detail"]:
+            print(out["detail"])
+        if res is not None and res.current:
+            for name in res.points:
+                for h in (1, 2, 3):
+                    w = res.window(name, res.issued_at, h, settings.verification.rain_threshold_mm)
+                    if w:
+                        print(f"  {name:5s} next {h} h: P(rain) {w['prob']:.0%}, mean {w['mean_mm']:.1f} mm "
+                              f"(p10 {w['p10_mm']:.1f}, p90 {w['p90_mm']:.1f})")
+            print("  (IR cloud-top PROXY — not a measurement; unverified)")
+        return 0 if res is not None and res.current else 1
+
+    if a.cmd == "goes-record":
+        from pathlib import Path
+
+        from nevis_forecast.goes.record import record
+
+        for p_, size in record(settings, parse_ts(a.start), a.frames, Path(a.out)):
+            print(f"{p_}  {size / 1e3:.0f} kB")
+        return 0
 
     if a.cmd == "log-forecasts":
         from nevis_forecast.obs.service import log_forecasts

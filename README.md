@@ -12,17 +12,39 @@ Global models see Nevis as one grid cell, often as open ocean, and there is no u
 
 | Phase | State |
 |---|---|
-| 0: observation spine, forecast log, baselines, gap report | **built, not yet deployed** |
-| 1: GOES nowcast | not started |
+| 0: observation spine, forecast log, baselines, gap report | **built; deploying on Unraid** |
+| 1: GOES nowcast, MQTT entities, satellite loop | **built, not yet deployed; unverified** |
 | 2: MOS | not started |
 | 3: WRF | gated; probably never |
 
 What has been checked and what hasn't:
 
-- Unit tests (33) pass, covering resets and noise in daily totals, hourly rollup completeness, coverage gaps, an expired-token error, clock skew, per-model failure isolation, no-leakage climatology, scores, and catchment-ratio recovery with overflow exclusion.
+- Tests (69, plus 5 that need TimescaleDB or a broker and run in CI) pass. Phase 0 covers resets and noise in daily totals, hourly rollup completeness, coverage gaps, an expired-token error, clock skew, per-model failure isolation, no-leakage climatology, scores, and catchment-ratio recovery with overflow exclusion.
+- Phase 1 tests run offline on 11 **recorded GOES-19 frames** (`tests/fixtures/goes`, 516 KB). They come from deep convection on 8 Nov and clear sky on 11 Nov, cut down to the domain but read by the full-disk code path. The tests cover geolocation against the GOES-R PUG worked example, motion direction, the STEPS ensemble, dry, stale and gap states, the S3 outage, publish failure, MQTT availability, and scoring with no look-ahead.
+- The live GOES path was exercised on 2026-11-11. Each frame cost 1.4–1.8 MB using range reads (the budget is 5 MB), and a full cycle of 5 frames plus the nowcast took 7 s. The nowcast itself has **no skill measured yet**.
 - The live Open-Meteo API was exercised for all 5 configured models (2026-11-11). All returned 96 h of complete hourly data, about 1.7 KB gzipped per fetch.
 - The database integration tests (idempotent backfill, the pairs-by-lead query) only run where TimescaleDB is available. CI runs them on every push.
 - **Interim observations come from a nearby weather station.** As of 2026-11-11 Figtree HA has no Tempest and no cistern gauge. Until they're installed, rain, wind, pressure, humidity and temperature come from the Weather Underground station ISAINT9262. That station is not the house, so its scores mean "rain near Figtree". The catchment ratio needs the house gauges and skips itself until they exist. The Tempest and cistern entries are already in `settings.yaml`, commented out.
+
+## How Phase 1 works
+
+```
+NOAA S3 noaa-goes19 ──HTTP range reads, ~1.7 MB/frame──► domain tile (2 km, 16.3–18.0 °N, 64.0–59.5 °W)
+   every 10 min                                          └─► goes_frame (bytes used, Tb at house/station)
+tiles (last 3 frames) ──VET motion on IR──► rain PROXY advected: STEPS ensemble (20 members, 3.5 h)
+                                             └─► nowcast_run + nowcast_point (whole ensemble per point)
+                                                   ├─► MQTT → Figtree HA entities (unavailable when stale)
+                                                   ├─► web: probabilities, satellite loop, motion arrows
+                                                   └─► verify: scored at the rain gauge vs persistence, climatology
+```
+
+- **The rain estimate is a proxy.** It maps cloud-top temperature to rain rate with the Auto-Estimator power law (Vicente et al. 1998), treating anything warmer than 253 K as dry. Deep convection is what it can see. **It cannot see warm trade-wind showers**, whose tops sit at 270–285 K, and those bring much of Nevis's rain. Expect it to miss them until the law is calibrated against the Tempest. Every surface labels it a proxy.
+- **Motion is tracked on the infrared image**, not the rain field. On days with only shallow cloud, it locks onto high cirrus. In November that cirrus moves *eastward* on the westerlies aloft (measured on 11 Nov: from 279° at 28 km/h), while the trade showers move west. That doesn't matter when the proxy sees no rain, but it is a real limit for the shallow showers.
+- **Ensemble.** STEPS (pysteps) runs when at least 2% of the domain is wet. Below that, an advection ensemble with perturbed motion runs instead. With no cold cloud anywhere, the run is "dry", and it says why.
+- **Parallax and geolocation:** each point averages over a 5 km radius.
+- **Stale is explicit.** A newest frame older than 35 min, too few consecutive frames, or a failed run is stored as such. MQTT then marks the nowcast entities `unavailable`, and `/health` returns 503. An old forecast is never presented as current.
+- **Scoring.** The run's whole ensemble is stored for each point, so verification can line it up with clock hours. Each hour uses the latest run issued at or before that hour, and no more than 30 min before it. The nowcast is scored at the station whose gauge `pairing` uses (ISAINT9262 for now), not at the house. Every other station in `stations` gets its own tables in the weekly report.
+- **The HRIT seam (§9):** `FrameSource` has an S3 implementation and a local-directory one. The local one reads the test fixtures today and can read HRIT-received files later.
 
 ## How Phase 0 works
 
@@ -69,6 +91,22 @@ Every push to `main` builds the image and publishes it to `ghcr.io/rickxxrolling
    ```
 5. **Updating:** `docker compose pull && docker compose up -d`. For a fixed version, set `NEVIS_TAG=sha-<commit>`.
 
+### MQTT (Phase 1 entities in Figtree HA)
+
+The service publishes via MQTT discovery when `MQTT_HOST` is set in `.env`. Without it, the nowcast still runs, is stored and is shown on the web page.
+
+- **If you already run a broker on Unraid**, set `MQTT_HOST`, `MQTT_USERNAME` and `MQTT_PASSWORD` to point at it.
+- **Bundled broker:**
+  ```bash
+  mkdir -p /mnt/user/appdata/nevis-forecast/mosquitto/{config,data}
+  cp config/mosquitto.conf /mnt/user/appdata/nevis-forecast/mosquitto/config/   # or paste it from the repo
+  docker run --rm -v /mnt/user/appdata/nevis-forecast/mosquitto/config:/mosquitto/config eclipse-mosquitto:2.0.20 \
+    mosquitto_passwd -c -b /mosquitto/config/passwd nevis '<password>'
+  docker compose -p "$P" --profile mqtt up -d
+  ```
+  Then set `MQTT_HOST=mosquitto` and the same password in `.env`.
+- **In Figtree HA**, add the MQTT integration pointing at `<unraid-ip>:1883` over the VPN, with the same user. The *Nevis forecast* device appears with these entities: `sensor.nevis_rain_prob_1h`/`_2h`/`_3h`, `sensor.nevis_expected_rain_3h`, `sensor.nevis_expected_catch_3h` (unavailable until a catchment ratio exists), `binary_sensor.nevis_rain_imminent`, `sensor.nevis_forecast_rain_24h` (raw model median, *uncorrected*), and the diagnostics `sensor.nevis_nowcast_age` and `sensor.nevis_catchment_ratio`. A last-will makes all of them `unavailable` when the service or the link dies. Don't drive an automation from `rain_imminent` until the weekly report shows the nowcast beating persistence at 1 h.
+
 ### Home Assistant side (Figtree)
 
 - Create a **long-lived access token** for a non-admin user.
@@ -87,7 +125,9 @@ Every push to `main` builds the image and publishes it to `ghcr.io/rickxxrolling
 | `nevis catchment` | recomputes the catchment ratio estimate and compares it with the dashboard's 1373 gal/in guess |
 | `nevis gaps [--days 14]` | gap report; exits 2 if more than 1% is missing |
 | `nevis verify [--days 90]` | scores persistence, climatology and each raw model; writes Markdown and HTML |
-| `nevis run` | runs the service: live ingest plus scheduled jobs |
+| `nevis nowcast` | one Phase 1 cycle: fetch new GOES frames, nowcast, store (no MQTT); prints the probabilities |
+| `nevis goes-record --start T --frames N --out DIR` | records cut-down GOES-format frames of the domain as offline test fixtures |
+| `nevis run` | runs the service: live ingest, scheduled jobs, and the nowcast every 10 min |
 | `nevis web [--demo]` | serves the web page, JSON API and `/health` on port 8080; `--demo` uses synthetic data and no database |
 
 ## Web page
@@ -103,7 +143,9 @@ The `nevis-web` container serves `http://<unraid>:8080`. It's built for checking
 
 A banner says whenever observations come from a nearby station rather than the house.
 
-`GET /health` returns 200 only when the database is reachable, a forecast was fetched within 2 h, and live HA ingest confirmed data within 10 min. Otherwise it returns 503 with the reason. Point Uptime Kuma at Figtree to it. The API is browsable at `/api/docs`.
+The page also has a **Nowcast** section: the chance of rain in the next 1, 2 and 3 h at the house and at each station, whether it's current, a 2-hour satellite loop with motion arrows and island labels, the last 24 h of issued probabilities with stale periods shaded, and the bandwidth used per frame.
+
+`GET /health` returns 200 only when the database is reachable, a forecast was fetched within 2 h, live HA ingest confirmed data within 10 min, and the nowcast is current (newest satellite frame no older than 35 min). Otherwise it returns 503 with the reason. Point Uptime Kuma at Figtree to it. The API is browsable at `/api/docs`.
 
 To work on the page without a database:
 
@@ -132,7 +174,10 @@ Set `NEVIS_TEST_DSN` to run the database tests against a TimescaleDB instance.
 
 ## Open items
 
-1. Exact Figtree House coordinates (in `.env`), and roof catchment area.
+1. Put the house coordinates in the Unraid `.env` (`NEVIS_LATITUDE`/`NEVIS_LONGITUDE`); they stay out of the repo. The roof catchment area is still unknown.
 2. Install the Tempest and the cistern gauge at Figtree. Then uncomment their entries, confirm the IDs with `nevis check-entities`, and switch `pairing` to the house keys.
-3. Phase 0 acceptance is still pending: 14 consecutive days under 1% missing, from the gap report.
-4. Point Uptime Kuma at Figtree to `/health`. Email for the weekly report isn't built yet.
+3. **Second station ISAINTTH45 (Paradise Estate, 6 km NW of the house, 36 m, leeward):** add it to Figtree HA with the Wunderground integration, uncomment its entities in `settings.yaml`, and set its `rain_key` under `stations`. The nowcast is already logged at its position.
+4. **Calibrate the rain proxy** against the Tempest once it exists. Warm showers are the gap. Bump `nowcast.proxy.version` when you do.
+5. Phase 1 acceptance: 14 days unattended, then beating persistence and climatology on CSI at 1 h and 2 h. Until then, the entities are informational only.
+6. Phase 0 acceptance is still pending: 14 consecutive days under 1% missing, from the gap report.
+7. Point Uptime Kuma at Figtree (already installed there as an add-on) to `/health`. Email for the weekly report isn't built yet.

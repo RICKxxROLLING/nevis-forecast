@@ -8,6 +8,7 @@ they came from — a nearby station is labelled as one.
 
 from __future__ import annotations
 
+import base64
 import json
 import threading
 import time
@@ -18,10 +19,11 @@ import numpy as np
 import pandas as pd
 
 from nevis_forecast.config import Settings
+from nevis_forecast.nowcast.engine import window_stats
 from nevis_forecast.obs.ingest import catchment_missing_keys
 from nevis_forecast.obs.series import covered_seconds
 from nevis_forecast.timeutil import utcnow
-from nevis_forecast.verify.report import score_window
+from nevis_forecast.verify.report import load_nowcast, score_window
 from nevis_forecast.verify.scores import brier_skill
 
 PRECIP = "precipitation"
@@ -57,6 +59,15 @@ class WebData:
         self._scores: dict | None = None
         self._scores_at = 0.0
         self._lock = threading.Lock()
+        self.tiles = getattr(db, "tiles", None)
+        if self.tiles is None and self.nowcast_enabled:
+            from nevis_forecast.goes.tiles import TileStore
+
+            self.tiles = TileStore(settings.goes.tiles_dir)
+
+    @property
+    def nowcast_enabled(self) -> bool:
+        return self.s.goes is not None and self.s.goes.enabled
 
     @property
     def rain_key(self) -> str:
@@ -104,6 +115,17 @@ class WebData:
             "last_confirmed": _iso(end), "age_min": iage, "limit_min": w.ingest_max_age_minutes,
             "last_error": None if (live is None or live.get("ok")) else live.get("detail"),
         }
+        if self.nowcast_enabled:
+            run = self.db.latest_nowcast()
+            ft = run.get("frame_time") if run else None
+            fage = _age_min(ft, now) if ft is not None else None
+            limit = self.s.nowcast.max_frame_age_minutes
+            checks["nowcast"] = {
+                "ok": bool(run) and run["status"] in ("ok", "dry") and fage is not None and fage <= limit,
+                "status": run["status"] if run else None, "issued_at": _iso(run["issued_at"]) if run else None,
+                "frame_age_min": fage, "limit_min": limit,
+                "detail": run.get("detail") if run else "no nowcast has run yet",
+            }
         return {"ok": all(c["ok"] for c in checks.values()), "checked_at": now.isoformat(), "checks": checks}
 
     # -- summary ------------------------------------------------------------------
@@ -122,7 +144,8 @@ class WebData:
         return {
             "site": {"name": self.s.site.name, "timezone": self.s.site.timezone},
             "generated_at": now.isoformat(),
-            "phase": "0 — observations and raw model forecasts; no nowcast or MOS yet",
+            "phase": ("1 — satellite nowcast (unverified) and raw model forecasts; no MOS yet"
+                      if self.nowcast_enabled else "0 — observations and raw model forecasts; no nowcast or MOS yet"),
             "rain_source": {
                 "key": self.rain_key,
                 "entity_id": next((e.entity_id for e in self.s.home_assistant.entities if e.key == self.rain_key), None),
@@ -229,6 +252,115 @@ class WebData:
             "hours": out,
         }
 
+    # -- nowcast ------------------------------------------------------------------
+
+    def _points(self) -> dict:
+        pts = {"house": {"name": self.s.site.name, "lat": self.s.site.latitude, "lon": self.s.site.longitude}}
+        scoring = self.s.scoring_point()
+        pts["house"]["scored"] = scoring == "house"
+        for st in self.s.stations:
+            pts[st.name] = {"name": st.name, "lat": st.latitude, "lon": st.longitude,
+                            "elevation_m": st.elevation_m, "has_gauge": st.rain_key is not None,
+                            "scored": st.name == scoring}
+        return pts
+
+    def nowcast(self, history_hours: int = 24) -> dict:
+        now = utcnow()
+        out = {
+            "enabled": self.nowcast_enabled, "generated_at": now.isoformat(),
+            "label": "GOES-19 infrared cloud-top PROXY, not a measurement. It cannot see warm trade-wind "
+                     "showers, and it is unverified until the scores below say otherwise.",
+            "points": self._points(), "latest": None, "history": [], "bandwidth": None,
+        }
+        if not self.nowcast_enabled:
+            return out
+        thr = self.s.verification.rain_threshold_mm
+        run = self.db.latest_nowcast()
+        if run:
+            ft = run.get("frame_time")
+            latest = {
+                "issued_at": _iso(run["issued_at"]), "frame_time": _iso(ft),
+                "frame_age_min": _age_min(ft, now) if ft is not None else None,
+                "status": run["status"], "method": run.get("method"), "detail": run.get("detail"),
+                "motion": run.get("motion"), "wet_fraction": _num(run.get("wet_fraction"), 4),
+                "proxy_version": run.get("proxy_version"), "windows": {},
+            }
+            fresh = (latest["frame_age_min"] is not None
+                     and latest["frame_age_min"] <= self.s.nowcast.max_frame_age_minutes)
+            latest["current"] = run["status"] in ("ok", "dry") and fresh
+            if latest["current"]:
+                for name in out["points"]:
+                    pts = self.db.nowcast_points(name, run["issued_at"], run["issued_at"])
+                    if pts.empty:
+                        continue
+                    r = pts.iloc[-1]
+                    ve = [pd.Timestamp(v).to_pydatetime() for v in r["valid_end"]]
+                    ws = []
+                    for hrs in (1, 2, 3):
+                        w = window_stats(ve, np.asarray(r["member_mm"], dtype="float64"), int(r["step_minutes"]),
+                                         now, hrs, thr)
+                        if w:
+                            ws.append({"hours": hrs, "prob": _num(w["prob"], 3), "mean_mm": _num(w["mean_mm"], 2),
+                                       "p10_mm": _num(w["p10_mm"], 2), "p90_mm": _num(w["p90_mm"], 2)})
+                    latest["windows"][name] = ws
+            out["latest"] = latest
+
+        start = now - timedelta(hours=history_hours)
+        hist = self.db.nowcast_history(start, now)
+        pts = self.db.nowcast_points("house", start, now)
+        prob = {}
+        for r in pts.itertuples():
+            ve = [pd.Timestamp(v).to_pydatetime() for v in r.valid_end]
+            w = window_stats(ve, np.asarray(r.member_mm, dtype="float64"), int(r.step_minutes),
+                             pd.Timestamp(r.issued_at).to_pydatetime(), 1, thr)
+            prob[pd.Timestamp(r.issued_at)] = None if w is None else _num(w["prob"], 3)
+        out["history"] = [{"t": _iso(h.issued_at), "status": h.status,
+                           "prob_1h": prob.get(pd.Timestamp(h.issued_at))} for h in hist.itertuples()]
+        st = self.db.goes_frame_stats(start)
+        if st and st.get("frames"):
+            out["bandwidth"] = {"frames_24h": int(st["frames"]), "mean_mb": _num(float(st["mean_bytes"]) / 1e6, 2),
+                                "max_mb": _num(float(st["max_bytes"]) / 1e6, 2),
+                                "budget_mb": self.s.goes.max_bytes_per_frame / 1e6}
+        return out
+
+    TB_LO, TB_HI = 190.0, 310.0
+
+    def satellite(self, minutes: int = 120) -> dict:
+        """The domain loop as compact uint8 brightness-temperature frames,
+        plus the latest motion field as arrows."""
+        now = utcnow()
+        if not self.nowcast_enabled or self.tiles is None:
+            return {"enabled": False, "frames": []}
+        d = self.s.goes.domain
+        frames = self.tiles.recent(now - timedelta(minutes=minutes), now)
+        enc = []
+        for t, tb in frames:
+            code = np.clip(np.round((tb - self.TB_LO) / (self.TB_HI - self.TB_LO) * 254), 0, 254)
+            code = np.where(np.isfinite(tb), code, 255).astype("uint8")
+            enc.append({"t": _iso(t), "data": base64.b64encode(code.tobytes()).decode()})
+        shape = frames[-1][1].shape if frames else None
+        arrows = []
+        mo = self.tiles.motion()
+        if mo is not None and shape is not None and tuple(mo["velocity"].shape[1:]) == tuple(shape):
+            from nevis_forecast.nowcast.job import grid_from
+
+            grid = grid_from(self.s)
+            V = mo["velocity"]
+            k = grid.km_per_pixel * 60 / mo["step_minutes"]
+            stride = 20
+            for r in range(stride // 2, shape[0], stride):
+                for c in range(stride // 2, shape[1], stride):
+                    arrows.append([round(float(grid.lats[r]), 3), round(float(grid.lons[c]), 3),
+                                   round(float(V[0, r, c] * k), 1), round(float(-V[1, r, c] * k), 1)])
+        return {
+            "enabled": True, "generated_at": now.isoformat(),
+            "bounds": {"lat_min": d.lat_min, "lat_max": d.lat_max, "lon_min": d.lon_min, "lon_max": d.lon_max},
+            "shape": list(shape) if shape else None, "tb_range_k": [self.TB_LO, self.TB_HI],
+            "proxy_max_tb_k": self.s.nowcast.proxy.max_tb_k,
+            "frames": enc, "points": self._points(),
+            "motion": {"frame_time": _iso(mo["frame_time"]) if mo else None, "arrows_kmh": arrows},
+        }
+
     # -- scores ---------------------------------------------------------------------
 
     def scores(self, force: bool = False) -> dict:
@@ -254,8 +386,9 @@ class WebData:
             base["note"] = "No hourly observations yet — nothing can be scored."
             return base
         model_fc = {m: self.db.load_forecast_values(m, PRECIP, start, now) for m in self.s.open_meteo.models}
+        nowcast = load_nowcast(self.s, self.db, start, now)
         for w in self.s.verification.windows:
-            rows = score_window(hourly, model_fc, w, self.s)
+            rows = score_window(hourly, model_fc, w, self.s, nowcast)
             base["windows"].append({
                 "name": w.name, "start_h": w.start_h, "length_h": w.length_h,
                 "rows": [{

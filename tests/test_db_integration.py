@@ -22,7 +22,7 @@ def db():
     d = Database(DSN)
     with d.conn() as c:
         c.execute("DROP VIEW IF EXISTS forecast_obs_pairs")
-        for t in ["catchment_estimate", "catchment_event", "variable_pairing", "forecast_value",
+        for t in ["nowcast_point", "nowcast_run", "goes_frame", "catchment_estimate", "catchment_event", "variable_pairing", "forecast_value",
                   "forecast_run", "obs_hourly", "ingest_coverage", "observation", "obs_series"]:
             c.execute(f"DROP TABLE IF EXISTS {t} CASCADE")
         c.commit()
@@ -53,3 +53,36 @@ def test_pairs_by_lead_in_one_query(db):
             "WHERE variable = 'precipitation' AND lead_hours BETWEEN 23.5 AND 24.5"
         ).fetchall()
     assert rows == [(24, 0.5, 0.7)]
+
+
+def test_nowcast_roundtrip_keeps_the_whole_ensemble(db):
+    issued = T0 + timedelta(hours=3)
+    ve = [issued + timedelta(minutes=10 * (i + 1)) for i in range(21)]
+    members = [[round(0.01 * (m + i), 3) for i in range(21)] for m in range(20)]
+    run = {"issued_at": issued, "frame_time": issued - timedelta(minutes=9), "status": "ok", "method": "steps",
+           "n_frames": 3, "step_minutes": 10, "wet_fraction": 0.1, "motion": {"speed_kmh": 20.0, "from_deg": 80},
+           "detail": None, "proxy_version": "ae1998-v1", "engine_version": "nowcast-v1"}
+    rid = db.insert_nowcast(run, {"house": (ve, members), "ISAINT9262": (ve, members)})
+    assert rid is not None
+    assert db.insert_nowcast(run, {"house": (ve, members)}) is None   # same issue time: ignored
+    stale = dict(run, issued_at=issued + timedelta(minutes=10), status="stale", method=None)
+    db.insert_nowcast(stale, {})
+    got = db.nowcast_points("house", issued - timedelta(hours=1), issued + timedelta(hours=1))
+    assert len(got) == 1   # the stale run has no ensemble and is not returned
+    r = got.iloc[0]
+    assert len(r["member_mm"]) == 20 and len(r["member_mm"][0]) == 21
+    assert r["member_mm"][3][5] == pytest.approx(0.08)
+    assert r["valid_end"][0] == ve[0]
+    assert db.latest_nowcast()["status"] == "stale"
+    assert len(db.nowcast_history(issued - timedelta(hours=1), issued + timedelta(hours=1))) == 2
+
+
+def test_goes_frames_record_bandwidth(db):
+    row = {"scan_start": T0, "frame_time": T0 + timedelta(minutes=3), "source": "s3:noaa-goes19",
+           "object_key": "k.nc", "satellite": "G19", "band": 13, "bytes_read": 1_700_000, "read_seconds": 0.6,
+           "valid_fraction": 1.0, "tb_house_k": 299.5, "tb_min_house_k": 297.0, "tb_obs_k": 299.0}
+    db.insert_goes_frame(row)
+    db.insert_goes_frame(row)   # idempotent
+    assert db.known_scans(T0 - timedelta(minutes=1)) == {T0}
+    st = db.goes_frame_stats(T0 - timedelta(minutes=1))
+    assert st["frames"] == 1 and st["max_bytes"] == 1_700_000
