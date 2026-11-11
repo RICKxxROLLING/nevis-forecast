@@ -75,6 +75,16 @@ def _main(argv: list[str] | None = None) -> int:
         logging.getLogger("httpx").setLevel(logging.WARNING)
     settings = load_settings(a.config)
     secrets = Secrets()
+    if a.cmd not in ("run", "web"):  # the service records it itself
+        from .config import missing_sections
+
+        try:
+            stale = missing_sections(a.config)
+        except Exception:
+            stale = []
+        if stale:
+            print(f"warning: settings.yaml is older than this image: missing {', '.join(stale)} "
+                  "(README → Updating)", file=sys.stderr)
 
     if a.cmd == "init-db":
         db = _db(secrets)

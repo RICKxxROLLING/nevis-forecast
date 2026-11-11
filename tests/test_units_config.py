@@ -35,3 +35,16 @@ def test_best_match_rejected(tmp_path):
     p.write_text(txt, encoding="utf-8")
     with pytest.raises(ValueError, match="best_match"):
         load_settings(p)
+
+
+def test_stale_settings_file_is_detected(tmp_path):
+    from nevis_forecast.config import missing_sections
+
+    ref = tmp_path / "ref.yaml"
+    ref.write_text("site: {}\ngoes: {}\nnowcast: {}\nmqtt: {}\n")
+    old = tmp_path / "old.yaml"
+    old.write_text("site: {}\n")
+    assert missing_sections(old, ref) == ["goes", "nowcast", "mqtt"]
+    assert missing_sections(ref, ref) == []
+    # The checkout's own file is its own reference: nothing to report.
+    assert missing_sections() == []

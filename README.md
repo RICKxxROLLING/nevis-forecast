@@ -89,7 +89,10 @@ Every push to `main` builds the image and publishes it to `ghcr.io/rickxxrolling
    docker compose run --rm nevis backfill --days 10
    docker compose up -d
    ```
-5. **Updating:** `docker compose pull && docker compose up -d`. For a fixed version, set `NEVIS_TAG=sha-<commit>`.
+5. **Updating:** `docker compose pull && docker compose up -d`. For a fixed version, set `NEVIS_TAG=sha-<commit>`. The `settings.yaml` on the array is your own copy, and an image upgrade doesn't touch it. When a release adds sections, the service logs `settings.yaml is older than this image: missing …` at CRITICAL, and the web page shows a banner. Merge the new sections in by hand, or, if you haven't customised the file, replace it with the image's copy and restart:
+   ```bash
+   docker run --rm --entrypoint cat ghcr.io/rickxxrolling/nevis-forecast:latest /app/config/settings.yaml > /mnt/user/appdata/nevis-forecast/config/settings.yaml
+   ```
 
 ### MQTT (Phase 1 entities in Figtree HA)
 

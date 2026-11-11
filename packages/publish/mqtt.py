@@ -41,18 +41,21 @@ class Entity:
     state_class: str | None = None
     icon: str | None = None
     diagnostic: bool = False
+    # Decimals HA shows (in the native unit; HA adds digits when it converts,
+    # e.g. mm → in).
+    precision: int | None = None
 
 
 ENTITIES = (
-    Entity("sensor", "rain_prob_1h", "Rain probability next 1 h", "rain_prob_1h", ("nowcast",), "%", None, "measurement", "mdi:weather-rainy"),
-    Entity("sensor", "rain_prob_2h", "Rain probability next 2 h", "rain_prob_2h", ("nowcast",), "%", None, "measurement", "mdi:weather-rainy"),
-    Entity("sensor", "rain_prob_3h", "Rain probability next 3 h", "rain_prob_3h", ("nowcast",), "%", None, "measurement", "mdi:weather-rainy"),
-    Entity("sensor", "expected_rain_3h", "Expected rain next 3 h", "expected_rain_3h", ("nowcast",), "mm", "precipitation", "measurement"),
-    Entity("sensor", "expected_catch_3h", "Expected cistern catch next 3 h", "expected_catch_3h", ("nowcast", "catch"), "gal", None, "measurement", "mdi:water-plus"),
+    Entity("sensor", "rain_prob_1h", "Rain probability next 1 h", "rain_prob_1h", ("nowcast",), "%", None, "measurement", "mdi:weather-rainy", precision=0),
+    Entity("sensor", "rain_prob_2h", "Rain probability next 2 h", "rain_prob_2h", ("nowcast",), "%", None, "measurement", "mdi:weather-rainy", precision=0),
+    Entity("sensor", "rain_prob_3h", "Rain probability next 3 h", "rain_prob_3h", ("nowcast",), "%", None, "measurement", "mdi:weather-rainy", precision=0),
+    Entity("sensor", "expected_rain_3h", "Expected rain next 3 h", "expected_rain_3h", ("nowcast",), "mm", "precipitation", "measurement", precision=1),
+    Entity("sensor", "expected_catch_3h", "Expected cistern catch next 3 h", "expected_catch_3h", ("nowcast", "catch"), "gal", None, "measurement", "mdi:water-plus", precision=0),
     Entity("binary_sensor", "rain_imminent", "Rain imminent", "rain_imminent", ("nowcast",), None, "moisture"),
-    Entity("sensor", "forecast_rain_24h", "Forecast rain next 24 h", "forecast_rain_24h", ("models",), "mm", "precipitation", "measurement"),
-    Entity("sensor", "nowcast_age", "Nowcast age", "nowcast_age", (), "min", "duration", "measurement", "mdi:timer-sand", True),
-    Entity("sensor", "catchment_ratio", "Catchment ratio", "catchment_ratio", ("catch",), "gal/in", None, "measurement", "mdi:home-roof", True),
+    Entity("sensor", "forecast_rain_24h", "Forecast rain next 24 h", "forecast_rain_24h", ("models",), "mm", "precipitation", "measurement", precision=1),
+    Entity("sensor", "nowcast_age", "Nowcast age", "nowcast_age", (), "min", "duration", "measurement", "mdi:timer-sand", True, precision=0),
+    Entity("sensor", "catchment_ratio", "Catchment ratio", "catchment_ratio", ("catch",), "gal/in", None, "measurement", "mdi:home-roof", True, precision=0),
 )
 
 
@@ -120,6 +123,8 @@ def discovery_payloads(settings: Settings) -> dict[str, dict]:
                      ("state_class", e.state_class), ("icon", e.icon)):
             if v:
                 cfg[k] = v
+        if e.precision is not None:
+            cfg["suggested_display_precision"] = e.precision
         if e.diagnostic:
             cfg["entity_category"] = "diagnostic"
         if e.component == "binary_sensor":

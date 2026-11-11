@@ -312,3 +312,10 @@ def test_mqtt_against_a_real_broker(clear):
     time.sleep(0.5)
     assert got[f"{s.mqtt.base_topic}/status"] == "offline"
     sub.loop_stop()
+
+
+def test_ha_shows_sensible_decimals():
+    d = discovery_payloads(S)
+    assert d["homeassistant/sensor/nevis/forecast_rain_24h/config"]["suggested_display_precision"] == 1
+    assert d["homeassistant/sensor/nevis/rain_prob_1h/config"]["suggested_display_precision"] == 0
+    assert "suggested_display_precision" not in d["homeassistant/binary_sensor/nevis/rain_imminent/config"]

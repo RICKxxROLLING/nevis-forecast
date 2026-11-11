@@ -649,6 +649,8 @@ function drawSummary(s) {
   const banners = [];
   if (document.body.dataset.demo) banners.push("<strong>Demo data.</strong> Everything on this page is synthetic, for developing the page. None of it is a real forecast or observation.");
   if (s.rain_source.interim_station) banners.push(`<strong>Observations come from a nearby weather station</strong> (${esc(s.rain_source.entity_id)}), not the house. Scores here mean "rain near Figtree" until the Tempest is installed.`);
+  const st = (s.jobs || {}).settings;
+  if (st && st.ok === false) banners.push(`<strong>Settings file is out of date.</strong> ${esc(st.detail || "Some features are switched off until settings.yaml is updated.")}`);
   $("#banners").innerHTML = banners.map(b => `<div class="banner">${b}</div>`).join("");
 
   const hc = s.health.checks;

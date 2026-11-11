@@ -103,6 +103,7 @@ class Service:
 
     async def run(self) -> int:
         check_disk(self.s)
+        self._check_settings_file()
         self.db.init_schema()
         self.db.sync_pairing(self.s.pairing)
         self._web_role()
@@ -150,6 +151,23 @@ class Service:
             publisher.close()
         return self.exit_code
 
+    def _check_settings_file(self) -> None:
+        from nevis_forecast.config import missing_sections
+
+        try:
+            missing = missing_sections()
+        except Exception as e:  # a diagnostic must never stop the service
+            log.debug("settings comparison skipped: %s", e)
+            return
+        if missing:
+            msg = (f"settings.yaml is older than this image: missing {', '.join(missing)}. Those features are off. "
+                   "Merge in the new sections, or replace the file with the image's copy "
+                   "(README → Updating) and restart.")
+            log.critical(msg)
+            self._record("settings", False, msg)
+        else:
+            self._record("settings", True, None)
+
     def _web_role(self) -> None:
         pw = self.secrets.nevis_web_db_password
         if not pw or not pw.get_secret_value():
@@ -165,7 +183,8 @@ class Service:
         """Phase 1, if configured. MQTT is optional: without MQTT_HOST the
         nowcast still runs, is stored and shows on the web page."""
         if self.s.goes is None or not self.s.goes.enabled:
-            log.info("GOES nowcast disabled in settings")
+            log.warning("GOES nowcast off: settings.yaml has %s",
+                        "goes.enabled: false" if self.s.goes else "no `goes` section (older than this image?)")
             return None, None
         from nevis_forecast.nowcast.job import NowcastJob
 

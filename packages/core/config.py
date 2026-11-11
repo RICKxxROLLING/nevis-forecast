@@ -259,6 +259,29 @@ def default_config_path() -> Path:
     return Path(__file__).resolve().parents[2] / "config" / "settings.yaml"
 
 
+def defaults_path() -> Path | None:
+    """The settings.yaml that shipped with this image or checkout. On Unraid
+    the live one is a host file mounted over /app/config, which hides the
+    image's copy, so the image keeps a second copy elsewhere."""
+    env = os.environ.get("NEVIS_DEFAULT_CONFIG")
+    p = Path(env) if env else Path(__file__).resolve().parents[2] / "config" / "settings.yaml"
+    return p if p.is_file() else None
+
+
+def missing_sections(path: str | Path | None = None, reference: str | Path | None = None) -> list[str]:
+    """Top-level sections the shipped settings.yaml has and the live one
+    lacks: the sign of a host copy left behind by an image upgrade, which
+    silently switches new features off."""
+    live = Path(path) if path else default_config_path()
+    ref = Path(reference) if reference else defaults_path()
+    if ref is None or not live.is_file() or live.resolve() == ref.resolve():
+        return []
+    with live.open(encoding="utf-8") as a, ref.open(encoding="utf-8") as b:
+        have = set((yaml.safe_load(a) or {}).keys())
+        want = list((yaml.safe_load(b) or {}).keys())
+    return [k for k in want if k not in have]
+
+
 def load_settings(path: str | Path | None = None) -> Settings:
     p = Path(path) if path else default_config_path()
     with p.open(encoding="utf-8") as fh:

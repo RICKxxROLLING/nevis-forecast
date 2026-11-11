@@ -15,9 +15,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 \
 COPY --from=build /opt/venv /opt/venv
 WORKDIR /app
 COPY config ./config
+# A second copy the host mount can't hide, to spot a stale settings.yaml.
+COPY config/settings.yaml /app/defaults/settings.yaml
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     NEVIS_CONFIG=/app/config/settings.yaml \
+    NEVIS_DEFAULT_CONFIG=/app/defaults/settings.yaml \
     HOME=/tmp \
     MPLCONFIGDIR=/tmp/matplotlib
 # Unraid convention: nobody:users (99:100).
