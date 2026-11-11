@@ -81,6 +81,10 @@ def _main(argv: list[str] | None = None) -> int:
         db.init_schema()
         db.sync_pairing(settings.pairing)
         print("schema applied")
+        pw = secrets.nevis_web_db_password
+        if pw and pw.get_secret_value():
+            db.ensure_readonly_role(secrets.nevis_web_db_user, pw.get_secret_value())
+            print(f"read-only login {secrets.nevis_web_db_user} ready")
         return 0
 
     if a.cmd == "web":

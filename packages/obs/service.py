@@ -105,6 +105,7 @@ class Service:
         check_disk(self.s)
         self.db.init_schema()
         self.db.sync_pairing(self.s.pairing)
+        self._web_role()
         try:
             ingestor = Ingestor.from_env(self.s, self.db, self.secrets)
             ingestor.on_status = lambda ok, detail: self._record("ha_live", ok, detail)
@@ -148,6 +149,17 @@ class Service:
         if publisher is not None:
             publisher.close()
         return self.exit_code
+
+    def _web_role(self) -> None:
+        pw = self.secrets.nevis_web_db_password
+        if not pw or not pw.get_secret_value():
+            log.warning("NEVIS_WEB_DB_PASSWORD not set: the web container uses the read-write login")
+            return
+        try:
+            self.db.ensure_readonly_role(self.secrets.nevis_web_db_user, pw.get_secret_value())
+            log.info("read-only database login %s ready for the web container", self.secrets.nevis_web_db_user)
+        except Exception as e:  # never block ingest over the web's login
+            log.error("could not set up the read-only web login: %s", e)
 
     def _nowcast_job(self):
         """Phase 1, if configured. MQTT is optional: without MQTT_HOST the

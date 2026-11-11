@@ -59,7 +59,9 @@ services:
         condition: service_healthy
     env_file: .env
     environment:
-      NEVIS_DSN: postgresql://${POSTGRES_USER:-nevis}:${POSTGRES_PASSWORD}@timescaledb:5432/${POSTGRES_DB:-nevis}
+      # The read-only login once NEVIS_WEB_DB_USER/PASSWORD are set in .env;
+      # until then, the main login.
+      NEVIS_DSN: postgresql://${NEVIS_WEB_DB_USER:-${POSTGRES_USER:-nevis}}:${NEVIS_WEB_DB_PASSWORD:-${POSTGRES_PASSWORD}}@timescaledb:5432/${POSTGRES_DB:-nevis}
     ports:
       - "${NEVIS_WEB_PORT:-8080}:8080"
     volumes:
@@ -73,3 +75,19 @@ services:
       interval: 60s
       timeout: 10s
       retries: 3
+
+  # Optional public hostname through a Cloudflare Tunnel: no port forwarding,
+  # nothing opened on the router. Start with
+  #   docker compose --profile tunnel up -d
+  # after creating the tunnel and pasting its token into .env (README →
+  # Public page). In the Cloudflare dashboard point the hostname at
+  # http://nevis-web:8080. Visitors through it get the redacted public view.
+  cloudflared:
+    image: cloudflare/cloudflared:${CLOUDFLARED_TAG:-2024.12.2}
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      - nevis-web

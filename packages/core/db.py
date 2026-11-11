@@ -47,6 +47,28 @@ class Database:
             c.execute(schema_sql())
             c.commit()
 
+    def ensure_readonly_role(self, role: str, password: str) -> None:
+        """A login that can only read, for the web container. Idempotent;
+        re-run after every schema change so new tables are covered.
+        Needs the database owner (the compose POSTGRES_USER is)."""
+        from psycopg import sql
+
+        with self.conn() as c:
+            exists = c.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)).fetchone()
+            verb = "ALTER" if exists else "CREATE"
+            c.execute(sql.SQL(verb + " ROLE {} LOGIN PASSWORD {}").format(sql.Identifier(role), sql.Literal(password)))
+            dbname = c.execute("SELECT current_database()").fetchone()[0]
+            for stmt in (
+                "ALTER ROLE {r} SET default_transaction_read_only = on",
+                "GRANT CONNECT ON DATABASE {d} TO {r}",
+                "GRANT USAGE ON SCHEMA public TO {r}",
+                "GRANT SELECT ON ALL TABLES IN SCHEMA public TO {r}",
+                "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO {r}",
+                "REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA public FROM {r}",
+            ):
+                c.execute(sql.SQL(stmt).format(r=sql.Identifier(role), d=sql.Identifier(dbname)))
+            c.commit()
+
     def sync_pairing(self, pairing: dict[str, str]) -> None:
         with self.conn() as c:
             c.execute("DELETE FROM variable_pairing")

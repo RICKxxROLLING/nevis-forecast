@@ -147,6 +147,31 @@ The page also has a **Nowcast** section: the chance of rain in the next 1, 2 and
 
 `GET /health` returns 200 only when the database is reachable, a forecast was fetched within 2 h, live HA ingest confirmed data within 10 min, and the nowcast is current (newest satellite frame no older than 35 min). Otherwise it returns 503 with the reason. Point Uptime Kuma at Figtree to it. The API is browsable at `/api/docs`.
 
+### Public page (Cloudflare Tunnel)
+
+The page is read-only: every endpoint is a GET, the container mounts `/data` read-only, and with the read-only login below the database refuses any write from it as well. A Cloudflare Tunnel from Unraid gives it a public hostname without forwarding ports or opening anything on the router.
+
+**What internet visitors see.** Cloudflare marks every request it proxies with a `Cf-Connecting-Ip` header, and those requests get a redacted view:
+- the house position rounded to 0.01° (about 1 km)
+- no raw error text, which can contain internal addresses
+- no Home Assistant entity IDs
+- no `/api/docs`
+- a `noindex` header, so search engines stay away
+
+The LAN, the VPN and Uptime Kuma keep the full diagnostic view on `http://<unraid-ip>:8080`. To redact for everyone, set `web: {public: always}` in `settings.yaml`.
+
+1. **Read-only login.** In the stack's `.env`, uncomment `NEVIS_WEB_DB_USER=nevis_web` and set `NEVIS_WEB_DB_PASSWORD` to a new password. **Update Stack**: the service creates the login on start (or run `docker compose -p "$P" run --rm nevis init-db`), and `nevis-web` then connects with it.
+2. **Tunnel.** In the Cloudflare dashboard, go to *Zero Trust → Networks → Tunnels → Create a tunnel → Cloudflared*. Name it `nevis-beach`, and copy the token from the install command (the long string after `--token`) into `.env` as `CLOUDFLARE_TUNNEL_TOKEN`.
+3. **Public hostname.** In the same tunnel, add a public hostname, for example `rain.<your-domain>`, with service **HTTP** and URL **`nevis-web:8080`**.
+4. **Start it:**
+   ```bash
+   docker compose -p "$P" --profile tunnel up -d
+   ```
+   The tunnel's status in the dashboard turns *Healthy*.
+5. **Optional, to restrict who can see it:** go to *Zero Trust → Access → Applications → Add → Self-hosted*, use the same hostname, and add a policy that allows your email addresses (one-time PIN). Without it, anyone with the link can see the redacted page.
+
+Use a tunnel on Unraid rather than adding a hostname to the Cloudflared add-on on Figtree HA. That route would carry every page view over Figtree's internet connection and the VPN.
+
 To work on the page without a database:
 
 ```bash

@@ -86,3 +86,17 @@ def test_goes_frames_record_bandwidth(db):
     assert db.known_scans(T0 - timedelta(minutes=1)) == {T0}
     st = db.goes_frame_stats(T0 - timedelta(minutes=1))
     assert st["frames"] == 1 and st["max_bytes"] == 1_700_000
+
+
+def test_web_login_can_read_but_never_write(db):
+    import psycopg
+    from psycopg.conninfo import make_conninfo
+
+    db.ensure_readonly_role("nevis_web_test", "pw-test")
+    db.ensure_readonly_role("nevis_web_test", "pw-test")   # idempotent
+    ro = Database(make_conninfo(DSN, user="nevis_web_test", password="pw-test"))
+    assert ro.ping()
+    assert ro.latest_nowcast() is None
+    with pytest.raises(psycopg.Error):
+        ro.insert_goes_frame({"scan_start": T0, "frame_time": T0, "source": "x", "object_key": "k", "satellite": "G19",
+                              "band": 13, "bytes_read": 1, "read_seconds": 0.1, "valid_fraction": 1.0})

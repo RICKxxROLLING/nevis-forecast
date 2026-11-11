@@ -113,6 +113,11 @@ class Web(BaseModel):
     # Scores on the page cover this many days, recomputed at most this often.
     score_days: int = 30
     score_cache_minutes: float = 30
+    # Redacted view for visitors from the internet (see web/public.py):
+    #   auto   — for requests that came through Cloudflare (Cf-Connecting-Ip)
+    #   always — for everyone, LAN included
+    #   never  — nobody (only if the page is never exposed)
+    public: Literal["auto", "always", "never"] = "auto"
 
 
 class Station(BaseModel):
@@ -231,6 +236,10 @@ class Secrets(BaseSettings):
     mqtt_port: int = 1883
     mqtt_username: str | None = None
     mqtt_password: SecretStr | None = None
+    # Read-only database login for the web container (created by the
+    # service on start when the password is set).
+    nevis_web_db_user: str = "nevis_web"
+    nevis_web_db_password: SecretStr | None = None
 
     def require_ha(self) -> tuple[str, str]:
         if not self.ha_url or not self.ha_token or not self.ha_token.get_secret_value():

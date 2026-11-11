@@ -7,12 +7,17 @@ import re
 from importlib.resources import files
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
 
 from nevis_forecast.config import Settings
 
+from . import public as pub
 from .api import WebData
+
+# Cloudflare sets this on every request it proxies, tunnel included.
+CF_HEADER = "cf-connecting-ip"
+_LAN_ONLY = ("/api/docs", "/openapi.json")
 
 _REPORT_NAME = re.compile(r"^[\w.-]+\.(html|md)$")
 
@@ -26,20 +31,43 @@ def create_app(settings: Settings, db, *, status_path: Path | None = None,
         index_html = index_html.replace("<body>", '<body data-demo="1">', 1)
 
     app = FastAPI(title="Nevis forecast", docs_url="/api/docs", redoc_url=None)
+    mode = settings.web.public
+
+    def is_public(request: Request) -> bool:
+        if mode == "always":
+            return True
+        if mode == "never":
+            return False
+        return CF_HEADER in request.headers
+
+    @app.middleware("http")
+    async def guard(request: Request, call_next):
+        public = is_public(request)
+        if public and request.url.path.startswith(_LAN_ONLY):
+            return PlainTextResponse("Not found", status_code=404)
+        resp = await call_next(request)
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["Referrer-Policy"] = "no-referrer"
+        resp.headers["X-Frame-Options"] = "DENY"
+        if public:
+            resp.headers["X-Robots-Tag"] = "noindex, nofollow"
+        return resp
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     def index():
         return HTMLResponse(index_html, headers={"Cache-Control": "no-cache"})
 
     @app.get("/health")
-    def health():
+    def health(request: Request):
         """For Uptime Kuma: 200 when every check passes, 503 otherwise."""
         h = data.health()
-        return JSONResponse(h, status_code=200 if h["ok"] else 503)
+        body = pub.health(h) if is_public(request) else h
+        return JSONResponse(body, status_code=200 if h["ok"] else 503)
 
     @app.get("/api/summary")
-    def summary():
-        return data.summary()
+    def summary(request: Request):
+        s = data.summary()
+        return pub.summary(s) if is_public(request) else s
 
     @app.get("/api/forecast")
     def forecast(hours: int = Query(96, ge=1, le=384)):
@@ -50,12 +78,14 @@ def create_app(settings: Settings, db, *, status_path: Path | None = None,
         return data.recent(days, min_lead_h)
 
     @app.get("/api/nowcast")
-    def nowcast(history_hours: int = Query(24, ge=1, le=168)):
-        return data.nowcast(history_hours)
+    def nowcast(request: Request, history_hours: int = Query(24, ge=1, le=168)):
+        n = data.nowcast(history_hours)
+        return pub.nowcast(n) if is_public(request) else n
 
     @app.get("/api/satellite")
-    def satellite(minutes: int = Query(120, ge=10, le=360)):
-        return data.satellite(minutes)
+    def satellite(request: Request, minutes: int = Query(120, ge=10, le=360)):
+        sat = data.satellite(minutes)
+        return pub.satellite(sat) if is_public(request) else sat
 
     @app.get("/api/scores")
     def scores():

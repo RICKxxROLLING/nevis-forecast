@@ -105,3 +105,49 @@ def test_reports_listing_is_restricted(client):
     assert client.get("/reports/verify_20261109_0600.html").status_code == 200
     assert client.get("/reports/secret.txt").status_code == 404
     assert client.get("/reports/..%2Fstatus.json").status_code == 404
+
+
+# -- public view (through Cloudflare) -------------------------------------------------
+
+CF = {"Cf-Connecting-Ip": "203.0.113.9"}
+
+
+def test_lan_view_is_unchanged(client):
+    n = client.get("/api/nowcast").json()
+    assert n["points"]["house"]["lat"] == S.site.latitude
+    assert client.get("/api/docs").status_code == 200
+
+
+def test_public_view_rounds_the_house_and_hides_internals(demo_db, tmp_path):
+    s = S.model_copy(deep=True)
+    s.site.latitude, s.site.longitude = 17.1234567, -62.5876543   # stand-in for the .env position
+    status = tmp_path / "status.json"
+    status.write_text(json.dumps({"jobs": {"ha_live": {"ok": False, "at": "x",
+                                                        "detail": "cannot reach http://10.3.1.134:8123"}}}))
+    c = TestClient(create_app(s, demo_db, status_path=status, reports_dir=tmp_path))
+    for path in ("/api/nowcast", "/api/satellite"):
+        h = c.get(path, headers=CF).json()["points"]["house"]
+        assert (h["lat"], h["lon"]) == (17.12, -62.59) and h["approximate"]
+    for path in ("/api/summary", "/health", "/api/nowcast", "/api/satellite"):
+        body = c.get(path, headers=CF).text
+        assert "10.3.1.134" not in body and "1234567" not in body and "isaint9262_precipitation" not in body
+    assert c.get("/api/docs", headers=CF).status_code == 404
+    assert c.get("/openapi.json", headers=CF).status_code == 404
+    r = c.get("/", headers=CF)
+    assert r.status_code == 200 and r.headers["x-robots-tag"].startswith("noindex")
+    # The LAN still sees the error, for diagnosis.
+    assert "10.3.1.134" in c.get("/api/summary").text
+
+
+def test_public_health_keeps_the_status_code(demo_db, tmp_path):
+    c = TestClient(create_app(S, demo_db, status_path=tmp_path / "s.json", reports_dir=tmp_path))
+    lan, pub = c.get("/health"), c.get("/health", headers=CF)
+    assert lan.status_code == pub.status_code
+    assert set(pub.json()["checks"]) == set(lan.json()["checks"])
+
+
+def test_always_public_mode(demo_db, tmp_path):
+    s = S.model_copy(deep=True)
+    s.web.public = "always"
+    c = TestClient(create_app(s, demo_db, status_path=tmp_path / "s.json", reports_dir=tmp_path))
+    assert c.get("/api/docs").status_code == 404
