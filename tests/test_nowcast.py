@@ -279,8 +279,14 @@ def test_mqtt_against_a_real_broker(clear):
     s.mqtt.base_topic = f"nevis_test_{os.getpid()}"
     sec = Secrets(mqtt_host=host, mqtt_port=int(port))
     pub = MqttPublisher(s, sec)
-    now = clear[-1][0] + timedelta(minutes=12)
-    res = compute(clear, GRID, PTS, NowcastParams(), now)
+    # The publisher measures age against the real clock, so move the recorded
+    # frames to the present; an old run would (rightly) be withheld.
+    from nevis_forecast.timeutil import utcnow
+
+    now = utcnow()
+    shift = now - timedelta(minutes=12) - clear[-1][0]
+    res = compute([(t + shift, tb) for t, tb in clear], GRID, PTS, NowcastParams(), now)
+    assert res.status == "dry"
     import time
 
     for _ in range(50):
