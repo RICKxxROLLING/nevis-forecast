@@ -121,11 +121,13 @@ footer { color: var(--muted); font-size: 12px; margin-top: 20px; }
     <p class="skill" id="nc-status"></p>
     <p class="skill" id="nc-skill"></p>
     <div class="nc-grid" id="nc-cells"></div>
+    <ul class="reasons" id="nc-layers"></ul>
     <div class="scroll" id="nc-stations"></div>
     <div class="two" style="margin-top:14px">
       <div>
-        <h2 style="font-size:13px">Satellite, last 2 hours</h2>
-        <p class="sub" style="font-size:12px;margin-bottom:6px">GOES-19 10.3 µm infrared. Grey: warm cloud or sea, which the proxy treats as dry. Colour: tops cold enough for the proxy to call rain. Arrows: estimated motion over the next hour.</p>
+        <div class="row" style="margin-bottom:2px"><h2 style="font-size:13px;margin:0">Satellite, last 2 hours</h2>
+          <div class="seg hidden" id="sat-mode" role="group" aria-label="Satellite channel"><button type="button" data-mode="ir" aria-pressed="true">Infrared</button><button type="button" data-mode="vis" aria-pressed="false">Visible</button></div></div>
+        <p class="sub" style="font-size:12px;margin-bottom:6px" id="sat-sub">GOES-19 10.3 µm infrared. Grey: warm cloud or sea, which the proxy treats as dry. Colour: tops cold enough for the proxy to call rain. Arrows: estimated motion over the next hour.</p>
         <div class="sat"><canvas id="sat" aria-label="Satellite loop over the domain"></canvas></div>
         <div class="sat-bar"><button id="sat-play" type="button">Pause</button><input id="sat-pos" type="range" min="0" max="0" value="0" aria-label="Frame"><span id="sat-time"></span></div>
         <div class="sat-bar"><span>Warm</span><span class="ramp" id="sat-ramp"></span><span>Cold</span><span id="sat-thr"></span></div>
@@ -653,8 +655,9 @@ function drawNowcast(nc) {
     }
     const ws = (L.windows || {}).house || [];
     $("#nc-cells").innerHTML = L.current && ws.length ? ws.map(w => `<div class="nc-cell"><div class="label">Next ${w.hours} h<span class="long">, at the house</span></div>
-        <div class="value">${pct(w.prob)}</div><div class="detail"><span class="long">chance of more than ${STATE.thr ?? 0.2} mm · </span>${fmt(w.mean_mm, 1)} mm expected <span class="nowrap">(${fmt(w.p10_mm, 1)}–${fmt(w.p90_mm, 1)})</span></div></div>`).join("")
+        <div class="value">${pct(w.prob)}</div><div class="detail"><span class="long">chance of more than ${STATE.thr ?? 0.2} mm · </span>${fmt(w.mean_mm, 1)} mm expected <span class="nowrap">(${fmt(w.p10_mm, 1)}–${fmt(w.p90_mm, 1)})</span>${w.prob_satellite != null ? `<br><span class="nowrap">satellite alone: ${pct(w.prob_satellite)}</span>` : ""}</div></div>`).join("")
       : ['1', '2', '3'].map(hh => `<div class="nc-cell"><div class="label">Next ${hh} h<span class="long">, at the house</span></div><div class="value muted">—</div><div class="detail">no current nowcast</div></div>`).join("");
+    $("#nc-layers").innerHTML = L.current ? layerLines(L.layers).map(x => `<li>${x}</li>`).join("") : "";
     const stations = Object.entries(nc.points).filter(([k]) => k !== "house");
     if (L.current && stations.length) {
       $("#nc-stations").innerHTML = `<table class="data"><thead><tr><th>Point</th><th>Next 1 h</th><th>Next 2 h</th><th>Next 3 h</th><th style="text-align:left">Note</th></tr></thead><tbody>${
@@ -668,7 +671,38 @@ function drawNowcast(nc) {
   if (scored) $("#nc-hist-sub").textContent = `At the house, every 10 minutes for the last 24 h. Shaded: no current nowcast (stale or couldn't run). Scored at ${scored[0] === "house" ? "the house" : scored[0]}, where the rain is measured.`;
   drawNcHistory(nc.history);
   const bw = nc.bandwidth;
-  $("#nc-bw").textContent = bw ? `Satellite data, last 24 h: ${bw.frames_24h} frames, ${fmt(bw.mean_mb, 2)} MB each on average (largest ${fmt(bw.max_mb, 2)} MB; budget ${fmt(bw.budget_mb, 0)} MB).` : "";
+  $("#nc-bw").textContent = bw ? `Satellite data, last 24 h: ${bw.frames_24h} infrared frames, ${fmt(bw.mean_mb, 2)} MB each on average (largest ${fmt(bw.max_mb, 2)} MB; budget ${fmt(bw.budget_mb, 0)} MB)` +
+    (bw.visible ? `; ${bw.visible.frames_24h} daytime visible frames, ${fmt(bw.visible.mean_mb, 2)} MB each (largest ${fmt(bw.visible.max_mb, 2)} MB).` : ".") : "";
+}
+const COMPASS_WORD = { N: "north", NNE: "north-northeast", NE: "northeast", ENE: "east-northeast", E: "east", ESE: "east-southeast", SE: "southeast", SSE: "south-southeast", S: "south", SSW: "south-southwest", SW: "southwest", WSW: "west-southwest", W: "west", WNW: "west-northwest", NW: "northwest", NNW: "north-northwest" };
+function layerLines(ly) {
+  if (!ly) return ['<span class="muted">Satellite only: this run had no warm-shower layers.</span>'];
+  if (ly.error) return [`<span class="muted">Warm-shower layers failed this run (${esc(ly.error)}); satellite only.</span>`];
+  const out = [];
+  const st = ly.steering, lc = ly.low_cloud;
+  const bg = ly.background || {};
+  const h = (bg.house || [])[0];
+  if (bg.status === "ok" && h) {
+    const cloud = lc ? `low cloud upwind (${lc.source === "visible" ? "visible image" : "infrared"}, ${lc.cover == null ? "—" : Math.round(lc.cover * 100) + "%"} of the sea covered)` : "no satellite low-cloud picture";
+    out.push(`<strong>Warm showers (models):</strong> ${bg.n_models} model${bg.n_models === 1 ? "" : "s"} give a ${pct(h.models)} chance this hour; ${cloud} scales that by ×${fmt(h.multiplier, 1)} to ${pct(h.chance)}.`);
+  } else {
+    out.push(`<strong>Warm showers (models):</strong> <span class="muted">not available${bg.detail ? ` (${esc(bg.detail)})` : ""}.</span>`);
+  }
+  const nc = ly.nearcast || {};
+  if (nc.status === "ok") {
+    const arr = (nc.arrivals || []).filter(a => a.point === "house");
+    if (arr.length) {
+      out.push(arr.map(a => `<strong>Shower nearby:</strong> ${esc(a.station)} has had ${fmt(a.rain_mm, 1)} mm in the last few minutes; on this track it reaches the house ${a.minutes_from_now <= 0 ? "about now" : `in about ${a.minutes_from_now} min`} (${pct(a.chance)} chance it hits).`).join(" "));
+    } else if ((nc.raining || []).length) {
+      out.push(`<strong>Station nearcast:</strong> rain at ${nc.raining.map(r => esc(r.station)).join(", ")}, but not on a track toward the house.`);
+    } else {
+      out.push(`<strong>Station nearcast:</strong> no nearby gauge reports rain.`);
+    }
+  } else {
+    out.push(`<strong>Station nearcast:</strong> <span class="muted">not available${nc.detail ? ` (${esc(nc.detail)})` : ""}.</span>`);
+  }
+  if (st) out.push(`<span class="muted">Showers steered from the ${COMPASS_WORD[compass(st.from_deg)] || compass(st.from_deg)} at ${Math.round(st.speed_kmh)} km/h (${esc(st.source)}).</span>`);
+  return out;
 }
 function ncSkill() {
   const sc = STATE.scores, p = $("#nc-skill");
@@ -724,7 +758,11 @@ function drawNcHistory(hist) {
 }
 
 /* ---------- satellite loop ---------- */
-const SAT = { data: null, imgs: [], i: 0, timer: null, playing: true };
+const SAT = { data: null, imgs: [], i: 0, timer: null, playing: true, mode: "ir", ir: null, vis: null };
+const SAT_SUB = {
+  ir: "GOES-19 10.3 µm infrared. Grey: warm cloud or sea, which the proxy treats as dry. Colour: tops cold enough for the proxy to call rain. Arrows: estimated motion over the next hour.",
+  vis: "GOES-19 0.64 µm visible, daylight only, over Nevis and the sea upwind. Bright: cloud, including the small trade-wind cumulus the infrared proxy cannot see; the model background is scaled by how much of it is upwind.",
+};
 function tbColor(tb, thr) {
   if (tb >= thr) { const v = Math.round(25 + 215 * Math.max(0, Math.min(1, (305 - tb) / (305 - thr)))); return [v, v, v]; }
   // Cold tops, enhancement ramp: yellow → orange → red → magenta.
@@ -734,6 +772,15 @@ function tbColor(tb, thr) {
     if (tb <= ta && tb >= tb2) { const f = (ta - tb) / (ta - tb2); return ca.map((v, j) => Math.round(v + (cb[j] - v) * f)); }
   }
   return [250, 250, 250];
+}
+function satImages(frames, w, h, lut) {
+  return frames.map(f => {
+    const bytes = Uint8Array.from(atob(f.data), ch => ch.charCodeAt(0));
+    const id = new ImageData(w, h);
+    for (let k = 0; k < bytes.length; k++) { const c = lut[bytes[k]]; id.data[4 * k] = c[0]; id.data[4 * k + 1] = c[1]; id.data[4 * k + 2] = c[2]; id.data[4 * k + 3] = 255; }
+    const cv = document.createElement("canvas"); cv.width = w; cv.height = h; cv.getContext("2d").putImageData(id, 0, 0);
+    return cv;
+  });
 }
 function drawSatellite(sat) {
   const box = $("#sat");
@@ -746,24 +793,45 @@ function drawSatellite(sat) {
   const lut = new Array(256);
   for (let k = 0; k < 255; k++) lut[k] = tbColor(lo + (hi - lo) * k / 254, thr);
   lut[255] = [60, 0, 60];
-  SAT.imgs = sat.frames.map(f => {
-    const bytes = Uint8Array.from(atob(f.data), ch => ch.charCodeAt(0));
-    const id = new ImageData(w, h);
-    for (let k = 0; k < bytes.length; k++) { const c = lut[bytes[k]]; id.data[4 * k] = c[0]; id.data[4 * k + 1] = c[1]; id.data[4 * k + 2] = c[2]; id.data[4 * k + 3] = 255; }
-    const cv = document.createElement("canvas"); cv.width = w; cv.height = h; cv.getContext("2d").putImageData(id, 0, 0);
-    return cv;
-  });
-  $("#sat-ramp").style.background = `linear-gradient(90deg, rgb(25,25,25), rgb(240,240,240) 45%, rgb(250,220,70) 50%, rgb(245,140,40) 65%, rgb(220,50,40) 80%, rgb(200,40,160))`;
-  $("#sat-thr").textContent = `proxy calls rain below ${thr} K`;
-  const pos = $("#sat-pos"); pos.max = SAT.imgs.length - 1;
-  if (SAT.i >= SAT.imgs.length) SAT.i = SAT.imgs.length - 1;
-  satFrame(SAT.imgs.length - 1);
+  SAT.ir = { bounds: sat.bounds, shape: sat.shape, frames: sat.frames, imgs: satImages(sat.frames, w, h, lut) };
+  SAT.vis = null;
+  if (sat.visible && sat.visible.frames.length) {
+    const [vh, vw] = sat.visible.shape;
+    const vlut = new Array(256);
+    for (let k = 0; k < 255; k++) { const g = Math.round(12 + 243 * k / 254); vlut[k] = [g, g, g]; }
+    vlut[255] = [60, 0, 60];
+    SAT.vis = { bounds: sat.visible.bounds, shape: sat.visible.shape, frames: sat.visible.frames, imgs: satImages(sat.visible.frames, vw, vh, vlut) };
+  }
+  $("#sat-mode").classList.toggle("hidden", !SAT.vis);
+  if (!SAT.vis) SAT.mode = "ir";
+  satMode(SAT.mode);
   satPlay(SAT.playing);
 }
+function satMode(mode) {
+  SAT.mode = mode;
+  const ch = mode === "vis" ? SAT.vis : SAT.ir;
+  SAT.imgs = ch.imgs;
+  document.querySelectorAll("#sat-mode button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === mode)));
+  $("#sat-sub").textContent = SAT_SUB[mode];
+  if (mode === "vis") {
+    $("#sat-ramp").style.background = "linear-gradient(90deg, rgb(12,12,12), rgb(255,255,255))";
+    $("#sat-thr").textContent = "";
+    $("#sat-ramp").previousElementSibling.textContent = "Dark sea"; $("#sat-ramp").nextElementSibling.textContent = "Bright cloud";
+  } else {
+    $("#sat-ramp").style.background = `linear-gradient(90deg, rgb(25,25,25), rgb(240,240,240) 45%, rgb(250,220,70) 50%, rgb(245,140,40) 65%, rgb(220,50,40) 80%, rgb(200,40,160))`;
+    $("#sat-thr").textContent = `proxy calls rain below ${SAT.data.proxy_max_tb_k} K`;
+    $("#sat-ramp").previousElementSibling.textContent = "Warm"; $("#sat-ramp").nextElementSibling.textContent = "Cold";
+  }
+  const pos = $("#sat-pos"); pos.max = SAT.imgs.length - 1;
+  satFrame(SAT.imgs.length - 1);
+}
+document.querySelectorAll("#sat-mode button").forEach(b => b.addEventListener("click", () => satMode(b.dataset.mode)));
 function satFrame(i) {
   const sat = SAT.data; if (!sat) return;
+  const ch = SAT.mode === "vis" && SAT.vis ? SAT.vis : SAT.ir;
+  i = Math.min(i, ch.imgs.length - 1);
   SAT.i = i; $("#sat-pos").value = i;
-  const cv = $("#sat"), b = sat.bounds, [h, w] = sat.shape;
+  const cv = $("#sat"), b = ch.bounds, [h, w] = ch.shape;
   const W = cv.parentElement.clientWidth || 600;
   const aspect = (w * Math.cos((b.lat_min + b.lat_max) / 2 * Math.PI / 180)) / h;
   const H = Math.round(W / aspect), dpr = window.devicePixelRatio || 1;
@@ -776,7 +844,7 @@ function satFrame(i) {
   // Motion: where the weather at each arrow's tail will be in one hour.
   const kmPerDegLat = 111.32, kmPerDegLon = 111.32 * Math.cos((b.lat_min + b.lat_max) / 2 * Math.PI / 180);
   ctx.strokeStyle = "rgba(120,200,255,0.85)"; ctx.fillStyle = "rgba(120,200,255,0.85)"; ctx.lineWidth = 1.5;
-  for (const [la, lo2, ue, vn] of (sat.motion.arrows_kmh || [])) {
+  for (const [la, lo2, ue, vn] of (SAT.mode === "ir" ? sat.motion.arrows_kmh || [] : [])) {
     const x0 = X(lo2), y0 = Y(la), x1 = X(lo2 + ue / kmPerDegLon), y1 = Y(la + vn / kmPerDegLat);
     const len = Math.hypot(x1 - x0, y1 - y0); if (len < 2) continue;
     ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
@@ -798,8 +866,8 @@ function satFrame(i) {
   }
   const hx = X(sat.points.house.lon), hy = Y(sat.points.house.lat);
   ctx.fillStyle = "#fff"; ctx.font = "600 12px system-ui, sans-serif"; ctx.fillText("Figtree", hx + 8, hy - 9);
-  const f = sat.frames[i];
-  $("#sat-time").textContent = `${fmtHour(f.t)} AST · frame ${i + 1} of ${sat.frames.length}`;
+  const f = ch.frames[i];
+  $("#sat-time").textContent = `${fmtHour(f.t)} AST · frame ${i + 1} of ${ch.frames.length}`;
 }
 function satPlay(on) {
   SAT.playing = on; $("#sat-play").textContent = on ? "Pause" : "Play";

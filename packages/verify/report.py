@@ -52,7 +52,15 @@ def score_window(hourly: pd.DataFrame, model_fc: dict[str, pd.DataFrame], w: Win
     # The nowcast reaches 3.5 h, so it is scored on the 0–3 h windows only.
     if nowcast is not None and w.start_h + w.length_h <= 3:
         amt, pr = nowcast_window_forecast(nowcast, targets.index, w.start_h, w.length_h, thr)
-        forecasts["nowcast GOES IR proxy"] = ("nowcast", amt, pr)
+        forecasts["nowcast"] = ("nowcast", amt, pr)
+        # The satellite part alone, from runs that also had the warm-shower
+        # layers: if the full nowcast does not beat this, the layers are not
+        # helping. (Older runs were satellite only; they count for both.)
+        if "sat_member_mm" in nowcast.columns and nowcast["sat_member_mm"].notna().any():
+            sat = nowcast.assign(member_mm=nowcast["sat_member_mm"].where(nowcast["sat_member_mm"].notna(),
+                                                                          nowcast["member_mm"]))
+            amt2, pr2 = nowcast_window_forecast(sat, targets.index, w.start_h, w.length_h, thr)
+            forecasts["nowcast, satellite only"] = ("nowcast part", amt2, pr2)
 
     rows = []
     for name, (kind, amount, prob) in forecasts.items():
@@ -166,8 +174,10 @@ def load_nowcast(settings: Settings, db, start: datetime, end: datetime, notes: 
             notes.append("No nowcast runs in this period.")
         else:
             where = point if point != "house" else "the house"
-            notes.append(f"Nowcast scored at {where}. It is a GOES IR cloud-top **proxy**, not a measurement, "
-                         "and cannot see warm trade-wind showers.")
+            notes.append(f"Nowcast scored at {where}. Its satellite part is a GOES IR cloud-top **proxy**, not a "
+                         "measurement, and cannot see warm trade-wind showers; since 2026-11-12 the model "
+                         "background (scaled by low cloud upwind) and the station nearcast add those. "
+                         "\"Satellite only\" scores the cold-top part alone, to show whether the additions help.")
     return runs
 
 

@@ -69,7 +69,8 @@ class FrameRef:
 class Frame:
     ref: FrameRef
     time: datetime            # when the scan crossed the domain (see read_cmi)
-    tb: np.ndarray            # brightness temperature, K, on the Grid; NaN = missing
+    tb: np.ndarray            # the band's value on the Grid: brightness temperature (K) for IR,
+                              # reflectance factor (0–1) for visible; NaN = missing
     bytes_read: int
     read_seconds: float
     projection: GeosProjection
@@ -113,7 +114,11 @@ def read_cmi(fileobj, ref: FrameRef, grid: Grid, bytes_counter=lambda: 0) -> Fra
     # motion field sees the true interval between frames. Worked out from the
     # scan angle, so a cut-down fixture file gets the same time as the
     # full-disk original.
-    frac = min(max((FULL_DISK_Y_RAD - y_mid) / (2 * FULL_DISK_Y_RAD), 0.0), 1.0)
+    # Sector files (CONUS, ~2.5 min) are short enough to time at mid-scan.
+    if "CMIPF" in ref.key:
+        frac = min(max((FULL_DISK_Y_RAD - y_mid) / (2 * FULL_DISK_Y_RAD), 0.0), 1.0)
+    else:
+        frac = 0.5
     t = ref.scan_start + (ref.scan_end - ref.scan_start) * frac
     return Frame(ref, t, tb, bytes_counter(), time.monotonic() - t0, proj,
                  {"rows": [sub.row0, sub.row1], "cols": [sub.col0, sub.col1]})

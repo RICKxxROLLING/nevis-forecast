@@ -392,36 +392,42 @@ class Database:
             )
             c.commit()
 
-    def known_scans(self, since: datetime) -> set[datetime]:
+    def known_scans(self, since: datetime, band: int | None = None) -> set[datetime]:
         with self.conn() as c:
-            rows = c.execute("SELECT scan_start FROM goes_frame WHERE scan_start >= %s", (since,)).fetchall()
+            if band is None:
+                rows = c.execute("SELECT scan_start FROM goes_frame WHERE scan_start >= %s", (since,)).fetchall()
+            else:
+                rows = c.execute("SELECT scan_start FROM goes_frame WHERE scan_start >= %s AND band = %s",
+                                 (since, band)).fetchall()
         return {r[0] for r in rows}
 
-    def goes_frame_stats(self, since: datetime) -> dict:
+    def goes_frame_stats(self, since: datetime, band: int = 13) -> dict:
         with self.conn() as c, c.cursor(row_factory=dict_row) as cur:
             cur.execute(
                 "SELECT count(*) AS frames, avg(bytes_read) AS mean_bytes, max(bytes_read) AS max_bytes, "
-                "max(frame_time) AS newest FROM goes_frame WHERE scan_start >= %s",
-                (since,),
+                "sum(bytes_read) AS total_bytes, max(frame_time) AS newest FROM goes_frame "
+                "WHERE scan_start >= %s AND band = %s",
+                (since, band),
             )
             return cur.fetchone()
 
-    def insert_nowcast(self, run: dict, points: dict[str, tuple[list, list]]) -> int | None:
-        """`points`: name → (valid_end list, members × steps list)."""
+    def insert_nowcast(self, run: dict, points: dict[str, tuple]) -> int | None:
+        """`points`: name → (valid_end list, members × steps list[, satellite-only members])."""
         cols = list(run)
         with self.conn() as c:
             row = c.execute(
                 f"INSERT INTO nowcast_run ({', '.join(cols)}) VALUES ({', '.join('%s' for _ in cols)}) "
                 "ON CONFLICT (issued_at) DO NOTHING RETURNING run_id",
-                [Jsonb(run[k]) if k == "motion" and run[k] is not None else run[k] for k in cols],
+                [Jsonb(run[k]) if k in ("motion", "layers") and run[k] is not None else run[k] for k in cols],
             ).fetchone()
             if row is None:
                 c.rollback()
                 return None
             with c.cursor() as cur:
                 cur.executemany(
-                    "INSERT INTO nowcast_point (run_id, point, valid_end, member_mm) VALUES (%s, %s, %s, %s)",
-                    [(row[0], name, ve, mm) for name, (ve, mm) in points.items()],
+                    "INSERT INTO nowcast_point (run_id, point, valid_end, member_mm, sat_member_mm) "
+                    "VALUES (%s, %s, %s, %s, %s)",
+                    [(row[0], name, v[0], v[1], v[2] if len(v) > 2 else None) for name, v in points.items()],
                 )
             c.commit()
             return row[0]
@@ -437,7 +443,7 @@ class Database:
             cur.execute(
                 """
                 SELECT r.run_id, r.issued_at, r.frame_time, r.status, r.method, r.step_minutes,
-                       p.valid_end, p.member_mm
+                       p.valid_end, p.member_mm, p.sat_member_mm
                 FROM nowcast_run r JOIN nowcast_point p USING (run_id)
                 WHERE p.point = %s AND r.issued_at >= %s AND r.issued_at <= %s AND r.status = ANY(%s)
                 ORDER BY r.issued_at
@@ -445,7 +451,7 @@ class Database:
                 (point, start, end, list(statuses)),
             )
             df = pd.DataFrame(cur.fetchall(), columns=["run_id", "issued_at", "frame_time", "status", "method",
-                                                       "step_minutes", "valid_end", "member_mm"])
+                                                       "step_minutes", "valid_end", "member_mm", "sat_member_mm"])
         if not df.empty:
             df["issued_at"] = pd.to_datetime(df["issued_at"], utc=True)
         return df

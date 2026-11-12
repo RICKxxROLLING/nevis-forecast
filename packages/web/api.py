@@ -67,6 +67,23 @@ def convergence_verdict(changes_24h: list[float], latest: list[float], tol_mm: f
     return {"state": "unsettled", "text": f"unsettled: a model moved {worst:.1f} mm in 24 h"}
 
 
+def _layers_summary(layers: dict | None) -> dict | None:
+    """What the page needs from a run's warm-shower layers: the house's
+    hourly background chances, arrivals at any point, steering, low cloud."""
+    if not layers:
+        return None
+    out = {k: layers.get(k) for k in ("low_cloud", "steering", "version")}
+    bg = layers.get("background") or {}
+    out["background"] = {"status": bg.get("status"), "n_models": bg.get("n_models"),
+                         "house": (bg.get("points") or {}).get("house"), "detail": bg.get("detail")}
+    nc = layers.get("nearcast") or {}
+    out["nearcast"] = {"status": nc.get("status"), "raining": nc.get("raining") or [],
+                       "arrivals": nc.get("arrivals") or [], "detail": nc.get("detail")}
+    if layers.get("error"):
+        out["error"] = layers["error"]
+    return out
+
+
 class WebData:
     def __init__(self, settings: Settings, db, status_path: Path | None = None):
         self.s = settings
@@ -82,6 +99,11 @@ class WebData:
             from nevis_forecast.goes.tiles import TileStore
 
             self.tiles = TileStore(settings.goes.tiles_dir)
+        self.vis_tiles = getattr(db, "vis_tiles", None)
+        if self.vis_tiles is None and self.nowcast_enabled:
+            from nevis_forecast.goes.tiles import TileStore
+
+            self.vis_tiles = TileStore(settings.goes.tiles_dir, "vis")
 
     @property
     def nowcast_enabled(self) -> bool:
@@ -335,8 +357,10 @@ class WebData:
         now = utcnow()
         out = {
             "enabled": self.nowcast_enabled, "generated_at": now.isoformat(),
-            "label": "GOES-19 infrared cloud-top PROXY, not a measurement. It cannot see warm trade-wind "
-                     "showers, and it is unverified until the scores below say otherwise.",
+            "label": "Three layers: GOES-19 infrared cloud-top PROXY (not a measurement; blind to warm "
+                     "trade-wind showers), a model background for those showers scaled by the low cloud the "
+                     "satellite sees upwind (visible by day), and showers already falling on a nearby station "
+                     "carried downwind. Unverified until the scores below say otherwise.",
             "points": self._points(), "latest": None, "history": [], "bandwidth": None,
         }
         if not self.nowcast_enabled:
@@ -351,6 +375,7 @@ class WebData:
                 "status": run["status"], "method": run.get("method"), "detail": run.get("detail"),
                 "motion": run.get("motion"), "wet_fraction": _num(run.get("wet_fraction"), 4),
                 "proxy_version": run.get("proxy_version"), "windows": {},
+                "layers": _layers_summary(run.get("layers")),
             }
             fresh = (latest["frame_age_min"] is not None
                      and latest["frame_age_min"] <= self.s.nowcast.max_frame_age_minutes)
@@ -363,12 +388,19 @@ class WebData:
                     r = pts.iloc[-1]
                     ve = [pd.Timestamp(v).to_pydatetime() for v in r["valid_end"]]
                     ws = []
+                    sat = r.get("sat_member_mm") if hasattr(r, "get") else None
                     for hrs in (1, 2, 3):
                         w = window_stats(ve, np.asarray(r["member_mm"], dtype="float64"), int(r["step_minutes"]),
                                          now, hrs, thr)
                         if w:
-                            ws.append({"hours": hrs, "prob": _num(w["prob"], 3), "mean_mm": _num(w["mean_mm"], 2),
-                                       "p10_mm": _num(w["p10_mm"], 2), "p90_mm": _num(w["p90_mm"], 2)})
+                            x = {"hours": hrs, "prob": _num(w["prob"], 3), "mean_mm": _num(w["mean_mm"], 2),
+                                 "p10_mm": _num(w["p10_mm"], 2), "p90_mm": _num(w["p90_mm"], 2),
+                                 "prob_satellite": None}
+                            if sat is not None:
+                                ws2 = window_stats(ve, np.asarray(sat, dtype="float64"), int(r["step_minutes"]),
+                                                   now, hrs, thr)
+                                x["prob_satellite"] = _num(ws2["prob"], 3) if ws2 else None
+                            ws.append(x)
                     latest["windows"][name] = ws
             out["latest"] = latest
 
@@ -383,11 +415,17 @@ class WebData:
             prob[pd.Timestamp(r.issued_at)] = None if w is None else _num(w["prob"], 3)
         out["history"] = [{"t": _iso(h.issued_at), "status": h.status,
                            "prob_1h": prob.get(pd.Timestamp(h.issued_at))} for h in hist.itertuples()]
-        st = self.db.goes_frame_stats(start)
+        st = self.db.goes_frame_stats(start, self.s.goes.band)
         if st and st.get("frames"):
             out["bandwidth"] = {"frames_24h": int(st["frames"]), "mean_mb": _num(float(st["mean_bytes"]) / 1e6, 2),
                                 "max_mb": _num(float(st["max_bytes"]) / 1e6, 2),
                                 "budget_mb": self.s.goes.max_bytes_per_frame / 1e6}
+            v = self.s.goes.visible
+            sv = self.db.goes_frame_stats(start, v.band) if v.enabled else None
+            if sv and sv.get("frames"):
+                out["bandwidth"]["visible"] = {
+                    "frames_24h": int(sv["frames"]), "mean_mb": _num(float(sv["mean_bytes"]) / 1e6, 2),
+                    "max_mb": _num(float(sv["max_bytes"]) / 1e6, 2), "budget_mb": v.max_bytes_per_frame / 1e6}
         return out
 
     TB_LO, TB_HI = 190.0, 310.0
@@ -419,8 +457,23 @@ class WebData:
                 for c in range(stride // 2, shape[1], stride):
                     arrows.append([round(float(grid.lats[r]), 3), round(float(grid.lons[c]), 3),
                                    round(float(V[0, r, c] * k), 1), round(float(-V[1, r, c] * k), 1)])
+        visible = None
+        v = self.s.goes.visible
+        if v.enabled and self.vis_tiles is not None:
+            vf = self.vis_tiles.recent(now - timedelta(minutes=minutes), now)
+            if vf:
+                venc = []
+                for t, refl in vf:
+                    # Square-root stretch: the sea is dark, cumulus bright.
+                    code = np.clip(np.round(np.sqrt(np.clip(refl, 0, 1)) * 254), 0, 254)
+                    code = np.where(np.isfinite(refl), code, 255).astype("uint8")
+                    venc.append({"t": _iso(t), "data": base64.b64encode(code.tobytes()).decode()})
+                vd = v.domain
+                visible = {"bounds": {"lat_min": vd.lat_min, "lat_max": vd.lat_max, "lon_min": vd.lon_min,
+                                      "lon_max": vd.lon_max},
+                           "shape": list(vf[-1][1].shape), "frames": venc}
         return {
-            "enabled": True, "generated_at": now.isoformat(),
+            "enabled": True, "generated_at": now.isoformat(), "visible": visible,
             "bounds": {"lat_min": d.lat_min, "lat_max": d.lat_max, "lon_min": d.lon_min, "lon_max": d.lon_max},
             "shape": list(shape) if shape else None, "tb_range_k": [self.TB_LO, self.TB_HI],
             "proxy_max_tb_k": self.s.nowcast.proxy.max_tb_k,

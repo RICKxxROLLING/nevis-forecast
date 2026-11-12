@@ -51,6 +51,34 @@ class DemoTiles:
         return {"velocity": V, "frame_time": self.t_end.to_pydatetime(), "step_minutes": self.step}
 
 
+class DemoVisTiles:
+    """Synthetic visible frames: a field of small trade cumulus drifting west
+    over a dark sea, on the visible strip's 0.01° grid."""
+
+    def __init__(self, now: pd.Timestamp, shape=(61, 201), seed=5):
+        rng = np.random.default_rng(seed)
+        self.shape = shape
+        self.t_end = now.floor("10min") + pd.Timedelta(minutes=4)
+        h, w = shape
+        self.cells = [(rng.uniform(0, h), rng.uniform(0, w + 120), rng.uniform(1.0, 3.5)) for _ in range(120)]
+        self.yy, self.xx = np.mgrid[0:h, 0:w]
+
+    def _frame(self, k: int) -> np.ndarray:
+        r = np.full(self.shape, 0.03, dtype="float32")
+        for (y, x, s) in self.cells:
+            g = np.exp(-((self.yy - y - 0.1 * k) ** 2 + (self.xx - x + 4.5 * k) ** 2) / (2 * s * s))
+            r = np.maximum(r, 0.03 + 0.5 * g)
+        return r.astype("float32")
+
+    def recent(self, since, until=None):
+        out = []
+        for k in range(-12, 1):
+            t = self.t_end + pd.Timedelta(minutes=10 * k)
+            if pd.Timestamp(since) <= t <= pd.Timestamp(until or t):
+                out.append((t.to_pydatetime(), self._frame(k)))
+        return out
+
+
 class DemoDatabase:
     def __init__(self, models: list[str], days: int = 30, seed: int = 7):
         rng = np.random.default_rng(seed)
@@ -173,6 +201,7 @@ class DemoDatabase:
         rng = np.random.default_rng(seed)
         now = pd.Timestamp(utcnow())
         self.tiles = DemoTiles(now)
+        self.vis_tiles = DemoVisTiles(now)
         runs, pts = [], []
         issues = pd.date_range(now.floor("10min") - pd.Timedelta(hours=24), now.floor("10min"), freq="10min", tz="UTC")
         issues = issues + pd.Timedelta(minutes=2)
@@ -185,14 +214,32 @@ class DemoDatabase:
                          "step_minutes": 10, "wet_fraction": 0.03 if status == "ok" else None,
                          "motion": {"speed_kmh": 28.0, "from_deg": 78, "east_kmh": -27.4, "north_kmh": -5.8},
                          "detail": "newest frame is 70 min old (limit 35)" if status != "ok" else None,
-                         "proxy_version": "ae1998-v1", "engine_version": "demo"})
+                         "proxy_version": "ae1998-v1", "engine_version": "demo", "layers": None})
             if status != "ok":
                 continue
             ve = [(frame + pd.Timedelta(minutes=10 * (k + 1))).to_pydatetime() for k in range(21)]
             wet = 0.5 + 0.5 * np.sin(i / 9)
             for name in ("house",):
-                m = np.where(rng.random((20, 21)) < 0.08 * wet, rng.exponential(0.6, (20, 21)), 0.0).round(3)
-                pts.append({"run_id": i + 1, "point": name, "valid_end": ve, "member_mm": m.tolist()})
+                sat = np.where(rng.random((20, 21)) < 0.08 * wet, rng.exponential(0.6, (20, 21)), 0.0)
+                warm = np.where(rng.random((20, 21)) < 0.03, rng.exponential(0.8, (20, 21)), 0.0)
+                m = np.maximum(sat, warm).round(3)
+                pts.append({"run_id": i + 1, "point": name, "valid_end": ve, "member_mm": m.tolist(),
+                            "sat_member_mm": sat.round(3).tolist()})
+            hours = sorted({(pd.Timestamp(v) - pd.Timedelta(minutes=5)).ceil("h") for v in ve})
+            runs[-1]["layers"] = {
+                "version": "bg-v1+near-v1",
+                "low_cloud": {"source": "visible", "time": frame.isoformat(), "cover": 0.18},
+                "steering": {"source": "station wind", "speed_kmh": 31.0, "from_deg": 82},
+                "background": {"status": "ok", "n_models": 6, "points": {"house": [
+                    {"hour_end": h.isoformat(), "models": 0.12, "multiplier": 0.7, "chance": 0.08,
+                     "shower_mm": 0.6, "n_models": 6} for h in hours[:4]]}},
+                "nearcast": {"status": "ok", "raining": [{"station": "ISAINT9262", "rain_mm": 0.5,
+                                                          "last": (it - pd.Timedelta(minutes=3)).isoformat()}],
+                             "arrivals": [{"station": "ISAINT9262", "point": "house", "rain_mm": 0.5,
+                                           "rate_mm_h": 6.0, "eta": (it + pd.Timedelta(minutes=4)).isoformat(),
+                                           "minutes_from_now": 4, "distance_km": 2.9, "off_track_km": 0.8,
+                                           "chance": 0.51}]},
+            } if i == len(issues) - 1 else None
         self.nc_runs = runs
         self.nc_points = pts
 
@@ -209,9 +256,10 @@ class DemoDatabase:
             if r["status"] in statuses and pd.Timestamp(start) <= pd.Timestamp(r["issued_at"]) <= pd.Timestamp(end):
                 rows.append({"run_id": r["run_id"], "issued_at": r["issued_at"], "frame_time": r["frame_time"],
                              "status": r["status"], "method": r["method"], "step_minutes": r["step_minutes"],
-                             "valid_end": p["valid_end"], "member_mm": p["member_mm"]})
+                             "valid_end": p["valid_end"], "member_mm": p["member_mm"],
+                             "sat_member_mm": p.get("sat_member_mm")})
         df = pd.DataFrame(rows, columns=["run_id", "issued_at", "frame_time", "status", "method", "step_minutes",
-                                         "valid_end", "member_mm"])
+                                         "valid_end", "member_mm", "sat_member_mm"])
         if not df.empty:
             df["issued_at"] = pd.to_datetime(df["issued_at"], utc=True)
         return df
@@ -223,5 +271,7 @@ class DemoDatabase:
                             columns=["issued_at", "frame_time", "status", "method"])
 
 
-    def goes_frame_stats(self, since):
+    def goes_frame_stats(self, since, band=13):
+        if band != 13:
+            return {"frames": 66, "mean_bytes": 2.8e6, "max_bytes": 3.1e6, "newest": self.nc_runs[-1]["frame_time"]}
         return {"frames": 144, "mean_bytes": 1.6e6, "max_bytes": 1.85e6, "newest": self.nc_runs[-1]["frame_time"]}

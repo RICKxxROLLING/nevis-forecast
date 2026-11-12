@@ -92,12 +92,26 @@ def build_state(res: NowcastResult | None, settings: Settings, catch_gal_per_in:
         "method": res.method if res else None,
         "frame_time": res.frame_time.isoformat() if res and res.frame_time else None,
         "detail": res.detail if res else "no nowcast yet",
-        "source": "GOES-19 IR cloud-top PROXY — not a measurement; misses warm trade-wind showers",
+        "source": ("GOES-19 IR cloud-top PROXY (not a measurement) + model background for warm trade-wind "
+                   "showers scaled by low cloud upwind + showers on nearby stations carried downwind"),
         "proxy_version": res.proxy_version if res else None,
         "skill": "unverified until the weekly report shows it beating persistence and climatology",
         "catchment": "ESTIMATE" if catch_gal_per_in is not None else "not available: needs the house rain gauge and cistern",
         "forecast_rain_24h": "raw multi-model median, NOT corrected (Phase 2 MOS not trained)",
     }
+    if nowcast_ok and res is not None:
+        sat1 = res.window("house", now, 1, thr, satellite_only=True) if res.sat_points else None
+        attrs["rain_prob_1h_satellite_only"] = None if sat1 is None else round(100 * sat1["prob"])
+        ly = res.layers or {}
+        bgh = ((ly.get("background") or {}).get("points") or {}).get("house") or []
+        attrs["warm_shower_chance_this_hour"] = round(100 * bgh[0]["chance"]) if bgh else None
+        arr = [a for a in ((ly.get("nearcast") or {}).get("arrivals") or []) if a.get("point") == "house"]
+        attrs["shower_arriving"] = (
+            f"{arr[0]['station']}: ~{max(arr[0]['minutes_from_now'], 0)} min, {round(100 * arr[0]['chance'])}% chance"
+            if arr else None)
+        steer = ly.get("steering")
+        attrs["steering"] = (f"from {steer['from_deg']}° at {steer['speed_kmh']} km/h ({steer['source']})"
+                             if steer else None)
     layers = {"nowcast": nowcast_ok, "catch": catch_gal_per_in is not None, "models": forecast_24h is not None}
     return {"state": st, "attributes": attrs, "layers": layers}
 

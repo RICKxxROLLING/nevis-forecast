@@ -14,13 +14,14 @@ Global models see Nevis as one grid cell, often as open ocean, and there is no u
 |---|---|
 | 0: observation spine, forecast log, baselines, gap report | **running on Unraid since 2026-11-11**; acceptance (14 clean days) can start counting about 16 Nov |
 | 1: GOES nowcast, MQTT entities, satellite loop | **running since 2026-11-11; 9 entities live in Figtree HA; unverified** |
+| 1b: warm-shower layers (visible low cloud, model background, station nearcast) | **built 2026-11-12; deploy with the next image; unverified** |
 | AROME-Antilles as a sixth model (the Phase 3 test) | **logging since 2026-11-11** |
 | 2: MOS | not started; needs about 6 months of pairs (around May 2027) |
 | 3: WRF 1 km | gated; if opened, a trial on a personal PC first (below) |
 
 What has been checked and what hasn't:
 
-- Tests: 100 pass in CI, including the ones that need TimescaleDB and a Mosquitto broker. CI also smoke-tests the image. Phase 0 covers resets and noise in daily totals, hourly rollup completeness, coverage gaps, an expired-token error, clock skew, per-model failure isolation, no-leakage climatology, scores, and catchment-ratio recovery with overflow exclusion.
+- Tests: 116 pass locally (2026-11-12), 100 in CI before the warm-shower layers, including the ones that need TimescaleDB and a Mosquitto broker. CI also smoke-tests the image. Phase 0 covers resets and noise in daily totals, hourly rollup completeness, coverage gaps, an expired-token error, clock skew, per-model failure isolation, no-leakage climatology, scores, and catchment-ratio recovery with overflow exclusion.
 - Phase 1 tests run offline on 11 **recorded GOES-19 frames** (`tests/fixtures/goes`, 516 KB). They come from deep convection on 8 Nov and clear sky on 11 Nov, cut down to the domain but read by the full-disk code path. The tests cover geolocation against the GOES-R PUG worked example, motion direction, the STEPS ensemble, dry, stale and gap states, the S3 outage, publish failure, MQTT availability, and scoring with no look-ahead.
 - The live GOES path was exercised on 2026-11-11. Each frame cost 1.4–1.8 MB using range reads (the budget is 5 MB), and a full cycle of 5 frames plus the nowcast took 7 s. The nowcast itself has **no skill measured yet**.
 - The live Open-Meteo API was exercised for all 5 configured models (2026-11-11). All returned 96 h of complete hourly data, about 1.7 KB gzipped per fetch.
@@ -67,6 +68,20 @@ tiles (last 3 frames) ──VET motion on IR──► rain PROXY advected: STEPS
 - **Parallax and geolocation:** each point averages over a 5 km radius.
 - **Stale is explicit.** A newest frame older than 35 min, too few consecutive frames, or a failed run is stored as such. MQTT then marks the nowcast entities `unavailable`, and `/health` returns 503. An old forecast is never presented as current.
 - **Scoring.** The run's whole ensemble is stored for each point, so verification can line it up with clock hours. Each hour uses the latest run issued at or before that hour, and no more than 30 min before it. The nowcast is scored at the station whose gauge `pairing` uses (ISAINT9262 for now), not at the house. Every other station in `stations` gets its own tables in the weekly report.
+### Warm-shower layers (added 2026-11-12)
+
+The IR proxy is blind to trade-wind showers, so three layers sit on top of it. Each run stores the satellite part on its own (`sat_member_mm`) next to the full forecast, and the weekly report scores both: "nowcast" and "nowcast, satellite only". If the full nowcast doesn't beat the satellite part, the layers aren't helping, and the report shows it.
+
+1. **Visible low cloud (day).** Band 2 (0.64 µm, 0.5 km) from the CONUS sector, for Nevis and about 170 km of sea upwind. It costs 2.7–3.0 MB per sunlit frame (about 180 MB a day), and it is fetched only while the sun is at least 12° up. Cloud is sea pixels brighter than 0.22 after correcting for the sun angle. At night the IR image stands in: sea pixels a few K colder than clear sea, but warmer than the proxy's cold-top limit. Islands are masked out with a land mask built from AROME's terrain and shipped in the package.
+2. **Model background.** Each fresh model run gives an hourly shower chance. That's its own rain probability where Open-Meteo has one, otherwise a yes or no from ≥ 0.1 mm. The runs are averaged with a small prior (4% an hour), because a dry consensus is still not certainty. The chance is then scaled by the low-cloud cover where the air arriving at the point is now: ×0.3 over clear sea, up to ×2 over a field of cumulus. Members get random showers at that chance, sized like the wet models' hour (at least 0.5 mm).
+3. **Station nearcast.** When a gauge has gained ≥ 0.2 mm in the last 20 min, the shower is carried downwind. Any point within 3 km of its track gets it at the expected arrival time, with a 70% chance falling to 0% at the track's edge, and a timing spread. Lead time is minutes, because the gauges are 1–6 km apart.
+
+**Steering** for layers 2 and 3:
+- **Order:** the stations' measured wind, then the models' 10 m wind, then the climatological trades (from 85° at 25 km/h). Surface winds are scaled ×1.4 to cloud level.
+- **The low cloud's own motion** is used only when it agrees within 60°, because tracking sparse cumulus is noisy. On 11 Nov it said "toward the east", which was wrong.
+
+**Every number above is an uncalibrated starting guess,** set in `nowcast.background` and `nowcast.nearcast`. The Tempest and the weekly scores will tune them.
+
 - **The HRIT seam (§9):** `FrameSource` has an S3 implementation and a local-directory one. The local one reads the test fixtures today and can read HRIT-received files later.
 
 ## How Phase 0 works
@@ -237,7 +252,7 @@ Set `NEVIS_TEST_DSN` to run the database tests against a TimescaleDB instance.
 2. Install the Tempest and the cistern gauge at Figtree. Then uncomment their entries, confirm the IDs with `nevis check-entities`, and switch `pairing` to the house keys.
 3. **Second station ISAINTTH45** (Paradise Estate, 6 km NW of the house, 36 m, leeward) has been in Figtree HA since 2026-11-11 under the `pws2_*` keys. The weekly report scores the models and the nowcast at it in separate tables. Its HA history only starts that day, so the gap report measures it from its first reading and marks it as new.
    **Third station ISAINTGE361** (Pond Hill, a Davis Vantage Pro2 about 1.2 km north of the house, 954 ft) has been in Figtree HA since 2026-11-11 under the `pws3_*` keys, with pressure left out because it reports a sea-level-corrected value. It's the closest gauge to the house. If it proves reliable over 2–4 weeks, switch `pairing.precipitation` to `pws3_rain_today`, so scores mean rain about 1 km from the house. Do it before December, because the gate's day count restarts with the scored gauge.
-4. **Calibrate the rain proxy** against the Tempest once it exists. Warm showers are the gap. Bump `nowcast.proxy.version` when you do.
+4. **Calibrate the rain proxy and the warm-shower layers** against the Tempest once it exists: `nowcast.proxy`, then `nowcast.background` (prior, cloud thresholds, multiplier) and `nowcast.nearcast`. Bump each one's `version` when you do.
 5. Phase 1 acceptance: 14 days unattended, then beating persistence and climatology on CSI at 1 h and 2 h. Until then, the entities are informational only.
 6. Phase 0 acceptance is still pending: 14 consecutive days under 1% missing, from the gap report.
 7. Point Uptime Kuma at Figtree (already installed there as an add-on) to `/health`. Email for the weekly report isn't built yet.

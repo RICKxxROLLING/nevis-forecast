@@ -211,14 +211,17 @@ storage:
 stations:
   # ~2.9 km NE of the house, 800 ft: roughly upwind in the trades, so showers
   # usually reach it a few minutes before the house. The interim gauge.
-  - {name: ISAINT9262, rain_key: pws_rain_today, latitude: 17.141, longitude: -62.566, elevation_m: 244}
+  - {name: ISAINT9262, rain_key: pws_rain_today, latitude: 17.141, longitude: -62.566, elevation_m: 244,
+     wind_speed_key: pws_wind_speed, wind_direction_key: pws_wind_direction}
   # "Paradise Estate", ~6 km NW of the house, 118 ft, leeward and low: a
   # contrast to ISAINT9262. Scored in its own tables in the weekly report.
-  - {name: ISAINTTH45, rain_key: pws2_rain_today, latitude: 17.170, longitude: -62.623, elevation_m: 36}
+  - {name: ISAINTTH45, rain_key: pws2_rain_today, latitude: 17.170, longitude: -62.623, elevation_m: 36,
+     wind_speed_key: pws2_wind_speed, wind_direction_key: pws2_wind_direction}
   # "Pond Hill", Davis Vantage Pro2, ~1.2 km N of the house, 954 ft: the
   # closest gauge to the house. Candidate to replace ISAINT9262 as the
   # scored gauge once it has proven reliable (2–4 weeks, from 2026-11-11).
-  - {name: ISAINTGE361, rain_key: pws3_rain_today, latitude: 17.135, longitude: -62.585, elevation_m: 291}
+  - {name: ISAINTGE361, rain_key: pws3_rain_today, latitude: 17.135, longitude: -62.585, elevation_m: 291,
+     wind_speed_key: pws3_wind_speed, wind_direction_key: pws3_wind_direction}
 
 # Phase 1 — GOES-19 satellite ingest.
 goes:
@@ -238,6 +241,17 @@ goes:
   catchup_minutes: 60
   tiles_dir: /data/goes
   tile_retention_days: 14
+  # Daytime visible (band 2, 0.64 µm, 0.5 km) from the CONUS sector: sees the
+  # shallow trade cumulus the IR proxy misses. Only Nevis and the sea upwind.
+  # Measured 2026-11-12: 2.7–3.0 MB per sunlit frame, ~180 MB a day.
+  visible:
+    enabled: true
+    product: ABI-L2-CMIPC
+    band: 2
+    domain: {lat_min: 16.85, lat_max: 17.45, lon_min: -63.0, lon_max: -61.0, step_deg: 0.01}
+    cadence_minutes: 10
+    max_bytes_per_frame: 4000000
+    min_sun_elevation_deg: 12
 
 nowcast:
   step_minutes: 10
@@ -252,6 +266,31 @@ nowcast:
     version: ae1998-v1
     max_tb_k: 253
     cap_mm_h: 72
+  # Warm trade-wind showers, which the proxy cannot see: the models' hourly
+  # shower chance, scaled by low cloud upwind (visible by day, IR at night),
+  # added to the ensemble as random showers. Starting guesses: the Tempest
+  # and the weekly "satellite only" score decide whether it helps.
+  background:
+    enabled: true
+    version: bg-v1
+    prior_hourly: 0.04
+    min_shower_mm: 0.5
+    coverage_ref: 0.25
+    multiplier_min: 0.3
+    multiplier_max: 2.0
+    default_from_deg: 85
+    default_speed_kmh: 25
+  # Rain on one station now, carried downwind to the others and the house.
+  # Lead time is minutes: the gauges are 1–6 km apart.
+  nearcast:
+    enabled: true
+    version: near-v1
+    min_rain_mm: 0.2
+    window_minutes: 20
+    cross_track_km: 3
+    hit_probability: 0.7
+    duration_minutes: 20
+    wind_to_steering: 1.4
 
 # Publishing to Figtree HA. Broker address and credentials come from
 # MQTT_HOST / MQTT_PORT / MQTT_USERNAME / MQTT_PASSWORD in .env; with no

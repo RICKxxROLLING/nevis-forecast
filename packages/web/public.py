@@ -57,6 +57,12 @@ def nowcast(n: dict) -> dict:
     _house(out.get("points", {}))
     if out.get("latest"):
         out["latest"]["detail"] = STATUS_TEXT.get(out["latest"].get("status"))
+        lay = out["latest"].get("layers")
+        if lay:
+            lay.pop("error", None)
+            for k in ("background", "nearcast"):
+                if isinstance(lay.get(k), dict):
+                    lay[k].pop("detail", None)
     return out
 
 

@@ -164,8 +164,8 @@ class FakeDB:
     def __init__(self):
         self.frames, self.runs = {}, []
 
-    def known_scans(self, since):
-        return {k for k in self.frames if k >= since}
+    def known_scans(self, since, band=None):
+        return {k for k, r in self.frames.items() if k >= since and (band is None or r["band"] == band)}
 
     def insert_goes_frame(self, row):
         self.frames.setdefault(row["scan_start"], row)

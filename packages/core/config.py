@@ -166,6 +166,10 @@ class Station(BaseModel):
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
     elevation_m: float | None = None
+    # Its wind keys in home_assistant.entities, for the station nearcast's
+    # steering wind when the satellite has no low-cloud motion. Optional.
+    wind_speed_key: str | None = None
+    wind_direction_key: str | None = None
 
 
 class Domain(BaseModel):
@@ -174,6 +178,24 @@ class Domain(BaseModel):
     lon_min: float
     lon_max: float
     step_deg: float = 0.02
+
+
+class Visible(BaseModel):
+    """Daytime visible imagery (band 2, 0.64 µm, 0.5 km). It sees the shallow
+    trade-wind cumulus the IR proxy cannot. Read from the CONUS sector, which
+    covers Nevis and the water upwind and costs ~2.8 MB a sunlit frame for this
+    domain (measured 2026-11-12; the full-disk file would be ~7 MB). Daylight
+    only, so roughly 180 MB a day."""
+
+    enabled: bool = True
+    product: str = "ABI-L2-CMIPC"
+    band: int = 2
+    # Nevis and ~170 km of the water upwind (east), 1 km pixels.
+    domain: Domain = Domain(lat_min=16.85, lat_max=17.45, lon_min=-63.0, lon_max=-61.0, step_deg=0.01)
+    cadence_minutes: int = 10
+    max_bytes_per_frame: int = 4_000_000
+    # Fetch and use only while the sun is at least this high over Nevis.
+    min_sun_elevation_deg: float = 12.0
 
 
 class Goes(BaseModel):
@@ -190,6 +212,7 @@ class Goes(BaseModel):
     catchup_minutes: int = 60
     tiles_dir: str = "/data/goes"
     tile_retention_days: float = 14
+    visible: Visible = Field(default_factory=Visible)
 
 
 class ProxyParams(BaseModel):
@@ -200,6 +223,65 @@ class ProxyParams(BaseModel):
     # Tops warmer than this are treated as not raining.
     max_tb_k: float = 253.0
     cap_mm_h: float = 72.0
+
+
+class Background(BaseModel):
+    """Warm trade-wind showers the IR proxy cannot see. The models give the
+    hourly chance of a shower; the satellite's low cloud upwind scales it up
+    or down; the result is added to the ensemble as random showers. Every
+    number here is a starting guess until the Tempest calibrates it."""
+
+    enabled: bool = True
+    version: str = "bg-v1"
+    # Model runs older than this are not used.
+    max_model_age_minutes: float = 180
+    # Hourly shower chance when the models say nothing (prior), and how many
+    # models' worth of weight it gets.
+    prior_hourly: float = 0.04
+    prior_weight: float = 1.0
+    # A model hour counts as a shower at or above this (deterministic models).
+    wet_mm: float = 0.1
+    # Shower amount: the wet models' median hourly amount, at least this.
+    min_shower_mm: float = 0.5
+    # Low-cloud cover upwind: at this fraction the model chance is used as
+    # is; less cloud scales it down, more scales it up, within these limits.
+    coverage_ref: float = 0.25
+    multiplier_min: float = 0.3
+    multiplier_max: float = 2.0
+    max_hourly: float = 0.9
+    # Night: an ocean pixel is low cloud when this much colder than clear sea.
+    ir_cloud_delta_k: float = 4.0
+    # Day: low cloud when visible reflectance (sun-corrected) is above this.
+    vis_cloud_reflectance: float = 0.22
+    # Look at low cloud within this radius of where the air will come from.
+    radius_km: float = 6.0
+    # Steering when no usable low-cloud motion: the trades, FROM this
+    # direction at this speed.
+    default_from_deg: float = 85.0
+    default_speed_kmh: float = 25.0
+
+
+class Nearcast(BaseModel):
+    """Showers already falling on a nearby station, carried to each point
+    along the low-cloud motion (or the stations' wind). Lead time is minutes:
+    the stations are 1–6 km apart and report every few minutes."""
+
+    enabled: bool = True
+    version: str = "near-v1"
+    # A station is raining when it gained at least this much in the window.
+    min_rain_mm: float = 0.2
+    window_minutes: float = 20
+    # Readings older than this are ignored (station or HA lag).
+    max_report_age_minutes: float = 20
+    # A shower hits a point when the point lies within this distance either
+    # side of the station's track; the chance falls off linearly to it.
+    cross_track_km: float = 3.0
+    hit_probability: float = 0.7
+    # How long a shower lasts at a point, and the timing spread.
+    duration_minutes: float = 20
+    timing_spread: float = 0.35
+    # Surface wind is slower than the cloud: scale it to steering.
+    wind_to_steering: float = 1.4
 
 
 class NowcastParams(BaseModel):
@@ -222,6 +304,8 @@ class NowcastParams(BaseModel):
     motion_perturbation: float = 0.3
     motion_perturbation_floor_px: float = 0.3
     proxy: ProxyParams = ProxyParams()
+    background: Background = Field(default_factory=Background)
+    nearcast: Nearcast = Field(default_factory=Nearcast)
 
 
 class Mqtt(BaseModel):

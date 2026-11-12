@@ -22,19 +22,26 @@ log = logging.getLogger(__name__)
 
 
 class TileStore:
-    def __init__(self, root: str | Path):
+    """`prefix` "tb" holds IR brightness temperature in centi-kelvin; "vis"
+    holds visible reflectance in units of 1e-4. Both share the day folders,
+    so pruning treats them alike."""
+
+    def __init__(self, root: str | Path, prefix: str = "tb"):
         self.root = Path(root)
+        self.prefix = prefix
+        self.scale = 100.0 if prefix == "tb" else 10000.0
 
     def path_for(self, t: datetime) -> Path:
-        return self.root / f"{t:%Y%m%d}" / f"tb_{t:%Y%m%dT%H%M%S}Z.npz"
+        return self.root / f"{t:%Y%m%d}" / f"{self.prefix}_{t:%Y%m%dT%H%M%S}Z.npz"
 
     def save(self, frame_time: datetime, tb: np.ndarray, grid: Grid, ref: FrameRef) -> Path:
         p = self.path_for(frame_time)
         p.parent.mkdir(parents=True, exist_ok=True)
-        # centi-kelvin in int16: exact to 0.01 K, half the size of float32.
-        ck = np.where(np.isfinite(tb), np.round(tb * 100), -1).astype("int16")
+        # int16 at a fixed scale: exact to 0.01 K (or 1e-4 reflectance), half
+        # the size of float32.
+        ck = np.where(np.isfinite(tb), np.round(np.clip(tb * self.scale, -1, 32767)), -1).astype("int16")
         tmp = p.with_suffix(".tmp.npz")
-        np.savez_compressed(tmp, tb_ck=ck, time=np.array(frame_time.isoformat()),
+        np.savez_compressed(tmp, tb_ck=ck, scale=np.array(self.scale), time=np.array(frame_time.isoformat()),
                             scan_start=np.array(ref.scan_start.isoformat()), key=np.array(ref.key),
                             grid=np.array([grid.lat_min, grid.lat_max, grid.lon_min, grid.lon_max, grid.step_deg]))
         tmp.replace(p)
@@ -45,7 +52,8 @@ class TileStore:
         with np.load(p) as z:
             t = datetime.fromisoformat(str(z["time"]))
             ck = z["tb_ck"]
-        tb = np.where(ck < 0, np.nan, ck.astype("float32") / 100)
+            scale = float(z["scale"]) if "scale" in z.files else 100.0
+        tb = np.where(ck < 0, np.nan, ck.astype("float32") / scale)
         return t, tb
 
     def recent(self, since: datetime, until: datetime | None = None) -> list[tuple[datetime, np.ndarray]]:
@@ -55,7 +63,7 @@ class TileStore:
         while day <= until.date():
             d = self.root / f"{day:%Y%m%d}"
             if d.is_dir():
-                for p in sorted(d.glob("tb_*.npz")):
+                for p in sorted(d.glob(f"{self.prefix}_*.npz")):
                     try:
                         t, tb = self.load(p)
                     except Exception as e:  # a half-written or corrupt tile is skipped, not fatal
@@ -69,9 +77,10 @@ class TileStore:
     def latest_time(self) -> datetime | None:
         days = sorted((d for d in self.root.glob("2*") if d.is_dir()), reverse=True) if self.root.exists() else []
         for d in days:
-            files = sorted(d.glob("tb_*.npz"))
+            files = sorted(d.glob(f"{self.prefix}_*.npz"))
             if files:
-                return datetime.strptime(files[-1].stem[3:], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+                stem = files[-1].stem[len(self.prefix) + 1:]
+                return datetime.strptime(stem, "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
         return None
 
     def motion(self) -> dict | None:

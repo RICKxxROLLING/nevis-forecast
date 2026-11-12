@@ -43,6 +43,7 @@ packages = ["nevis_forecast", "nevis_forecast.obs", "nevis_forecast.verify", "ne
 
 [tool.setuptools.package-data]
 nevis_forecast = ["schema.sql"]
+"nevis_forecast.goes" = ["*.npz"]
 "nevis_forecast.web" = ["static/*"]
 
 [tool.pytest.ini_options]

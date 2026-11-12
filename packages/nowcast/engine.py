@@ -37,7 +37,7 @@ from .proxy import rain_rate
 
 log = logging.getLogger(__name__)
 
-ENGINE_VERSION = "nowcast-v1"
+ENGINE_VERSION = "nowcast-v2"
 
 
 @dataclass
@@ -49,8 +49,13 @@ class NowcastResult:
     n_frames: int
     step_minutes: int
     valid_end: list[datetime] = field(default_factory=list)
-    # point name → (members × steps) rain in mm per step
+    # point name → (members × steps) rain in mm per step: the forecast,
+    # satellite plus the warm-shower layers when they ran
     points: dict[str, np.ndarray] = field(default_factory=dict)
+    # the satellite (cold-top) part alone, kept so scores can show what the
+    # other layers add; empty when no layer ran (then it equals `points`)
+    sat_points: dict[str, np.ndarray] = field(default_factory=dict)
+    layers: dict = field(default_factory=dict)
     motion: dict = field(default_factory=dict)
     velocity: np.ndarray | None = None      # (2, H, W) px/step; u east, v south (row) positive
     wet_fraction: float | None = None
@@ -62,8 +67,10 @@ class NowcastResult:
     def current(self) -> bool:
         return self.status in ("ok", "dry")
 
-    def window(self, point: str, start: datetime, hours: float, threshold_mm: float) -> dict | None:
-        return window_stats(self.valid_end, self.points.get(point), self.step_minutes, start, hours, threshold_mm)
+    def window(self, point: str, start: datetime, hours: float, threshold_mm: float,
+               satellite_only: bool = False) -> dict | None:
+        pts = self.sat_points if satellite_only and self.sat_points else self.points
+        return window_stats(self.valid_end, pts.get(point), self.step_minutes, start, hours, threshold_mm)
 
 
 def window_stats(valid_end, members: np.ndarray | None, step_minutes: int, start: datetime, hours: float,

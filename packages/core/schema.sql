@@ -205,3 +205,9 @@ CREATE TABLE IF NOT EXISTS nowcast_point (
     member_mm     real[][] NOT NULL,
     PRIMARY KEY (run_id, point)
 );
+
+-- Warm-shower layers (2026-11-12): what each run was made of. member_mm is
+-- the forecast (satellite + layers); sat_member_mm the satellite part alone,
+-- so the scores can show whether the layers help.
+ALTER TABLE nowcast_run ADD COLUMN IF NOT EXISTS layers jsonb;
+ALTER TABLE nowcast_point ADD COLUMN IF NOT EXISTS sat_member_mm real[][];

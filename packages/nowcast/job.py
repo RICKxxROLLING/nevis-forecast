@@ -1,22 +1,30 @@
-"""The 10-minute nowcast cycle: fetch new frames → tiles → nowcast → store →
-publish. Nothing here may crash the service. A missing frame, an S3 outage
+"""The 10-minute nowcast cycle: fetch new frames (IR, and visible by day) →
+tiles → satellite nowcast → warm-shower layers (model background, station
+nearcast) → store → publish. Nothing here may crash the service. A missing frame, an S3 outage
 or a pysteps failure ends in an explicit stale or insufficient run that is
 stored and published as such, never in a silently old forecast."""
 
 from __future__ import annotations
 
 import logging
+import math
 from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
 
+from nevis_forecast import units
 from nevis_forecast.config import Settings
 from nevis_forecast.goes.geo import Grid, bilinear_point
 from nevis_forecast.goes.source import FrameSource, S3Source
+from nevis_forecast.goes.sun import solar_elevation
 from nevis_forecast.goes.tiles import TileStore
+from nevis_forecast.obs.series import increments
 from nevis_forecast.timeutil import utcnow
 
+from . import background as bgmod
+from . import lowcloud
+from . import nearcast as ncmod
 from .engine import NowcastResult, compute
 
 log = logging.getLogger(__name__)
@@ -24,6 +32,11 @@ log = logging.getLogger(__name__)
 
 def grid_from(settings: Settings) -> Grid:
     d = settings.goes.domain
+    return Grid(d.lat_min, d.lat_max, d.lon_min, d.lon_max, d.step_deg)
+
+
+def vis_grid_from(settings: Settings) -> Grid:
+    d = settings.goes.visible.domain
     return Grid(d.lat_min, d.lat_max, d.lon_min, d.lon_max, d.step_deg)
 
 
@@ -36,7 +49,7 @@ def points_from(settings: Settings) -> dict[str, tuple[float, float]]:
 
 class NowcastJob:
     def __init__(self, settings: Settings, db, source: FrameSource | None = None, publisher=None,
-                 clock=utcnow):
+                 clock=utcnow, vis_source: FrameSource | None = None):
         if settings.goes is None:
             raise ValueError("settings.yaml has no `goes` section")
         self.s, self.db, self.clock = settings, db, clock
@@ -45,6 +58,11 @@ class NowcastJob:
         self.scoring = settings.scoring_point()
         self.source = source or S3Source(settings.goes.bucket_url, settings.goes.product, settings.goes.band)
         self.tiles = TileStore(settings.goes.tiles_dir)
+        v = settings.goes.visible
+        self.vis_grid = vis_grid_from(settings)
+        self.vis_tiles = TileStore(settings.goes.tiles_dir, "vis")
+        self.vis_source = vis_source if vis_source is not None else (
+            S3Source(settings.goes.bucket_url, v.product, v.band) if v.enabled else None)
         self.publisher = publisher
         self.last: NowcastResult | None = None
 
@@ -55,7 +73,7 @@ class NowcastJob:
         g = self.s.goes
         since = now - timedelta(minutes=g.catchup_minutes)
         refs = self.source.list_frames(since, now)
-        known = self.db.known_scans(since - timedelta(minutes=1))
+        known = self.db.known_scans(since - timedelta(minutes=1), g.band)
         known_min = {k.replace(second=0, microsecond=0) for k in known}
         new = [r for r in refs
                if r.scan_start.replace(second=0, microsecond=0) not in known_min
@@ -90,6 +108,45 @@ class NowcastJob:
             stored += 1
         return {"listed": len(refs), "new": len(new), "stored": stored, "failed": failed, "over_budget": over}
 
+    def sun_up(self, t: datetime) -> bool:
+        hl, ho = self.points["house"]
+        return solar_elevation(t, hl, ho) >= self.s.goes.visible.min_sun_elevation_deg
+
+    def ingest_visible(self, now: datetime) -> dict | None:
+        """Visible frames, daylight only. Same budget rules as IR."""
+        v = self.s.goes.visible
+        if not v.enabled or self.vis_source is None or not self.sun_up(now):
+            return None
+        since = now - timedelta(minutes=min(self.s.goes.catchup_minutes, 40))
+        refs = self.vis_source.list_frames(since, now)
+        known = {k.replace(second=0, microsecond=0)
+                 for k in self.db.known_scans(since - timedelta(minutes=1), v.band)}
+        new = [r for r in refs if r.scan_start.replace(second=0, microsecond=0) not in known
+               and r.scan_start.minute % v.cadence_minutes < 5 and self.sun_up(r.scan_start)]
+        stored, failed, over, mb = 0, [], 0, 0.0
+        for ref in new:
+            try:
+                fr = self.vis_source.read(ref, self.vis_grid)
+            except Exception as e:
+                log.warning("visible frame %s unreadable: %s", ref.key, e)
+                failed.append(ref.key.rsplit("/", 1)[-1])
+                continue
+            mb += fr.bytes_read / 1e6
+            if fr.bytes_read > v.max_bytes_per_frame:
+                over += 1
+                log.warning("visible frame used %.1f MB, over the %.1f MB budget: raise goes.visible.cadence_minutes",
+                            fr.bytes_read / 1e6, v.max_bytes_per_frame / 1e6)
+            self.vis_tiles.save(fr.time, fr.tb, self.vis_grid, ref)
+            self.db.insert_goes_frame({
+                "scan_start": ref.scan_start, "frame_time": fr.time, "source": self.vis_source.name,
+                "object_key": ref.key, "satellite": ref.satellite, "band": ref.band,
+                "bytes_read": int(fr.bytes_read), "read_seconds": float(fr.read_seconds),
+                "valid_fraction": fr.valid_fraction, "tb_house_k": None, "tb_min_house_k": None, "tb_obs_k": None,
+            })
+            stored += 1
+        return {"listed": len(refs), "new": len(new), "stored": stored, "failed": failed, "over_budget": over,
+                "mb": round(mb, 2)}
+
     # -- one cycle --------------------------------------------------------------
 
     def run_once(self) -> dict:
@@ -100,6 +157,13 @@ class NowcastJob:
         except Exception as e:  # S3 unreachable: carry on with what is on disk, which will go stale
             log.error("GOES listing failed: %s", e)
             ingest = {"error": str(e)}
+        try:
+            vis = self.ingest_visible(now)
+            if vis is not None:
+                ingest["visible"] = vis
+        except Exception as e:  # visible is an extra: never let it stop the cycle
+            log.warning("visible ingest failed: %s", e)
+            ingest["visible"] = {"error": str(e)}
         p = self.s.nowcast
         lookback = timedelta(minutes=p.step_minutes * (p.motion_frames + 3) + p.max_frame_age_minutes)
         frames = self.tiles.recent(now - lookback, now)
@@ -120,6 +184,12 @@ class NowcastJob:
                                 status="insufficient", method=None, n_frames=len(frames),
                                 step_minutes=p.step_minutes, detail=f"nowcast failed: {e}",
                                 proxy_version=p.proxy.version)
+        if res.current:
+            try:
+                self.add_layers(res, now, frames)
+            except Exception as e:  # the satellite nowcast still stands on its own
+                log.exception("warm-shower layers failed")
+                res.layers = {"error": str(e)}
         self.last = res
         self._store(res)
         self._save_motion(res)
@@ -133,14 +203,187 @@ class NowcastJob:
         log.info("nowcast %s (%s) frame %s; ingest %s", res.status, res.method, res.frame_time, ingest)
         return out
 
+    # -- warm-shower layers -----------------------------------------------------
+
+    def low_cloud_fields(self, frames: list[tuple[datetime, np.ndarray]]) -> list[lowcloud.LowCloud]:
+        """Low cloud for the last few IR frames, with the visible frame
+        nearest each (within 15 min: low cloud changes slowly) by day."""
+        p = self.s.nowcast
+        vis_all = (self.vis_tiles.recent(frames[0][0] - timedelta(minutes=10), frames[-1][0] + timedelta(minutes=10))
+                   if frames and self.s.goes.visible.enabled else [])
+        out = []
+        for t, tb in frames[-3:]:
+            vis = None
+            if vis_all:
+                vt, refl = min(vis_all, key=lambda x: abs((x[0] - t).total_seconds()))
+                if abs((vt - t).total_seconds()) <= 900:
+                    vis = (vt, refl, self.vis_grid)
+            out.append(lowcloud.low_cloud(tb, self.grid, t, p.background, p.proxy.max_tb_k, vis,
+                                          self.s.goes.visible.min_sun_elevation_deg))
+        return out
+
+    def _units(self) -> tuple[str, dict, dict]:
+        src = self.s.home_assistant.source_name
+        specs = {e.key: e for e in self.s.home_assistant.entities}
+        meta = self.db.series_meta(src)
+        unit = dict(zip(meta["key"], meta["unit"])) if meta is not None and not meta.empty else {}
+        return src, specs, unit
+
+    def _station_wind(self, now: datetime) -> list[tuple[float, float]]:
+        src, specs, unit = self._units()
+        out = []
+        for st in self.s.stations:
+            if not st.wind_speed_key or not st.wind_direction_key:
+                continue
+            latest = []
+            for k in (st.wind_speed_key, st.wind_direction_key):
+                df = self.db.load_observations(src, k, now - timedelta(minutes=30), now)
+                df = df[df["value"].notna()] if not df.empty else df
+                latest.append(None if df.empty else float(df["value"].iloc[-1]))
+            if None in latest or st.wind_speed_key not in specs:
+                continue
+            kmh = units.to_canonical(specs[st.wind_speed_key].quantity, unit.get(st.wind_speed_key), latest[0]) * 3.6
+            out.append((kmh, latest[1]))
+        return out
+
+    def _station_rain(self, now: datetime) -> list[ncmod.StationRain]:
+        nc = self.s.nowcast.nearcast
+        src, specs, unit = self._units()
+        tol = self.s.home_assistant.reset_noise_tolerance
+        start = now - timedelta(minutes=nc.window_minutes)
+        out = []
+        for st in self.s.stations:
+            if not st.rain_key or st.rain_key not in specs:
+                continue
+            df = self.db.load_observations(src, st.rain_key, start, now + timedelta(minutes=1))
+            if df.empty or df["value"].notna().sum() < 2:
+                continue
+            inc = increments(df.set_index("ts")["value"], tol.get(st.rain_key, 0.0))
+            inc = inc[(inc.index >= start) & (inc > 0)]
+            if inc.empty:
+                continue
+            mm = units.to_canonical("rain", unit.get(st.rain_key), float(inc.sum()))
+            if mm < nc.min_rain_mm or (now - inc.index[-1]).total_seconds() / 60 > nc.max_report_age_minutes:
+                continue
+            out.append(ncmod.StationRain(st.name, st.latitude, st.longitude, mm,
+                                         inc.index[0].to_pydatetime(), inc.index[-1].to_pydatetime()))
+        return out
+
+    def _model_values(self, now: datetime):
+        """Fresh model runs' rain, rain chance and 10 m wind at Nevis."""
+        bg = self.s.nowcast.background
+        runs = [r for r in self.db.latest_runs(self.s.forecast_models())
+                if (now - r["fetched_at"]).total_seconds() <= bg.max_model_age_minutes * 60]
+        if not runs:
+            return None, {}
+        vals = self.db.run_values([r["run_id"] for r in runs],
+                                  ["precipitation", "precipitation_probability", "wind_speed_10m", "wind_direction_10m"])
+        return vals, {r["run_id"]: r["model"] for r in runs}
+
+    def add_layers(self, res: NowcastResult, now: datetime, frames: list[tuple[datetime, np.ndarray]]) -> None:
+        p = self.s.nowcast
+        bg, nc = p.background, p.nearcast
+        if not (bg.enabled or nc.enabled) or not res.valid_end:
+            return
+        layers: dict = {"version": f"{bg.version}+{nc.version}"}
+        rng = np.random.default_rng(int(res.frame_time.timestamp()) // 60 + 7)
+        lcs = self.low_cloud_fields(frames) if frames else []
+        latest = lcs[-1] if lcs else None
+        if latest is not None:
+            layers["low_cloud"] = {"source": latest.source, "time": latest.time.isoformat(),
+                                   "cover": None if latest.cover is None else round(latest.cover, 3)}
+
+        try:
+            vals, run_model = self._model_values(now)
+        except Exception as e:
+            log.warning("model runs unavailable: %s", e)
+            vals, run_model, layers["models_error"] = None, {}, str(e)
+
+        # Steering for shallow showers. Measured wind first (the stations),
+        # then the models' 10 m wind, then the climatological trades; both
+        # scaled up from the surface to cloud level. The low cloud's own
+        # motion replaces it only when it agrees (within 60°): tracking
+        # sparse cumulus is noisy, a wrong direction is worse than none.
+        steer, how = None, None
+        if nc.enabled:
+            try:
+                steer = ncmod.wind_vector(self._station_wind(now), nc.wind_to_steering)
+                how = "station wind" if steer else None
+            except Exception as e:
+                log.warning("station wind unavailable: %s", e)
+        if steer is None and vals is not None:
+            steer = bgmod.model_wind(vals, now, nc.wind_to_steering)
+            how = "model wind" if steer else None
+        if steer is None:
+            a = math.radians(bg.default_from_deg)
+            steer = (-bg.default_speed_kmh * math.sin(a), -bg.default_speed_kmh * math.cos(a))
+            how = "default trades"
+        try:
+            mv = lowcloud.motion([(x.time, x.field) for x in lcs], self.grid) if lcs else None
+        except Exception as e:
+            log.warning("low-cloud motion failed: %s", e)
+            mv = None
+        if mv is not None:
+            if ncmod.angle_between(mv, steer) <= 60:
+                steer, how = mv, f"low-cloud motion (agrees with {how})"
+            else:
+                layers["low_cloud_motion_rejected"] = {"east_kmh": round(mv[0], 1), "north_kmh": round(mv[1], 1)}
+        frm = (math.degrees(math.atan2(-steer[0], -steer[1])) + 360) % 360
+        layers["steering"] = {"source": how, "speed_kmh": round(math.hypot(*steer), 1), "from_deg": round(frm)}
+
+        sat = res.points
+        combined = {n: m.copy() for n, m in sat.items()}
+        taus = np.array([max((ve - timedelta(minutes=res.step_minutes / 2) - now).total_seconds() / 3600, 0.0)
+                         for ve in res.valid_end])
+
+        if bg.enabled:
+            try:
+                hours = bgmod.model_hours(vals, run_model, bg) if vals is not None else []
+                if hours:
+                    bgl = {"status": "ok", "n_models": max(h.n_models for h in hours), "points": {}}
+                    for name, (lat, lon) in self.points.items():
+                        cover = (lowcloud.coverage_along(latest.field, self.grid, lat, lon, steer[0], steer[1], taus,
+                                                         bg.radius_km)
+                                 if latest is not None else np.full(len(taus), np.nan))
+                        mult = bgmod.multiplier(cover, bg)
+                        sh, diag = bgmod.showers(res.valid_end, res.step_minutes, hours, mult, bg, p.members, rng)
+                        combined[name] = np.maximum(combined[name], sh)
+                        bgl["points"][name] = diag
+                    layers["background"] = bgl
+                else:
+                    layers["background"] = {"status": "unavailable", "detail": "no fresh model runs"}
+            except Exception as e:
+                log.warning("model background unavailable: %s", e)
+                layers["background"] = {"status": "unavailable", "detail": str(e)}
+
+        if nc.enabled:
+            try:
+                raining = self._station_rain(now)
+                near, diag = ncmod.showers(self.points, raining, steer, res.valid_end, res.step_minutes, now, nc,
+                                           p.members, rng)
+                for name, m in near.items():
+                    combined[name] = np.maximum(combined[name], m)
+                layers["nearcast"] = {"status": "ok", "arrivals": diag, "raining": [
+                    {"station": r.name, "rain_mm": round(r.rain_mm, 2), "last": r.last.isoformat()} for r in raining]}
+            except Exception as e:
+                log.warning("station nearcast unavailable: %s", e)
+                layers["nearcast"] = {"status": "unavailable", "detail": str(e)}
+
+        res.sat_points = sat
+        res.points = combined
+        res.layers = layers
+
     def _store(self, res: NowcastResult) -> None:
         run = {
             "issued_at": res.issued_at, "frame_time": res.frame_time, "status": res.status,
             "method": res.method, "n_frames": res.n_frames, "step_minutes": res.step_minutes,
             "wet_fraction": res.wet_fraction, "motion": res.motion or None, "detail": res.detail or None,
             "proxy_version": res.proxy_version, "engine_version": res.engine_version,
+            "layers": res.layers or None,
         }
-        pts = {n: (res.valid_end, np.round(m, 3).tolist()) for n, m in res.points.items()}
+        pts = {n: (res.valid_end, np.round(m, 3).tolist(),
+                   np.round(res.sat_points[n], 3).tolist() if n in res.sat_points else None)
+               for n, m in res.points.items()}
         self.db.insert_nowcast(run, pts)
 
     def _save_motion(self, res: NowcastResult) -> None:
@@ -154,6 +397,6 @@ class NowcastJob:
         tmp.replace(p)
 
     def prune(self) -> int:
-        n = self.tiles.prune(self.s.goes.tile_retention_days, self.clock())
+        n = self.tiles.prune(self.s.goes.tile_retention_days, self.clock())  # visible tiles share the folders
         log.info("pruned %d satellite tiles older than %s days", n, self.s.goes.tile_retention_days)
         return n
