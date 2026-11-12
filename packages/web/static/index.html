@@ -827,11 +827,12 @@ function drawSummary(s) {
   const covLevel = (v) => v >= 0.99 ? "good" : v >= 0.95 ? "warning" : "critical";
   const tiles = [
     { label: "Newest forecast", value: ago(f.age_min), badge: f.ok ? statusBadge("good", "Fresh") : statusBadge("critical", "Stale"),
-      detail: `${f.models_logged ?? 0} of ${f.models_configured ?? 0} models logged` },
+      detail: f.models_logged != null && f.models_configured != null ? `${f.models_logged} of ${f.models_configured} models logged` : "" },
     { label: "Home Assistant feed", value: ago(i.age_min), badge: i.ok ? statusBadge("good", "Live") : statusBadge("critical", "Down"),
       detail: i.last_error ? i.last_error : "last confirmed reading" },
-    { label: "Data coverage, 14 days", value: `${(s.coverage["14d"] * 100).toFixed(1)}%`, badge: statusBadge(covLevel(s.coverage["14d"]), s.coverage["14d"] >= 0.99 ? "Meets the 99% target" : "Below the 99% target"),
-      detail: `last 24 h: ${(s.coverage["24h"] * 100).toFixed(1)}%` },
+    { label: "Data coverage, 14 days", value: s.coverage["14d"] == null ? "—" : `${(s.coverage["14d"] * 100).toFixed(1)}%`,
+      badge: s.coverage["14d"] == null ? statusBadge("none", "No data yet") : statusBadge(covLevel(s.coverage["14d"]), s.coverage["14d"] >= 0.99 ? "Meets the 99% target" : "Below the 99% target"),
+      detail: `last 24 h: ${s.coverage["24h"] == null ? "—" : (s.coverage["24h"] * 100).toFixed(1) + "%"}` },
     { label: "Catchment ratio (estimate)", value: s.catchment.available ? `${s.catchment.rolling_median_gal_per_in} gal/in` : "—",
       badge: s.catchment.available ? statusBadge("good", `${s.catchment.n_events} storms`) : statusBadge("none", "Not available"),
       detail: s.catchment.available ? `dashboard guess: ${s.catchment.dashboard_guess_gal_per_in} gal/in` : s.catchment.reason },

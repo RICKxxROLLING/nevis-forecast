@@ -225,7 +225,10 @@ class WebData:
             full = len(g) == 24
             days.append({
                 "date": str(day), "complete_day": full,
-                "by_model": {m: _num(g[m].sum(min_count=1), 1) if m in g else None for m in models},
+                # A model missing any hour of the day (AROME past 48 h) gets no
+                # total: a partial sum would read as a drier forecast.
+                "by_model": {m: _num(g[m].sum(), 1) if m in g and g[m].notna().all() else None
+                             for m in models},
             })
         return {
             "generated_at": now.isoformat(),

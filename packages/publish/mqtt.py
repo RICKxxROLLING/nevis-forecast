@@ -200,7 +200,7 @@ def extras_from_db(settings: Settings, db):
         catch = None
         try:
             c = db.latest_catchment()
-            if c and c.get("rolling_median_gal_per_in"):
+            if c and c.get("rolling_median_gal_per_in") is not None:
                 catch = float(c["rolling_median_gal_per_in"])
         except Exception as e:
             log.warning("catchment lookup failed: %s", e)
@@ -212,7 +212,8 @@ def extras_from_db(settings: Settings, db):
             if runs:
                 vals = db.run_values([r["run_id"] for r in runs], ["precipitation"])
                 vals = vals[(vals["valid_time"] > now) & (vals["valid_time"] <= now + np.timedelta64(24, "h"))]
-                totals = vals.groupby("run_id")["value"].sum(min_count=20).dropna()
+                # Only runs covering all 24 hours: a partial sum reads as drier.
+                totals = vals.groupby("run_id")["value"].sum(min_count=24).dropna()
                 if len(totals):
                     fc = {"median_mm": float(totals.median()), "models": int(len(totals))}
         except Exception as e:

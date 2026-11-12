@@ -185,3 +185,21 @@ def test_gate_tracker_endpoint(client):
     assert gt["verdict"]["state"] in ("too_early", "leaning_away", "leaning_toward", "closed")   # never "open" without Phase 2
     assert gt["phase2_built"] is False
     assert any(m["model"] == "arome_antilles" for m in gt["models"])
+
+
+def test_day_total_is_blank_for_a_model_missing_hours(demo_db, tmp_path):
+    """AROME stops at 48 h: a day it only partly covers must show no total,
+    never a partial sum that reads as a drier forecast."""
+    class Short(DemoDatabase):
+        def run_values(self, run_ids, variables):
+            v = super().run_values(run_ids, variables)
+            arome = {r["run_id"] for r in self.latest_runs(["arome_antilles"])}
+            cut = pd.Timestamp(utcnow()) + pd.Timedelta(hours=30)
+            return v[~(v["run_id"].isin(arome) & (pd.to_datetime(v["valid_time"], utc=True) > cut))]
+
+    db = Short(S.forecast_models(), days=10)
+    c = TestClient(create_app(S, db, status_path=tmp_path / "status.json", reports_dir=tmp_path))
+    f = c.get("/api/forecast?hours=96").json()
+    last = [d for d in f["days"] if d["complete_day"]][-1]
+    assert last["by_model"]["arome_antilles"] is None
+    assert last["by_model"]["gfs_seamless"] is not None
