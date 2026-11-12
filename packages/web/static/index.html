@@ -502,7 +502,7 @@ function drawConvergence(cv) {
   hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
   const sgn = (v) => v == null ? "—" : Math.abs(v) < 0.05 ? "0.0" : (v > 0 ? "+" : "") + fmt(v, 1);
   $("#conv-table").innerHTML = `<table class="data"><thead><tr><th>Model</th><th>Latest, mm</th><th>24 h ago</th><th>Change</th><th>Range, last 24 runs</th><th>Runs</th></tr></thead><tbody>${
-    models.map((mo, mi) => { const v = d.models[mo]; return `<tr><td><span class="chip" style="background:${color(mi)}"></span>${esc(modelName(mo))}</td><td>${fmt(v.latest_mm, 1)}</td><td>${fmt(v.mm_24h_ago, 1)}</td><td>${sgn(v.change_24h_mm)}</td><td>${fmt(v.range_24h_mm, 1)}</td><td>${v.runs}</td></tr>`; }).join("")
+    models.map((mo, mi) => { const v = d.models[mo]; return `<tr><td><span class="chip" style="background:${color(mi)}"></span>${esc(modelName(mo))}</td><td>${fmt(v.latest_mm, 1)}</td><td>${fmt(v.mm_24h_ago, 1)}</td><td>${sgn(v.change_24h_mm)}</td><td>${fmt(v.range_24h_mm, 1)}</td><td>${v.runs ? v.runs : "—"}</td></tr>`; }).join("")
   }</tbody></table>`;
 }
 
