@@ -233,8 +233,9 @@ class Background(BaseModel):
 
     enabled: bool = True
     version: str = "bg-v1"
-    # Model runs older than this are not used.
-    max_model_age_minutes: float = 180
+    # Model runs fetched longer ago than this are not used. 7 h, so AROME
+    # (a new run every 6 h) always counts; Open-Meteo runs refresh hourly.
+    max_model_age_minutes: float = 420
     # Hourly shower chance when the models say nothing (prior), and how many
     # models' worth of weight it gets.
     prior_hourly: float = 0.04
