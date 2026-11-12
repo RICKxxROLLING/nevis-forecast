@@ -788,8 +788,9 @@ function rampColor(mmh) {
   return R[R.length - 1][1];
 }
 function terrainColor(e) {
-  // Coastal green → upland olive → tan → grey summit.
-  const stops = [[0, [92, 128, 76]], [150, [110, 140, 80]], [400, [146, 142, 92]], [700, [150, 126, 100]], [1000, [176, 168, 160]]];
+  // Monotone, in the page's warm neutral greys: the rain colours stay the only
+  // colour on the map. Higher ground is lighter.
+  const stops = [[0, [58, 58, 54]], [300, [74, 73, 69]], [700, [94, 93, 88]], [1000, [112, 111, 105]]];
   for (let k = 0; k < stops.length - 1; k++) {
     const [a, ca] = stops[k], [b, cb] = stops[k + 1];
     if (e <= b) { const f = (e - a) / (b - a); return ca.map((v, n) => v + (cb[n] - v) * Math.max(0, f)); }
@@ -814,7 +815,7 @@ function radarBase(r, v) {
   const dpr = window.devicePixelRatio || 1;
   const cv = document.createElement("canvas"); cv.width = v.W * dpr; cv.height = v.H * dpr;
   const ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const sea = ctx.createLinearGradient(0, 0, 0, v.H); sea.addColorStop(0, "#0f1d2b"); sea.addColorStop(1, "#13263a");
+  const sea = ctx.createLinearGradient(0, 0, 0, v.H); sea.addColorStop(0, "#121211"); sea.addColorStop(1, "#171716");
   ctx.fillStyle = sea; ctx.fillRect(0, 0, v.W, v.H);
   const g = RADAR.geo;
   if (g) {
@@ -827,7 +828,7 @@ function radarBase(r, v) {
       const dzdx = (e(a, c + 1) - e(a, c - 1)) / (2 * cell) * zf, dzdy = (e(a - 1, c) - e(a + 1, c)) / (2 * cell) * zf;
       const slope = Math.atan(Math.hypot(dzdx, dzdy)), aspect = Math.atan2(dzdy, -dzdx);
       const shade = Math.max(0, Math.cos(alt) * Math.cos(slope) + Math.sin(alt) * Math.sin(slope) * Math.cos(az - Math.PI / 2 - aspect));
-      const col = terrainColor(E[a][c]), k = 4 * (a * m + c), f = 0.45 + 0.75 * shade;
+      const col = terrainColor(E[a][c]), k = 4 * (a * m + c), f = 0.55 + 0.7 * shade;
       img.data[k] = Math.min(255, col[0] * f); img.data[k + 1] = Math.min(255, col[1] * f); img.data[k + 2] = Math.min(255, col[2] * f); img.data[k + 3] = 255;
     }
     const tc = document.createElement("canvas"); tc.width = m; tc.height = n; tc.getContext("2d").putImageData(img, 0, 0);
@@ -838,7 +839,7 @@ function radarBase(r, v) {
     ctx.drawImage(tc, x0, y0, v.X(t.lon_min + (m - 0.5) * t.step_deg) - x0, v.Y(t.lat_max - (n - 0.5) * t.step_deg) - y0);
     ctx.restore();
     landPath(ctx, v, Object.values(g.land));
-    ctx.strokeStyle = "rgba(255,255,255,0.55)"; ctx.lineWidth = 1; ctx.stroke();
+    ctx.strokeStyle = "rgba(240,239,236,0.45)"; ctx.lineWidth = 1; ctx.stroke();
   }
   RADAR.base = { key, cv };
   return cv;
