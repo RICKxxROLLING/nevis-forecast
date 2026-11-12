@@ -50,6 +50,7 @@ def _main(argv: list[str] | None = None) -> int:
     r = sub.add_parser("rollup", help="recompute hourly observations")
     r.add_argument("--days", type=float, default=3)
     sub.add_parser("catchment", help="recompute the catchment ratio estimate")
+    sub.add_parser("climate", help="update the long rain record (ERA5 1991-, ONI) and print where this year stands")
     g = sub.add_parser("gaps", help="observation gap report")
     g.add_argument("--days", type=int)
     v = sub.add_parser("verify", help="score baselines and raw models; write report")
@@ -149,6 +150,25 @@ def _main(argv: list[str] | None = None) -> int:
             print(f"{p_}  {size / 1e3:.0f} kB")
         return 0
 
+    if a.cmd == "climate":
+        from nevis_forecast.climate import job as climate
+
+        db = _db(secrets)
+        print(climate.update(settings, db))
+        sm = climate.summarize(settings, db)
+        if sm.get("status") != "ok":
+            print(sm.get("status"))
+            return 0
+        print(f"as of {sm['as_of']} ({sm['source']}; normal = {sm['baseline'][0]}–{sm['baseline'][1]})")
+        for w in sm["windows"]:
+            print(f"  last {w['days']:>3} d: {w['total_mm']} mm = {w['pct_of_normal']}% of normal, "
+                  f"percentile {w['percentile']} ({w['label']})")
+        for k, v in sm["spi"].items():
+            print(f"  {k.upper()} {v['month']}: {v['value']:+.2f} {v['label']}")
+        if sm.get("enso"):
+            e = sm["enso"]
+            print(f"  ENSO: ONI {e['oni']:+.2f} ({e['season']}), {e['label']}")
+        return 0
     if a.cmd == "log-arome":
         from pathlib import Path
 

@@ -210,4 +210,22 @@ CREATE TABLE IF NOT EXISTS nowcast_point (
 -- the forecast (satellite + layers); sat_member_mm the satellite part alone,
 -- so the scores can show whether the layers help.
 ALTER TABLE nowcast_run ADD COLUMN IF NOT EXISTS layers jsonb;
+
+-- Multi-year climate context (2026-11-12): a long daily rain record for the
+-- Nevis area (ERA5, 1991–) and climate indices such as the ONI.
+CREATE TABLE IF NOT EXISTS climate_daily (
+    source      text NOT NULL,
+    day         date NOT NULL,
+    precip_mm   double precision NOT NULL,
+    fetched_at  timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (source, day)
+);
+CREATE TABLE IF NOT EXISTS climate_index (
+    name        text NOT NULL,              -- e.g. 'oni'
+    year        int NOT NULL,
+    season      text NOT NULL,              -- 'DJF', 'JFM', … for the ONI
+    value       double precision NOT NULL,
+    fetched_at  timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (name, year, season)
+);
 ALTER TABLE nowcast_point ADD COLUMN IF NOT EXISTS sat_member_mm real[][];

@@ -136,6 +136,14 @@ class Service:
             sched.add_job(self._job, args=["arome", arome.log_arome, *args], id="arome_now")
         sched.add_job(self._job, "cron", hour=5, minute=0,
                       args=["gaps", lambda: self._log_gaps()], id="gaps")
+        if self.s.climate.enabled:
+            from nevis_forecast.climate import job as climate
+
+            c = self.s.climate
+            sched.add_job(self._job, "cron", hour=c.update_hour, minute=c.update_minute,
+                          args=["climate", climate.update, self.s, self.db], id="climate")
+            # At start too: the first run back-fills 1991 onward (one request).
+            sched.add_job(self._job, args=["climate", climate.update, self.s, self.db], id="climate_now")
         sched.add_job(self._job, "cron", day_of_week="mon", hour=6, minute=0,
                       args=["verify", lambda: str(report.run(self.s, self.db, utcnow() - timedelta(days=90), utcnow())[1])],
                       id="verify")

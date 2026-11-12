@@ -195,6 +195,31 @@ class DemoDatabase:
     def latest_catchment(self):
         return None
 
+    # -- climate stand-ins: a synthetic 1991– daily record with a dry 2026 ----------
+
+    def load_climate_daily(self, source):
+        if getattr(self, "_clim", None) is None:
+            rng = np.random.default_rng(19)
+            days = pd.date_range("1991-01-01", self.now.tz_convert(None).normalize() - pd.Timedelta(days=7), freq="D")
+            doy = days.day_of_year.to_numpy()
+            wet_p = 0.28 + 0.17 * np.sin((doy - 150) / 365 * 2 * np.pi)          # wetter Aug–Nov
+            year_f = np.where(days.year == 2026, 0.6, 1.0) * rng.lognormal(0, 0.18, len(days.year.unique()))[days.year - 1991]
+            rain = np.where(rng.random(len(days)) < wet_p, rng.gamma(0.7, 7.0, len(days)), 0.0) * year_f
+            self._clim = pd.Series(rain.round(1), index=days.date)
+        return self._clim.copy()
+
+    def load_climate_index(self, name):
+        seasons = ["DJF", "JFM", "FMA", "MAM", "AMJ", "MJJ", "JJA", "JAS", "ASO", "SON", "OND", "NDJ"]
+        rng = np.random.default_rng(23)
+        rows, v = [], 0.0
+        for y in range(1991, 2027):
+            for k, s in enumerate(seasons):
+                if y == 2026 and k > 8:
+                    break
+                v = 0.85 * v + rng.normal(0, 0.35)
+                rows.append((s, y, round(2.46 if (y, s) == (2026, "ASO") else v, 2)))
+        return pd.DataFrame(rows, columns=["season", "year", "anom"])
+
     # -- Phase 1 nowcast stand-ins --------------------------------------------------
 
     def _attach_nowcast(self, seed: int = 11) -> None:

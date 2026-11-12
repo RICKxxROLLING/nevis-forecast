@@ -12,6 +12,7 @@
   --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --s5: #e87ba4; --s6: #008300;
   --good: #0ca30c; --warning: #fab219; --serious: #ec835a; --critical: #d03b3b; --good-text: #006300;
   --wash: rgba(137,135,129,0.14); --banner: #fff6e0; --banner-border: #f1d58a;
+  --wet: #2a78d6; --dry: #e34948;
 }
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme="light"])) {
@@ -20,6 +21,7 @@
     --grid: #2c2c2a; --axis: #383835; --ring: rgba(255,255,255,0.10);
     --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #008300;
     --good-text: #0ca30c; --wash: rgba(137,135,129,0.18); --banner: #2a2414; --banner-border: #5c4a17;
+    --wet: #3987e5; --dry: #e66767;
   }
 }
 :root[data-theme="dark"] {
@@ -28,6 +30,7 @@
   --grid: #2c2c2a; --axis: #383835; --ring: rgba(255,255,255,0.10);
   --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #008300;
   --good-text: #0ca30c; --wash: rgba(137,135,129,0.18); --banner: #2a2414; --banner-border: #5c4a17;
+  --wet: #3987e5; --dry: #e66767;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--text);
@@ -94,6 +97,10 @@ footer { color: var(--muted); font-size: 12px; margin-top: 20px; }
 .bar .fill { height: 100%; border-radius: 4px; background: var(--s1); }
 .bar .fill.done { background: var(--good); }
 .reasons { margin: 4px 0 10px; padding-left: 18px; color: var(--text-2); font-size: 13px; }
+.clim-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 10px 0 14px; }
+.clim-tiles .tile { padding: 10px 12px; }
+.facts { margin: 6px 0 0; padding-left: 18px; font-size: 13px; color: var(--text-2); }
+.facts li { margin: 3px 0; }
 .gate-sub { font-size: 13px; font-weight: 600; margin: 14px 0 4px; }
 .sat { position: relative; border-radius: 8px; overflow: hidden; background: #111; }
 .sat canvas { display: block; width: 100%; }
@@ -189,6 +196,29 @@ footer { color: var(--muted); font-size: 12px; margin-top: 20px; }
     </div>
     <div class="scroll" id="scores-table"></div>
     <p class="muted" style="font-size:12px;margin:10px 0 0">CSI: how many rain events were caught, net of false alarms (1 is perfect). A forecast beats persistence when its CSI is above the persistence column on the same cases. BSS above 0 beats climatology.</p>
+  </section>
+
+  <section class="card" aria-labelledby="h-clim" id="clim-card">
+    <h2 id="h-clim">Climate: how this year compares</h2>
+    <p class="sub" id="clim-sub">Rain over days, months and years against the 1991–2020 normal: is this a normal year, a wet one, or a drought?</p>
+    <p class="skill" id="clim-verdict"></p>
+    <div class="clim-tiles" id="clim-tiles"></div>
+    <div class="two">
+      <div>
+        <div class="gate-sub">Rain so far this year</div>
+        <div class="legend" id="clim-ytd-legend"></div>
+        <div class="chart" id="clim-ytd"></div>
+      </div>
+      <div>
+        <div class="gate-sub">Drought index (SPI, 3 months), last 10 years</div>
+        <div class="legend"><span><i style="background:var(--wet)"></i>wetter than normal</span><span><i style="background:var(--dry)"></i>drier than normal</span></div>
+        <div class="chart" id="clim-spi"></div>
+      </div>
+    </div>
+    <div class="gate-sub">Every year since 1991</div>
+    <div class="chart" id="clim-annual"></div>
+    <ul class="facts" id="clim-facts"></ul>
+    <p class="muted" style="font-size:12px;margin:8px 0 0" id="clim-caveat"></p>
   </section>
 
   <section class="card" aria-labelledby="h-gate" id="gate-card">
@@ -559,6 +589,169 @@ function drawGate(gt) {
   }
 }
 
+
+/* ---------- multi-year climate ---------- */
+let CLIM = null;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function climChip(pctl) {
+  if (pctl == null) return "";
+  const c = pctl < 30 ? "var(--dry)" : pctl > 70 ? "var(--wet)" : "var(--muted)";
+  return `<span class="chip" style="background:${c}"></span>`;
+}
+function fmtDate(d) { const [y, m, dd] = d.split("-"); return `${Number(dd)} ${MONTHS[Number(m) - 1]} ${y}`; }
+function drawClimate(c) {
+  if (c) CLIM = c;
+  c = CLIM; if (!c) return;
+  const card = $("#clim-card");
+  if (c.status === "disabled") { card.classList.add("hidden"); return; }
+  card.classList.remove("hidden");
+  if (c.status !== "ok") {
+    $("#clim-verdict").innerHTML = statusBadge("none", c.status === "backfilling" || c.status === "no data yet" ? "Loading the 1991– record" : "Unavailable") +
+      ` <span class="muted">— ${c.status === "unavailable" ? esc(c.detail || "") : "the first update after a deploy downloads 35 years of daily rain; check back in a few minutes"}.</span>`;
+    ["#clim-tiles", "#clim-ytd", "#clim-spi", "#clim-annual", "#clim-facts"].forEach(k => $(k).innerHTML = "");
+    return;
+  }
+  $("#clim-caveat").textContent = `Source: ${c.source}, up to ${fmtDate(c.as_of)} (it runs about a week behind). ${c.caveat}`;
+  const s3 = c.spi.spi3, s12 = c.spi.spi12, w90 = c.windows.find(w => w.days === 90);
+  const lvl = (l) => l && l.startsWith("dry") ? (l === "dry1" ? "warning" : "critical") : "none";
+  const headline = s3 ? `${s3.label[0].toUpperCase()}${s3.label.slice(1)} over the last 3 months` : "No index yet";
+  $("#clim-verdict").innerHTML = statusBadge(lvl(s3 && s3.level), headline) +
+    ` <span class="muted">— SPI-3 ${s3 ? (s3.value > 0 ? "+" : "") + fmt(s3.value, 2) : "—"}${s12 ? `, 12 months ${s12.value > 0 ? "+" : ""}${fmt(s12.value, 2)} (${esc(s12.label)})` : ""}. ` +
+    `${w90 && w90.percentile != null ? `The last 90 days were wetter than only ${w90.percentile}% of the same stretch in 1991–2020.` : ""}</span>`;
+
+  const names = { 30: "Last 30 days", 90: "Last 3 months", 182: "Last 6 months", 365: "Last 12 months" };
+  $("#clim-tiles").innerHTML = c.windows.map(w => `<div class="tile"><div class="label">${names[w.days] || w.days + " days"}</div>
+    <div class="value">${w.pct_of_normal == null ? "—" : w.pct_of_normal + "%"}</div>
+    <div class="detail">${climChip(w.percentile)}${w.label ? esc(w.label) : "of normal"}<br>${fmt(w.total_mm, 0)} mm vs normal ${fmt(w.normal_mm, 0)} mm</div></div>`).join("");
+
+  drawClimYear(c);
+  drawClimSpi(c);
+  drawClimAnnual(c);
+
+  const facts = [];
+  if (c.season && c.season.pct_of_normal != null) facts.push(`<strong>${c.season.name[0].toUpperCase() + c.season.name.slice(1)} so far</strong> (since ${fmtDate(c.season.start)}): ${fmt(c.season.total_mm, 0)} mm, ${c.season.pct_of_normal}% of normal; ${esc(c.season.label)}.`);
+  if (c.ytd && c.ytd.pct_of_median != null) facts.push(`<strong>Year to date:</strong> ${fmt(c.ytd.total_mm, 0)} mm, ${c.ytd.pct_of_median}% of a typical year by this date.`);
+  const d = c.dry_spell;
+  if (d) facts.push(`<strong>Dry spell:</strong> ${d.current_days} day${d.current_days === 1 ? "" : "s"} now without ${d.dry_day_mm} mm; longest this year ${d.longest_this_year} days (typical year's longest ${d.normal_longest}, record ${d.record_longest}).`);
+  const e = c.enso;
+  if (e) {
+    const bp = e.by_phase || {};
+    const ctx = ["El Niño", "La Niña", "neutral"].filter(k => bp[k]).map(k => `${k} ${bp[k].pct_of_normal}%`).join(", ");
+    facts.push(`<strong>El Niño / La Niña:</strong> ${esc(e.label)} (ONI ${e.oni > 0 ? "+" : ""}${fmt(e.oni, 2)}, ${esc(e.season)}).${ctx ? ` Wet-season rain here since 1991, as % of normal, by phase: ${ctx}.` : ""}`);
+  }
+  const t = c.annual && c.annual.trend;
+  if (t) facts.push(`<strong>Long-term trend</strong> ${t.years[0]}–${t.years[1]}: ${t.mm_per_decade > 0 ? "+" : ""}${fmt(t.mm_per_decade, 0)} mm per decade (${t.pct_per_decade > 0 ? "+" : ""}${fmt(t.pct_per_decade, 1)}%), ${t.significant ? "statistically significant" : "not statistically significant: year-to-year swings are bigger than any trend"}.`);
+  const g = c.gauge;
+  if (g) facts.push(`<strong>Your gauge vs ERA5:</strong> on ${g.days} complete days since ${fmtDate(g.since)}, ${esc(g.key)} measured ${fmt(g.gauge_mm, 0)} mm where ERA5 had ${fmt(g.era5_mm, 0)} mm${g.ratio != null ? ` (×${fmt(g.ratio, 1)})` : ""}. The gauges take over as their record grows.`);
+  const sp = ["spi1", "spi3", "spi6", "spi12"].filter(k => c.spi[k]).map(k => `${k.slice(3)} mo ${c.spi[k].value > 0 ? "+" : ""}${fmt(c.spi[k].value, 2)}`);
+  if (sp.length) facts.push(`<span class="muted">SPI by timescale (${esc(Object.values(c.spi)[0].month)}): ${sp.join(" · ")}. Below −1 is drought, below −1.5 severe, below −2 extreme.</span>`);
+  $("#clim-facts").innerHTML = facts.map(f => `<li>${f}</li>`).join("");
+}
+function drawClimYear(c) {
+  const box = $("#clim-ytd"), y = c.year;
+  if (!y || !y.p50.length) { box.innerHTML = '<div class="empty">Not enough history.</div>'; return; }
+  $("#clim-ytd-legend").innerHTML = `<span><i class="line" style="background:var(--s1)"></i>${y.year}</span><span><i class="line" style="background:var(--axis)"></i>median 1991–2020</span><span><i class="wash"></i>10–90% of years</span>`;
+  box.innerHTML = "";
+  const W = box.clientWidth || 500, H = 200, m = { l: 40, r: 8, t: 8, b: 24 };
+  const iw = W - m.l - m.r, ih = H - m.t - m.b;
+  const yMax = niceMax(Math.max(y.p90[364], ...(y.this_year.filter(v => v != null))));
+  const X = (i) => m.l + i / 364 * iw, Y = (v) => m.t + ih - v / yMax * ih;
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": `Cumulative rain in ${y.year} against 1991–2020` }, box);
+  const g = el("g", { class: "grid" }, svg);
+  for (const t of ticks(yMax)) { if (t > 0) el("line", { x1: m.l, x2: W - m.r, y1: Y(t), y2: Y(t) }, g); el("text", { x: m.l - 6, y: Y(t) + 4, "text-anchor": "end" }, svg).textContent = t; }
+  const starts = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+  starts.forEach((d0, k) => { if (k % (W < 420 ? 3 : 2) === 0) el("text", { x: X(d0) + 2, y: H - 6 }, svg).textContent = MONTHS[k]; });
+  const band = y.p90.map((v, i) => [X(i), Y(v)]).concat(y.p10.map((v, i) => [X(i), Y(v)]).reverse());
+  el("path", { d: "M" + band.map(p => p.map(v => v.toFixed(1)).join(",")).join("L") + "Z", fill: "var(--wash)" }, svg);
+  el("path", { d: linePath(y.p50.map((v, i) => [X(i), Y(v)])), fill: "none", stroke: "var(--axis)", "stroke-width": 2, "stroke-dasharray": "4 3" }, svg);
+  el("path", { d: linePath(y.this_year.map((v, i) => [X(i), v == null ? null : Y(v)])), fill: "none", stroke: "var(--s1)", "stroke-width": 2, "stroke-linejoin": "round" }, svg);
+  el("line", { class: "baseline", x1: m.l, x2: W - m.r, y1: Y(0), y2: Y(0) }, svg);
+  const n = y.this_year.length, last = y.this_year[n - 1];
+  if (last != null) {
+    el("circle", { cx: X(n - 1), cy: Y(last), r: 4, fill: "var(--s1)", stroke: "var(--surface)", "stroke-width": 2 }, svg);
+    el("text", { x: X(n - 1) - 6, y: Y(last) - 8, "text-anchor": "end", style: "fill:var(--text-2)" }, svg).textContent = `${Math.round(last)} mm`;
+  }
+  const cross = el("line", { y1: m.t, y2: m.t + ih, stroke: "var(--axis)", visibility: "hidden" }, svg);
+  const hit = el("rect", { x: m.l, y: 0, width: iw, height: H, fill: "transparent" }, svg);
+  hit.addEventListener("pointermove", (ev) => {
+    const r = svg.getBoundingClientRect();
+    const i = Math.max(0, Math.min(364, Math.round(((ev.clientX - r.left) * (W / r.width) - m.l) / iw * 364)));
+    cross.setAttribute("x1", X(i)); cross.setAttribute("x2", X(i)); cross.setAttribute("visibility", "visible");
+    const k = starts.filter(d0 => d0 <= i).length - 1;
+    const v = y.this_year[i];
+    showTip(box, X(i) * (r.width / W), ev.clientY - r.top, `<div style="font-weight:600">${i - starts[k] + 1} ${MONTHS[k]}</div><table>
+      <tr><td><span class="k" style="background:var(--s1)"></span>${y.year}</td><td class="n">${v == null ? "—" : Math.round(v) + " mm"}</td></tr>
+      <tr><td><span class="k" style="background:var(--axis)"></span>Median</td><td class="n">${Math.round(y.p50[i])} mm</td></tr>
+      <tr><td class="muted">10–90%</td><td class="n">${Math.round(y.p10[i])}–${Math.round(y.p90[i])} mm</td></tr></table>`);
+  });
+  hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
+}
+function drawClimSpi(c) {
+  const box = $("#clim-spi"), hs = (c.spi.spi3 && c.spi.spi3.history) || [];
+  if (!hs.length) { box.innerHTML = '<div class="empty">Not enough history.</div>'; return; }
+  box.innerHTML = "";
+  const W = box.clientWidth || 400, H = 200, m = { l: 30, r: 8, t: 8, b: 24 };
+  const iw = W - m.l - m.r, ih = H - m.t - m.b, lim = 3;
+  const Y = (v) => m.t + ih / 2 - Math.max(-lim, Math.min(lim, v)) / lim * ih / 2;
+  const bw = iw / hs.length;
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": "3-month SPI by month" }, box);
+  const g = el("g", { class: "grid" }, svg);
+  for (const t of [-2, -1, 1, 2]) { el("line", { x1: m.l, x2: W - m.r, y1: Y(t), y2: Y(t) }, g); el("text", { x: m.l - 6, y: Y(t) + 4, "text-anchor": "end" }, svg).textContent = t > 0 ? "+" + t : t; }
+  el("text", { x: m.l - 6, y: Y(0) + 4, "text-anchor": "end" }, svg).textContent = "0";
+  hs.forEach((p, i) => {
+    if (p.value == null) return;
+    const x0 = m.l + i * bw, y0 = Y(0), y1 = Y(p.value);
+    el("rect", { x: x0 + 0.5, y: Math.min(y0, y1), width: Math.max(1, bw - 1), height: Math.abs(y1 - y0), fill: p.value >= 0 ? "var(--wet)" : "var(--dry)" }, svg);
+    if (p.month.endsWith("-01") && Number(p.month.slice(0, 4)) % (W < 420 ? 4 : 2) === 0) el("text", { x: x0, y: H - 6 }, svg).textContent = p.month.slice(0, 4);
+  });
+  el("line", { class: "baseline", x1: m.l, x2: W - m.r, y1: Y(0), y2: Y(0) }, svg);
+  const hit = el("rect", { x: m.l, y: 0, width: iw, height: H, fill: "transparent" }, svg);
+  hit.addEventListener("pointermove", (ev) => {
+    const r = svg.getBoundingClientRect();
+    const i = Math.max(0, Math.min(hs.length - 1, Math.floor(((ev.clientX - r.left) * (W / r.width) - m.l) / bw)));
+    const p = hs[i];
+    const cls = p.value == null ? "" : p.value >= 2 ? "extremely wet" : p.value >= 1.5 ? "very wet" : p.value >= 1 ? "moderately wet" : p.value > -1 ? "near normal" : p.value > -1.5 ? "moderate drought" : p.value > -2 ? "severe drought" : "extreme drought";
+    showTip(box, (m.l + (i + 0.5) * bw) * (r.width / W), ev.clientY - r.top, `<div style="font-weight:600">3 months to ${MONTHS[Number(p.month.slice(5)) - 1]} ${p.month.slice(0, 4)}</div>SPI ${p.value == null ? "—" : (p.value > 0 ? "+" : "") + p.value.toFixed(2)} · ${cls}`);
+  });
+  hit.addEventListener("pointerleave", hideTip);
+}
+function drawClimAnnual(c) {
+  const box = $("#clim-annual"), a = c.annual;
+  const yrs = (a && a.years) || [];
+  if (!yrs.length) { box.innerHTML = ""; return; }
+  box.innerHTML = "";
+  const cur = Number(c.as_of.slice(0, 4));
+  const W = box.clientWidth || 800, H = 180, m = { l: 40, r: 8, t: 14, b: 24 };
+  const iw = W - m.l - m.r, ih = H - m.t - m.b;
+  const ytd = c.ytd ? c.ytd.total_mm : null;
+  const vals = yrs.map(y => y.year === cur && y.total_mm == null ? ytd : y.total_mm);
+  const yMax = niceMax(Math.max(a.normal_mm, ...vals.filter(v => v != null)));
+  const Y = (v) => m.t + ih - v / yMax * ih;
+  const slot = iw / yrs.length, bw = Math.max(2, Math.min(18, slot - 2));
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": "Annual rain by year" }, box);
+  const g = el("g", { class: "grid" }, svg);
+  for (const t of ticks(yMax)) { if (t > 0) el("line", { x1: m.l, x2: W - m.r, y1: Y(t), y2: Y(t) }, g); el("text", { x: m.l - 6, y: Y(t) + 4, "text-anchor": "end" }, svg).textContent = t; }
+  yrs.forEach((y, i) => {
+    const v = vals[i]; if (v == null) return;
+    const x0 = m.l + i * slot + (slot - bw) / 2;
+    const partial = y.year === cur;
+    el("path", { d: roundTopBar(x0, bw, Y(v), Y(0)), fill: partial ? "var(--wash)" : v >= a.normal_mm ? "var(--wet)" : "var(--dry)",
+      stroke: partial ? "var(--axis)" : "none", "stroke-dasharray": partial ? "3 2" : "" }, svg);
+    if (y.year % 5 === 0 || partial) el("text", { x: x0 + bw / 2, y: H - 6, "text-anchor": "middle" }, svg).textContent = partial ? `${y.year}*` : y.year;
+  });
+  el("line", { x1: m.l, x2: W - m.r, y1: Y(a.normal_mm), y2: Y(a.normal_mm), stroke: "var(--text-2)", "stroke-width": 1.5, "stroke-dasharray": "5 3" }, svg);
+  el("text", { x: W - m.r, y: Y(a.normal_mm) - 4, "text-anchor": "end", style: "fill:var(--text-2)" }, svg).textContent = `normal ${a.normal_mm} mm`;
+  el("line", { class: "baseline", x1: m.l, x2: W - m.r, y1: Y(0), y2: Y(0) }, svg);
+  const hit = el("rect", { x: m.l, y: 0, width: iw, height: H, fill: "transparent" }, svg);
+  hit.addEventListener("pointermove", (ev) => {
+    const r = svg.getBoundingClientRect();
+    const i = Math.max(0, Math.min(yrs.length - 1, Math.floor(((ev.clientX - r.left) * (W / r.width) - m.l) / slot)));
+    const v = vals[i];
+    showTip(box, (m.l + (i + 0.5) * slot) * (r.width / W), ev.clientY - r.top, `<div style="font-weight:600">${yrs[i].year}${yrs[i].year === cur ? " (so far)" : ""}</div>${v == null ? "incomplete" : `${Math.round(v)} mm · ${Math.round(100 * v / a.normal_mm)}% of normal`}`);
+  });
+  hit.addEventListener("pointerleave", hideTip);
+}
+
 /* ---------- recent ---------- */
 function drawRecent(rc) {
   const c = $("#chart-recent");
@@ -923,6 +1116,7 @@ function redraw() {
   if (LAST.nc) drawNowcast(LAST.nc);
   drawConvergence();
   drawGate();
+  drawClimate();
   if (SAT.data) satFrame(SAT.i);
   if (LAST.rc) drawRecent(LAST.rc);
 }
@@ -931,6 +1125,7 @@ async function load() {
     const [s, fc, rc, nc] = await Promise.all([getJSON("/api/summary"), getJSON("/api/forecast"), getJSON("/api/recent"), getJSON("/api/nowcast")]);
     drawSummary(s); LAST = { fc, rc, nc }; redraw();
     if (nc.enabled) getJSON("/api/satellite").then(drawSatellite).catch(() => {});
+    getJSON("/api/climate").then(drawClimate).catch(e => { $("#clim-verdict").innerHTML = `<span class="muted">Climate unavailable: ${esc(e.message)}</span>`; });
     getJSON("/api/gate").then(drawGate).catch(e => { $("#gate-verdict").innerHTML = `<span class="muted">Gate tracker unavailable: ${esc(e.message)}</span>`; });
     getJSON("/api/convergence").then(drawConvergence).catch(e => { $("#chart-conv").innerHTML = `<div class="empty">Unavailable: ${esc(e.message)}</div>`; });
     reportsList();

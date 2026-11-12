@@ -465,6 +465,57 @@ class Database:
             )
             return pd.DataFrame(cur.fetchall(), columns=["issued_at", "frame_time", "status", "method"])
 
+    # -- climate --------------------------------------------------------------
+
+    def climate_last_day(self, source: str):
+        with self.conn() as c:
+            return c.execute("SELECT max(day) FROM climate_daily WHERE source = %s", (source,)).fetchone()[0]
+
+    def upsert_climate_daily(self, source: str, rows) -> int:
+        rows = [(source, d, float(v)) for d, v in rows if v is not None]
+        if not rows:
+            return 0
+        with self.conn() as c:
+            with c.cursor() as cur:
+                cur.executemany(
+                    "INSERT INTO climate_daily (source, day, precip_mm) VALUES (%s, %s, %s) "
+                    "ON CONFLICT (source, day) DO UPDATE SET precip_mm = EXCLUDED.precip_mm, fetched_at = now()",
+                    rows,
+                )
+            c.commit()
+        return len(rows)
+
+    def load_climate_daily(self, source: str) -> pd.Series:
+        with self.conn() as c:
+            rows = c.execute("SELECT day, precip_mm FROM climate_daily WHERE source = %s ORDER BY day",
+                             (source,)).fetchall()
+        return pd.Series([r[1] for r in rows], index=[r[0] for r in rows], dtype="float64")
+
+    def upsert_climate_index(self, name: str, rows) -> int:
+        """`rows`: (season, year, value)."""
+        rows = [(name, int(y), s, float(v)) for s, y, v in rows]
+        if not rows:
+            return 0
+        with self.conn() as c:
+            with c.cursor() as cur:
+                cur.executemany(
+                    "INSERT INTO climate_index (name, year, season, value) VALUES (%s, %s, %s, %s) "
+                    "ON CONFLICT (name, year, season) DO UPDATE SET value = EXCLUDED.value, fetched_at = now()",
+                    rows,
+                )
+            c.commit()
+        return len(rows)
+
+    def load_climate_index(self, name: str) -> pd.DataFrame:
+        order = ["DJF", "JFM", "FMA", "MAM", "AMJ", "MJJ", "JJA", "JAS", "ASO", "SON", "OND", "NDJ"]
+        with self.conn() as c:
+            rows = c.execute("SELECT season, year, value FROM climate_index WHERE name = %s", (name,)).fetchall()
+        df = pd.DataFrame(rows, columns=["season", "year", "anom"])
+        if not df.empty:
+            df["k"] = df["season"].map({s: i for i, s in enumerate(order)})
+            df = df.sort_values(["year", "k"]).drop(columns="k").reset_index(drop=True)
+        return df
+
     # -- catchment ------------------------------------------------------------
 
     def write_catchment(self, events: pd.DataFrame, estimate: dict) -> None:

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import threading
 import time
 from datetime import timedelta
@@ -25,6 +26,8 @@ from nevis_forecast.obs.series import covered_seconds
 from nevis_forecast.timeutil import utcnow
 from nevis_forecast.verify.report import load_nowcast, score_window
 from nevis_forecast.verify.scores import brier_skill
+
+log = logging.getLogger(__name__)
 
 PRECIP = "precipitation"
 
@@ -94,6 +97,8 @@ class WebData:
         self._lock = threading.Lock()
         self._gate: dict | None = None
         self._gate_at = 0.0
+        self._climate: dict | None = None
+        self._climate_at = 0.0
         self.tiles = getattr(db, "tiles", None)
         if self.tiles is None and self.nowcast_enabled:
             from nevis_forecast.goes.tiles import TileStore
@@ -480,6 +485,27 @@ class WebData:
             "frames": enc, "points": self._points(),
             "motion": {"frame_time": _iso(mo["frame_time"]) if mo else None, "arrows_kmh": arrows},
         }
+
+    # -- multi-year climate -----------------------------------------------------------
+
+    def climate(self, force: bool = False) -> dict:
+        if not self.s.climate.enabled:
+            return {"status": "disabled"}
+        with self._lock:
+            if not force and self._climate is not None and time.monotonic() - self._climate_at < 3 * 3600:
+                return self._climate
+        from nevis_forecast.climate.job import summarize
+
+        try:
+            out = summarize(self.s, self.db)
+        except Exception as e:
+            log.warning("climate summary failed: %s", e)
+            return {"status": "unavailable", "detail": str(e)}
+        with self._lock:
+            # Cache only a finished summary, so a fresh deploy's back-fill shows as soon as it lands.
+            if out.get("status") == "ok":
+                self._climate, self._climate_at = out, time.monotonic()
+        return out
 
     # -- Phase 3 gate tracker --------------------------------------------------------
 

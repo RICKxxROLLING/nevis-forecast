@@ -16,12 +16,13 @@ Global models see Nevis as one grid cell, often as open ocean, and there is no u
 | 1: GOES nowcast, MQTT entities, satellite loop | **running since 2026-11-11; 9 entities live in Figtree HA; unverified** |
 | 1b: warm-shower layers (visible low cloud, model background, station nearcast) | **built 2026-11-12; deploy with the next image; unverified** |
 | AROME-Antilles as a sixth model (the Phase 3 test) | **logging since 2026-11-11** |
+| Climate context (ERA5 1991–, SPI drought index, ENSO) | **built 2026-11-12; deploy with the next image** |
 | 2: MOS | not started; needs about 6 months of pairs (around May 2027) |
 | 3: WRF 1 km | gated; if opened, a trial on a personal PC first (below) |
 
 What has been checked and what hasn't:
 
-- Tests: 116 pass locally (2026-11-12), 100 in CI before the warm-shower layers, including the ones that need TimescaleDB and a Mosquitto broker. CI also smoke-tests the image. Phase 0 covers resets and noise in daily totals, hourly rollup completeness, coverage gaps, an expired-token error, clock skew, per-model failure isolation, no-leakage climatology, scores, and catchment-ratio recovery with overflow exclusion.
+- Tests: 118 pass locally (2026-11-12), plus the database and broker tests in CI, including the ones that need TimescaleDB and a Mosquitto broker. CI also smoke-tests the image. Phase 0 covers resets and noise in daily totals, hourly rollup completeness, coverage gaps, an expired-token error, clock skew, per-model failure isolation, no-leakage climatology, scores, and catchment-ratio recovery with overflow exclusion.
 - Phase 1 tests run offline on 11 **recorded GOES-19 frames** (`tests/fixtures/goes`, 516 KB). They come from deep convection on 8 Nov and clear sky on 11 Nov, cut down to the domain but read by the full-disk code path. The tests cover geolocation against the GOES-R PUG worked example, motion direction, the STEPS ensemble, dry, stale and gap states, the S3 outage, publish failure, MQTT availability, and scoring with no look-ahead.
 - The live GOES path was exercised on 2026-11-11. Each frame cost 1.4–1.8 MB using range reads (the budget is 5 MB), and a full cycle of 5 frames plus the nowcast took 7 s. The nowcast itself has **no skill measured yet**.
 - The live Open-Meteo API was exercised for all 5 configured models (2026-11-11). All returned 96 h of complete hourly data, about 1.7 KB gzipped per fetch.
@@ -83,6 +84,25 @@ The IR proxy is blind to trade-wind showers, so three layers sit on top of it. E
 **Every number above is an uncalibrated starting guess,** set in `nowcast.background` and `nowcast.nearcast`. The Tempest and the weekly scores will tune them.
 
 - **The HRIT seam (§9):** `FrameSource` has an S3 implementation and a local-directory one. The local one reads the test fixtures today and can read HRIT-received files later.
+
+## Climate: is this a normal year?
+
+The gauges only go back to November 2026, so the long view comes from **ERA5** (ECMWF reanalysis, daily rain from 1991, via Open-Meteo's free historical API). That's one request on first start, then a daily refresh of the last 21 days, because ERA5 runs about a week behind and is revised. ENSO comes from **NOAA CPC's Oceanic Niño Index**. Everything is judged against the 1991–2020 normal:
+
+- **Rolling totals** over 30 days, 3, 6 and 12 months, as % of normal, plus their percentile against the same calendar window in every baseline year.
+- **SPI** (Standardized Precipitation Index) at 1, 3, 6 and 12 months: a gamma fit per calendar month, with the standard drought classes (−1 moderate, −1.5 severe, −2 extreme).
+- **Year to date** against the baseline's 10th/50th/90th percentile curves, the season so far, dry spells, annual totals with a linear trend, and wet-season rain by ENSO phase.
+- **The gauge beside ERA5** on the same complete days, so their ratio is visible as the local record grows.
+
+**The caveat, shown on the page:** ERA5 sees Nevis as one 25 km cell, mostly sea, with a 1991–2020 normal of about 700 mm a year. That's well below the island's real rain, so use it for how unusual a period is, not for amounts. CHIRPS (5 km) would be better for totals, but its point service now needs a login; noted for later.
+
+**First run, 2026-11-12, data to 5 Nov:**
+- **The last 30 days** had 40% of normal rain, the 3rd percentile.
+- **The last 3 months** had 58% of normal.
+- **SPI:** −1.05 to −1.33 at every timescale, moderate drought.
+- **ENSO:** very strong El Niño (ONI +2.46, Aug–Oct). Since 1991, wet seasons have averaged 93% of normal in El Niño years and 130% in La Niña years.
+
+`nevis climate` updates the record and prints the same numbers.
 
 ## How Phase 0 works
 

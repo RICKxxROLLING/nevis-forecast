@@ -308,6 +308,27 @@ class NowcastParams(BaseModel):
     nearcast: Nearcast = Field(default_factory=Nearcast)
 
 
+class Climate(BaseModel):
+    """Multi-year rainfall context (packages/climate). Defaults work as is."""
+
+    enabled: bool = True
+    source_name: str = "era5"
+    label: str = "ERA5 reanalysis (ECMWF), via Open-Meteo"
+    base_url: str = "https://archive-api.open-meteo.com/v1/archive"
+    model: str = "era5"
+    start: str = "1991-01-01"
+    # WMO normal period.
+    baseline_start: int = 1991
+    baseline_end: int = 2020
+    # ERA5 is revised for a few days after first release: refetch this many.
+    refresh_days: int = 21
+    oni_url: str = "https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt"
+    dry_day_mm: float = 1.0
+    history_years: int = 10
+    update_hour: int = 6
+    update_minute: int = 25
+
+
 class Mqtt(BaseModel):
     enabled: bool = True
     discovery_prefix: str = "homeassistant"
@@ -329,6 +350,7 @@ class Settings(BaseModel):
     web: Web = Web()
     arome: Arome | None = None
     stations: list[Station] = []
+    climate: Climate = Field(default_factory=Climate)
 
     def forecast_models(self) -> list[str]:
         """Every model logged and scored, in a fixed order (colours follow)."""

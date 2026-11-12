@@ -22,7 +22,7 @@ def db():
     d = Database(DSN)
     with d.conn() as c:
         c.execute("DROP VIEW IF EXISTS forecast_obs_pairs")
-        for t in ["nowcast_point", "nowcast_run", "goes_frame", "catchment_estimate", "catchment_event", "variable_pairing", "forecast_value",
+        for t in ["climate_daily", "climate_index", "nowcast_point", "nowcast_run", "goes_frame", "catchment_estimate", "catchment_event", "variable_pairing", "forecast_value",
                   "forecast_run", "obs_hourly", "ingest_coverage", "observation", "obs_series"]:
             c.execute(f"DROP TABLE IF EXISTS {t} CASCADE")
         c.commit()
@@ -127,3 +127,28 @@ def test_forecast_values_near_keeps_only_runs_before_the_issue_hour(db):
     hours = sorted({t.hour for t in df["fetched_at"]})
     assert hours == [6, 11, 12]          # 13 and 20 are after the issue hour; 3 is too early
     assert (df["valid_time"] <= df["fetched_at"] + timedelta(hours=32)).all()
+
+
+def test_climate_tables_upsert_and_read_back(db):
+    from datetime import date
+
+    rows = [(date(1991, 1, 1) + timedelta(days=i), float(i % 7)) for i in range(400)]
+    assert db.upsert_climate_daily("era5", rows) == 400
+    assert db.upsert_climate_daily("era5", [(date(1991, 1, 1), 9.5)]) == 1      # revision replaces
+    s = db.load_climate_daily("era5")
+    assert len(s) == 400 and s.iloc[0] == 9.5 and db.climate_last_day("era5") == rows[-1][0]
+    db.upsert_climate_index("oni", [("NDJ", 2025, -0.5), ("DJF", 2025, 0.1), ("JFM", 2025, 0.2)])
+    o = db.load_climate_index("oni")
+    assert list(o["season"]) == ["DJF", "JFM", "NDJ"]                           # in season order
+
+
+def test_nowcast_keeps_the_satellite_part_and_layers(db):
+    ve = [T0 + timedelta(minutes=10 * (k + 1)) for k in range(3)]
+    rid = db.insert_nowcast({"issued_at": T0, "frame_time": T0, "status": "dry", "method": "none", "n_frames": 3,
+                             "step_minutes": 10, "proxy_version": "p", "engine_version": "e",
+                             "layers": {"background": {"status": "ok"}}},
+                            {"house": (ve, [[0.0, 0.5, 0.0]], [[0.0, 0.0, 0.0]])})
+    assert rid
+    df = db.nowcast_points("house", T0, T0)
+    assert df.iloc[0]["sat_member_mm"] == [[0.0, 0.0, 0.0]] and df.iloc[0]["member_mm"] == [[0.0, 0.5, 0.0]]
+    assert db.latest_nowcast()["layers"]["background"]["status"] == "ok"

@@ -82,6 +82,14 @@ def create_app(settings: Settings, db, *, status_path: Path | None = None,
         """Phase 3 gate tracker: progress toward six months, and which way the evidence leans."""
         return data.gate()
 
+    @app.get("/api/climate")
+    def climate(request: Request):
+        """Multi-year context: is this a normal year, a wet one, a drought?"""
+        c = data.climate()
+        if is_public(request) and c.get("detail"):
+            c = {**c, "detail": None}
+        return c
+
     @app.get("/api/convergence")
     def convergence(days: int = Query(3, ge=1, le=4), history_hours: int = Query(72, ge=12, le=168)):
         return data.convergence(days, history_hours)
