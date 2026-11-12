@@ -284,6 +284,16 @@ class Nearcast(BaseModel):
     wind_to_steering: float = 1.4
 
 
+class Radar(BaseModel):
+    """The synthetic radar: the nowcast's chance of rain on a ~1 km grid
+    over Nevis, every 10 min for 3.5 h. Not a radar; a map of the forecast."""
+
+    enabled: bool = True
+    domain: Domain = Domain(lat_min=17.08, lat_max=17.23, lon_min=-62.67, lon_max=-62.52, step_deg=0.01)
+    # A cell is "raining" in a 10-min step at or above this much rain.
+    wet_mm_per_step: float = 0.05
+
+
 class NowcastParams(BaseModel):
     step_minutes: int = 10
     horizon_minutes: int = 210
@@ -306,6 +316,7 @@ class NowcastParams(BaseModel):
     proxy: ProxyParams = ProxyParams()
     background: Background = Field(default_factory=Background)
     nearcast: Nearcast = Field(default_factory=Nearcast)
+    radar: Radar = Field(default_factory=Radar)
 
 
 class Climate(BaseModel):

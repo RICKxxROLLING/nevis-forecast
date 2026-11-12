@@ -291,6 +291,13 @@ nowcast:
     hit_probability: 0.7
     duration_minutes: 20
     wind_to_steering: 1.4
+  # Synthetic radar: the nowcast's chance of rain on a ~1 km grid over Nevis,
+  # every 10 min for 3.5 h (all three layers). A map of the forecast, not a
+  # measurement.
+  radar:
+    enabled: true
+    domain: {lat_min: 17.08, lat_max: 17.23, lon_min: -62.67, lon_max: -62.52, step_deg: 0.01}
+    wet_mm_per_step: 0.05
 
 # Publishing to Figtree HA. Broker address and credentials come from
 # MQTT_HOST / MQTT_PORT / MQTT_USERNAME / MQTT_PASSWORD in .env; with no

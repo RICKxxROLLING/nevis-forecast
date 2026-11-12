@@ -298,3 +298,52 @@ def test_report_scores_the_satellite_part_separately():
     rows = {r.forecast: r for r in score_window(hourly, {}, w, S, nc)}
     assert "nowcast" in rows and "nowcast, satellite only" in rows
     assert rows["nowcast, satellite only"].kind == "nowcast part"
+
+
+# -- synthetic radar -------------------------------------------------------------
+
+def test_radar_grid_carries_the_layers_and_is_saved(tmp_path, ir):
+    from nevis_forecast.goes.tiles import load_radar
+
+    now = ir[-1][0] + timedelta(minutes=8)
+    ts = pd.to_datetime([now - timedelta(minutes=30), now - timedelta(minutes=8), now - timedelta(minutes=2)], utc=True)
+    db = LayerDB(now, {"pws_rain_today": pd.DataFrame({"ts": ts, "value": [0.10, 0.11, 0.12], "state": [None] * 3})})
+    job = _job(tmp_path, db, Clock(now))
+    job.run_once()
+    res = job.last
+    assert res.radar.shape == (S.nowcast.members, 21) + res.radar_grid.shape == (20, 21, 16, 16)
+    assert res.radar.sum() > 0                      # dry satellite, but showers from the layers
+    r = load_radar(tmp_path / "goes")
+    assert r["status"] == "dry" and r["layered"] and r["prob"].shape == (21, 16, 16)
+    assert 0 <= r["prob"].min() and r["prob"].max() <= 1 and len(r["valid_end"]) == 21
+    # The radar cell at the house agrees with the house's own ensemble in spirit:
+    # both see the shower carried from ISAINT9262.
+    assert r["prob"][:3].max() > 0
+
+
+def test_radar_samples_the_satellite_field():
+    from nevis_forecast.nowcast.engine import sample_grid
+
+    f = np.zeros((2, 3) + GRID.shape, dtype="float32")
+    r, c = GRID.fractional_index(17.15, -62.58)
+    f[:, :, int(r) - 1:int(r) + 3, int(c) - 1:int(c) + 3] = 5.0
+    rg = Grid(17.08, 17.23, -62.67, -62.52, 0.01)
+    out = sample_grid(f, GRID, rg)
+    assert out.shape == (2, 3, 16, 16)
+    i, j = rg.fractional_index(17.15, -62.58)
+    assert out[0, 0, int(round(i)), int(round(j))] == pytest.approx(5.0) and out[0, 0, 0, 0] == 0
+
+
+def test_radar_endpoint_on_the_demo_hides_the_house_publicly(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from nevis_forecast.web.app import create_app
+    from nevis_forecast.web.demo import DemoDatabase
+
+    c = TestClient(create_app(S, DemoDatabase(S.forecast_models(), days=10), status_path=tmp_path / "s.json",
+                              reports_dir=tmp_path))
+    r = c.get("/api/radar").json()
+    assert r["status"] == "ok" and r["shape"] == [16, 16] and len(r["steps"]) == 21 and len(r["outline"]) > 8
+    pub = c.get("/api/radar", headers={"Cf-Connecting-Ip": "203.0.113.9"}).json()
+    h = pub["points"]["house"]
+    assert round(h["lat"], 2) == h["lat"] and round(h["lon"], 2) == h["lon"]

@@ -122,6 +122,24 @@ footer { color: var(--muted); font-size: 12px; margin-top: 20px; }
 
   <section class="tiles" id="tiles" aria-label="System health"></section>
 
+  <section class="card" aria-labelledby="h-radar" id="radar-card">
+    <h2 id="h-radar">Synthetic radar over Nevis, next 3½ hours</h2>
+    <p class="sub" id="radar-sub"></p>
+    <p class="skill" id="radar-status"></p>
+    <div class="two">
+      <div>
+        <div class="chart" id="radar-box"><canvas id="radar" aria-label="Synthetic radar animation over Nevis"></canvas></div>
+        <div class="sat-bar"><button id="radar-play" type="button">Pause</button><input id="radar-pos" type="range" min="0" max="0" value="0" aria-label="Time step"><span id="radar-time"></span></div>
+        <div class="sat-bar"><span>0%</span><span class="ramp" id="radar-ramp"></span><span>100% chance of rain in those 10 min</span></div>
+      </div>
+      <div>
+        <div class="gate-sub">Chance of rain at the house, by 10 minutes</div>
+        <div class="chart" id="radar-house"></div>
+        <p class="muted" style="font-size:12px;margin:6px 0 0">Hover a square on the map for its chance and the expected rate. Island outline approximate.</p>
+      </div>
+    </div>
+  </section>
+
   <section class="card" aria-labelledby="h-nc" id="nc-card">
     <h2 id="h-nc">Nowcast, next 3 hours at the house</h2>
     <p class="sub" id="nc-sub"></p>
@@ -752,6 +770,115 @@ function drawClimAnnual(c) {
   hit.addEventListener("pointerleave", hideTip);
 }
 
+
+/* ---------- synthetic radar ---------- */
+const RADAR = { data: null, i: 0, timer: null, playing: true };
+function radarColor(p) {
+  // One hue, light → dark with probability; transparent below 5%.
+  if (p < 0.05) return null;
+  const a = 0.25 + 0.7 * Math.min(1, p);
+  const l = 78 - 40 * Math.min(1, p);
+  return `hsla(213, 85%, ${l}%, ${a})`;
+}
+function drawRadar(r) {
+  if (r) RADAR.data = r;
+  r = RADAR.data; if (!r) return;
+  const card = $("#radar-card");
+  if (!r.enabled) { card.classList.add("hidden"); return; }
+  card.classList.remove("hidden");
+  $("#radar-sub").textContent = r.label || "";
+  if (r.status === "none" || !r.steps) {
+    $("#radar-status").innerHTML = statusBadge("none", "No synthetic radar yet") + ' <span class="muted">— it is drawn with each current nowcast, every 10 minutes.</span>';
+    $("#radar-box").innerHTML = '<canvas id="radar"></canvas><div class="empty">Waiting for the first run.</div>'; return;
+  }
+  $("#radar-status").innerHTML = r.status === "ok"
+    ? statusBadge("good", "Current") + ` <span class="muted">— from the nowcast ${esc(ago(r.age_min))}${r.layered ? ", all three layers" : ", satellite only (the warm-shower layers did not run)"}.</span>`
+    : statusBadge("critical", "Stale — not a current forecast") + ` <span class="muted">— the last run was ${esc(ago(r.age_min))}. Shown for reference only.</span>`;
+  $("#radar-ramp").style.background = "linear-gradient(90deg, hsla(213,85%,78%,0.25), hsla(213,85%,38%,0.95))";
+  const pos = $("#radar-pos"); pos.max = r.steps.length - 1;
+  radarFrame(Math.min(RADAR.i, r.steps.length - 1));
+  radarPlay(RADAR.playing);
+  drawRadarHouse(r);
+}
+function radarFrame(i) {
+  const r = RADAR.data; if (!r || !r.steps) return;
+  RADAR.i = i; $("#radar-pos").value = i;
+  const cv = $("#radar"), b = r.bounds, [nr, nc] = r.shape, st = r.steps[i];
+  const W = cv.parentElement.clientWidth || 400;
+  const cos = Math.cos((b.lat_min + b.lat_max) / 2 * Math.PI / 180);
+  const spanX = (b.lon_max - b.lon_min + r.step_deg) * cos, spanY = b.lat_max - b.lat_min + r.step_deg;
+  const H = Math.round(W * spanY / spanX), dpr = window.devicePixelRatio || 1;
+  cv.width = W * dpr; cv.height = H * dpr; cv.style.width = `${W}px`; cv.style.height = `${H}px`;
+  const ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const X = (lon) => (lon - (b.lon_min - r.step_deg / 2)) / (b.lon_max - b.lon_min + r.step_deg) * W;
+  const Y = (lat) => ((b.lat_max + r.step_deg / 2) - lat) / (b.lat_max - b.lat_min + r.step_deg) * H;
+  ctx.fillStyle = "#14202b"; ctx.fillRect(0, 0, W, H);                       // sea
+  ctx.beginPath(); r.outline.forEach(([la, lo], k) => k ? ctx.lineTo(X(lo), Y(la)) : ctx.moveTo(X(lo), Y(la))); ctx.closePath();
+  ctx.fillStyle = "#3a3f36"; ctx.fill();                                       // land
+  const cw = W / nc, ch = H / nr;
+  for (let a = 0; a < nr; a++) for (let c2 = 0; c2 < nc; c2++) {
+    const col = radarColor(st.prob[a][c2]); if (!col) continue;
+    ctx.fillStyle = col; ctx.fillRect(c2 * cw + 0.5, a * ch + 0.5, cw - 1, ch - 1);
+  }
+  ctx.beginPath(); r.outline.forEach(([la, lo], k) => k ? ctx.lineTo(X(lo), Y(la)) : ctx.moveTo(X(lo), Y(la))); ctx.closePath();
+  ctx.strokeStyle = "rgba(255,255,255,0.7)"; ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.font = "11px system-ui, sans-serif"; ctx.textBaseline = "middle";
+  for (const [k, p] of Object.entries(r.points)) {
+    const x = X(p.lon), y = Y(p.lat);
+    ctx.beginPath(); ctx.arc(x, y, k === "house" ? 5 : 3.5, 0, 7);
+    ctx.fillStyle = k === "house" ? "#ffffff" : "#9fe0ff"; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = "#111"; ctx.stroke();
+    ctx.fillStyle = "rgba(255,255,255,0.9)"; ctx.fillText(k === "house" ? "Figtree" : k, x + 7, y - 8);
+  }
+  const mins = Math.round((new Date(st.t) - new Date(r.issued_at)) / 60000);
+  $("#radar-time").textContent = `${fmtHour(st.t)} AST · +${mins} min`;
+  RADAR.geom = { W, H, cw, ch, nr, nc };
+}
+function radarPlay(on) {
+  RADAR.playing = on; $("#radar-play").textContent = on ? "Pause" : "Play";
+  clearInterval(RADAR.timer);
+  if (on && RADAR.data && RADAR.data.steps && RADAR.data.steps.length > 1)
+    RADAR.timer = setInterval(() => radarFrame((RADAR.i + 1) % RADAR.data.steps.length), 600);
+}
+$("#radar-play").addEventListener("click", () => radarPlay(!RADAR.playing));
+$("#radar-pos").addEventListener("input", (e) => { radarPlay(false); radarFrame(Number(e.target.value)); });
+$("#radar-box").addEventListener("pointermove", (ev) => {
+  const r = RADAR.data, g = RADAR.geom; if (!r || !g || !r.steps) return;
+  const rect = $("#radar").getBoundingClientRect();
+  const c2 = Math.floor((ev.clientX - rect.left) / g.cw), a = Math.floor((ev.clientY - rect.top) / g.ch);
+  if (a < 0 || a >= g.nr || c2 < 0 || c2 >= g.nc) { hideTip(); return; }
+  const st = r.steps[RADAR.i];
+  showTip($("#radar-box"), ev.clientX - rect.left, ev.clientY - rect.top,
+    `<div style="font-weight:600">${esc(fmtHour(st.t))} AST</div>${pct(st.prob[a][c2])} chance of rain · ${fmt(st.rate[a][c2], 1)} mm/h expected`);
+});
+$("#radar-box").addEventListener("pointerleave", hideTip);
+function drawRadarHouse(r) {
+  const box = $("#radar-house"), h = r.points.house; if (!h) { box.innerHTML = ""; return; }
+  const b = r.bounds;
+  const a = Math.max(0, Math.min(r.shape[0] - 1, Math.round((b.lat_max - h.lat) / r.step_deg)));
+  const c2 = Math.max(0, Math.min(r.shape[1] - 1, Math.round((h.lon - b.lon_min) / r.step_deg)));
+  const vals = r.steps.map(s => s.prob[a][c2]);
+  box.innerHTML = "";
+  const W = box.clientWidth || 300, H = 160, m = { l: 36, r: 8, t: 8, b: 22 };
+  const iw = W - m.l - m.r, ih = H - m.t - m.b, bw = iw / vals.length;
+  const Y = (v) => m.t + ih - v * ih;
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": "Chance of rain at the house by 10 minutes" }, box);
+  const g = el("g", { class: "grid" }, svg);
+  for (const v of [0.25, 0.5, 0.75, 1]) el("line", { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v) }, g);
+  for (const v of [0, 0.5, 1]) el("text", { x: m.l - 6, y: Y(v) + 4, "text-anchor": "end" }, svg).textContent = `${v * 100}%`;
+  vals.forEach((v, i) => {
+    if (v > 0) el("path", { d: roundTopBar(m.l + i * bw + 1, Math.max(1, bw - 2), Y(v), Y(0)), fill: "var(--s1)" }, svg);
+    if (i % 6 === 5) el("text", { x: m.l + (i + 0.5) * bw, y: H - 6, "text-anchor": "middle" }, svg).textContent = `+${(i + 1) * 10}′`;
+  });
+  el("line", { class: "baseline", x1: m.l, x2: W - m.r, y1: Y(0), y2: Y(0) }, svg);
+  const hit = el("rect", { x: m.l, y: 0, width: iw, height: H, fill: "transparent" }, svg);
+  hit.addEventListener("pointermove", (ev) => {
+    const rr = svg.getBoundingClientRect();
+    const i = Math.max(0, Math.min(vals.length - 1, Math.floor(((ev.clientX - rr.left) * (W / rr.width) - m.l) / bw)));
+    showTip(box, (m.l + (i + 0.5) * bw) * (rr.width / W), ev.clientY - rr.top, `<div style="font-weight:600">${esc(fmtHour(r.steps[i].t))} AST</div>${pct(vals[i])} chance of rain at the house in those 10 min`);
+  });
+  hit.addEventListener("pointerleave", hideTip);
+}
+
 /* ---------- recent ---------- */
 function drawRecent(rc) {
   const c = $("#chart-recent");
@@ -1117,6 +1244,7 @@ function redraw() {
   drawConvergence();
   drawGate();
   drawClimate();
+  if (RADAR.data) drawRadar();
   if (SAT.data) satFrame(SAT.i);
   if (LAST.rc) drawRecent(LAST.rc);
 }
@@ -1125,6 +1253,8 @@ async function load() {
     const [s, fc, rc, nc] = await Promise.all([getJSON("/api/summary"), getJSON("/api/forecast"), getJSON("/api/recent"), getJSON("/api/nowcast")]);
     drawSummary(s); LAST = { fc, rc, nc }; redraw();
     if (nc.enabled) getJSON("/api/satellite").then(drawSatellite).catch(() => {});
+    if (nc.enabled) getJSON("/api/radar").then(drawRadar).catch(e => { $("#radar-status").innerHTML = `<span class="muted">Synthetic radar unavailable: ${esc(e.message)}</span>`; });
+    else $("#radar-card").classList.add("hidden");
     getJSON("/api/climate").then(drawClimate).catch(e => { $("#clim-verdict").innerHTML = `<span class="muted">Climate unavailable: ${esc(e.message)}</span>`; });
     getJSON("/api/gate").then(drawGate).catch(e => { $("#gate-verdict").innerHTML = `<span class="muted">Gate tracker unavailable: ${esc(e.message)}</span>`; });
     getJSON("/api/convergence").then(drawConvergence).catch(e => { $("#chart-conv").innerHTML = `<div class="empty">Unavailable: ${esc(e.message)}</div>`; });

@@ -99,6 +99,12 @@ def create_app(settings: Settings, db, *, status_path: Path | None = None,
         n = data.nowcast(history_hours)
         return pub.nowcast(n) if is_public(request) else n
 
+    @app.get("/api/radar")
+    def radar(request: Request):
+        """Synthetic radar over Nevis: the nowcast's chance of rain per ~1 km square, 3.5 h ahead."""
+        r = data.radar()
+        return pub.radar(r) if is_public(request) else r
+
     @app.get("/api/satellite")
     def satellite(request: Request, minutes: int = Query(120, ge=10, le=360)):
         sat = data.satellite(minutes)

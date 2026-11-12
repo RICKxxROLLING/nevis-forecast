@@ -66,6 +66,12 @@ def nowcast(n: dict) -> dict:
     return out
 
 
+def radar(r: dict) -> dict:
+    out = copy.deepcopy(r)
+    _house(out.get("points", {}))
+    return out
+
+
 def satellite(sat: dict) -> dict:
     out = copy.deepcopy(sat)
     _house(out.get("points", {}))

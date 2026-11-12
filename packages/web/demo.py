@@ -45,6 +45,23 @@ class DemoTiles:
                 out.append((t.to_pydatetime(), self._frame(k)))
         return out
 
+    def radar(self):
+        lat = np.round(17.23 - np.arange(16) * 0.01, 3)
+        lon = np.round(-62.67 + np.arange(16) * 0.01, 3)
+        la, lo = np.meshgrid(lat, lon, indexing="ij")
+        issued = self.t_end + pd.Timedelta(minutes=1)
+        steps, probs, rates = [], [], []
+        for k in range(21):
+            cx = -62.48 - 0.0075 * k                               # moving west ~27 km/h
+            d = np.hypot((lo - cx) * 106, (la - 17.16 - 0.0005 * k) * 111)
+            p = np.clip(0.85 * np.exp(-(d / 2.5) ** 2) + 0.06, 0, 1)
+            probs.append(p)
+            rates.append(np.round(8 * np.exp(-(d / 2.0) ** 2), 1))
+            steps.append((issued + pd.Timedelta(minutes=10 * (k + 1))).to_pydatetime())
+        return {"prob": np.array(probs, dtype="float32"), "rate": np.array(rates, dtype="float32"), "valid_end": steps,
+                "issued_at": issued.to_pydatetime(), "status": "ok", "grid": [17.08, 17.23, -62.67, -62.52, 0.01],
+                "step_minutes": 10, "layered": True}
+
     def motion(self):
         V = np.empty((2,) + self.shape, dtype="float32")
         V[0], V[1] = self.u_px, self.v_px

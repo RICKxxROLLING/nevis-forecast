@@ -16,13 +16,14 @@ Global models see Nevis as one grid cell, often as open ocean, and there is no u
 | 1: GOES nowcast, MQTT entities, satellite loop | **running since 2026-11-11; 9 entities live in Figtree HA; unverified** |
 | 1b: warm-shower layers (visible low cloud, model background, station nearcast) | **built 2026-11-12; deploy with the next image; unverified** |
 | AROME-Antilles as a sixth model (the Phase 3 test) | **logging since 2026-11-11** |
+| Synthetic radar over Nevis (from the layered nowcast) | **built 2026-11-12; deploy with the next image** |
 | Climate context (ERA5 1991–, SPI drought index, ENSO) | **built 2026-11-12; deploy with the next image** |
 | 2: MOS | not started; needs about 6 months of pairs (around May 2027) |
 | 3: WRF 1 km | gated; if opened, a trial on a personal PC first (below) |
 
 What has been checked and what hasn't:
 
-- Tests: 118 pass locally (2026-11-12), plus the database and broker tests in CI, including the ones that need TimescaleDB and a Mosquitto broker. CI also smoke-tests the image. Phase 0 covers resets and noise in daily totals, hourly rollup completeness, coverage gaps, an expired-token error, clock skew, per-model failure isolation, no-leakage climatology, scores, and catchment-ratio recovery with overflow exclusion.
+- Tests: 121 pass locally (2026-11-12), plus the database and broker tests in CI, including the ones that need TimescaleDB and a Mosquitto broker. CI also smoke-tests the image. Phase 0 covers resets and noise in daily totals, hourly rollup completeness, coverage gaps, an expired-token error, clock skew, per-model failure isolation, no-leakage climatology, scores, and catchment-ratio recovery with overflow exclusion.
 - Phase 1 tests run offline on 11 **recorded GOES-19 frames** (`tests/fixtures/goes`, 516 KB). They come from deep convection on 8 Nov and clear sky on 11 Nov, cut down to the domain but read by the full-disk code path. The tests cover geolocation against the GOES-R PUG worked example, motion direction, the STEPS ensemble, dry, stale and gap states, the S3 outage, publish failure, MQTT availability, and scoring with no look-ahead.
 - The live GOES path was exercised on 2026-11-11. Each frame cost 1.4–1.8 MB using range reads (the budget is 5 MB), and a full cycle of 5 frames plus the nowcast took 7 s. The nowcast itself has **no skill measured yet**.
 - The live Open-Meteo API was exercised for all 5 configured models (2026-11-11). All returned 96 h of complete hourly data, about 1.7 KB gzipped per fetch.
@@ -80,6 +81,13 @@ The IR proxy is blind to trade-wind showers, so three layers sit on top of it. E
 **Steering** for layers 2 and 3:
 - **Order:** the stations' measured wind, then the models' 10 m wind, then the climatological trades (from 85° at 25 km/h). Surface winds are scaled ×1.4 to cloud level.
 - **The low cloud's own motion** is used only when it agrees within 60°, because tracking sparse cumulus is noisy. On 11 Nov it said "toward the east", which was wrong.
+
+**Synthetic radar.** Each current run also produces the whole ensemble on a ~1 km grid over Nevis (16 × 16 squares, 17.08–17.23 °N, 62.67–62.52 °W):
+- the satellite field is sampled there, and the model background and station nearcast are run for every square;
+- the page animates each square's chance of rain (≥ 0.05 mm in that 10 min) over 3.5 h, with a chart of the house's square, and hovering a square shows its chance and expected rate;
+- it is labelled as a map of the forecast, not a measurement, and drawn as stale when the nowcast is.
+
+`/api/radar` serves it, from `radar_latest.npz` in the tiles folder.
 
 **Every number above is an uncalibrated starting guess,** set in `nowcast.background` and `nowcast.nearcast`. The Tempest and the weekly scores will tune them.
 

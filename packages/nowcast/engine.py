@@ -56,6 +56,10 @@ class NowcastResult:
     # other layers add; empty when no layer ran (then it equals `points`)
     sat_points: dict[str, np.ndarray] = field(default_factory=dict)
     layers: dict = field(default_factory=dict)
+    # synthetic radar: (members × steps × rows × cols) rain in mm per step on
+    # the radar grid; satellite part from compute(), layers added by the job
+    radar: np.ndarray | None = None
+    radar_grid: Grid | None = None
     motion: dict = field(default_factory=dict)
     velocity: np.ndarray | None = None      # (2, H, W) px/step; u east, v south (row) positive
     wet_fraction: float | None = None
@@ -146,8 +150,24 @@ def motion_summary(V: np.ndarray, grid: Grid, step_minutes: int) -> dict:
             "east_kmh": round(east, 1), "north_kmh": round(north, 1)}
 
 
+def sample_grid(field_fc: np.ndarray, grid: Grid, target: Grid) -> np.ndarray:
+    """Bilinear sample of (..., H, W) fields at every cell of `target`."""
+    la, lo = np.meshgrid(target.lats, target.lons, indexing="ij")
+    r = (grid.lat_max - la) / grid.step_deg
+    c = (lo - grid.lon_min) / grid.step_deg
+    H, W = field_fc.shape[-2:]
+    r = np.clip(r, 0, H - 1.001)
+    c = np.clip(c, 0, W - 1.001)
+    r0, c0 = np.floor(r).astype(int), np.floor(c).astype(int)
+    fr, fc_ = r - r0, c - c0
+    f = np.nan_to_num(field_fc)
+    return ((1 - fr) * (1 - fc_) * f[..., r0, c0] + (1 - fr) * fc_ * f[..., r0, c0 + 1]
+            + fr * (1 - fc_) * f[..., r0 + 1, c0] + fr * fc_ * f[..., r0 + 1, c0 + 1]).astype("float32")
+
+
 def compute(frames: list[tuple[datetime, np.ndarray]], grid: Grid, points: dict[str, tuple[float, float]],
-            p: NowcastParams, now: datetime, seed: int | None = None) -> NowcastResult:
+            p: NowcastParams, now: datetime, seed: int | None = None,
+            radar_grid: Grid | None = None) -> NowcastResult:
     res = NowcastResult(issued_at=now, frame_time=None, status="insufficient", method=None, n_frames=0,
                         step_minutes=p.step_minutes, proxy_version=p.proxy.version)
     if not frames:
@@ -191,6 +211,9 @@ def compute(frames: list[tuple[datetime, np.ndarray]], grid: Grid, points: dict[
         res.status, res.method = "dry", "none"
         res.detail = "no cloud top cold enough for the IR proxy anywhere in the domain"
         res.points = {n: np.zeros((p.members, n_steps), dtype="float32") for n in points}
+        if radar_grid is not None:
+            res.radar_grid = radar_grid
+            res.radar = np.zeros((p.members, n_steps) + radar_grid.shape, dtype="float32")
         return res
 
     field_fc = None
@@ -206,6 +229,9 @@ def compute(frames: list[tuple[datetime, np.ndarray]], grid: Grid, points: dict[
         res.method = "advection_ensemble"
 
     dt_h = p.step_minutes / 60
+    if radar_grid is not None:
+        res.radar_grid = radar_grid
+        res.radar = sample_grid(field_fc, grid, radar_grid) * dt_h
     res.points = {
         n: (np.nan_to_num(field_fc[:, :, m].mean(axis=2)) * dt_h).astype("float32")
         for n, m in masks.items()

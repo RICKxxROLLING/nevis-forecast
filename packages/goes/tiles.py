@@ -86,6 +86,9 @@ class TileStore:
     def motion(self) -> dict | None:
         return load_motion(self.root)
 
+    def radar(self) -> dict | None:
+        return load_radar(self.root)
+
     def prune(self, keep_days: float, now: datetime | None = None) -> int:
         cutoff = (now or datetime.now(timezone.utc)) - timedelta(days=keep_days)
         removed = 0
@@ -134,6 +137,20 @@ def write_fixture(src_h5: h5py.File, ref: FrameRef, row0: int, row1: int, col0: 
                 if k in ("scale_factor", "add_offset", "_FillValue", "units", "long_name"):
                     d.attrs[k] = v
     return out
+
+
+def load_radar(root: str | Path) -> dict | None:
+    """The latest synthetic radar, as `NowcastJob._save_radar` wrote it."""
+    p = Path(root) / "radar_latest.npz"
+    try:
+        with np.load(p) as z:
+            return {"prob": z["prob"].astype("float32") / 200, "rate": z["rate_cmh"].astype("float32") / 100,
+                    "valid_end": [datetime.fromisoformat(str(v)) for v in z["valid_end"]],
+                    "issued_at": datetime.fromisoformat(str(z["issued_at"])), "status": str(z["status"]),
+                    "grid": [float(x) for x in z["grid"]], "step_minutes": int(z["step_minutes"]),
+                    "layered": bool(z["layered"])}
+    except (OSError, KeyError, ValueError):
+        return None
 
 
 def load_motion(root: str | Path) -> dict | None:

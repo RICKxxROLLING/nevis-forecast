@@ -40,6 +40,14 @@ def vis_grid_from(settings: Settings) -> Grid:
     return Grid(d.lat_min, d.lat_max, d.lon_min, d.lon_max, d.step_deg)
 
 
+def radar_grid_from(settings: Settings) -> Grid | None:
+    r = settings.nowcast.radar
+    if not r.enabled:
+        return None
+    d = r.domain
+    return Grid(d.lat_min, d.lat_max, d.lon_min, d.lon_max, d.step_deg)
+
+
 def points_from(settings: Settings) -> dict[str, tuple[float, float]]:
     pts = {"house": (settings.site.latitude, settings.site.longitude)}
     for st in settings.stations:
@@ -177,7 +185,7 @@ class NowcastJob:
                                     step_minutes=p.step_minutes, proxy_version=p.proxy.version,
                                     detail=f"newest frame is {age:.0f} min old (limit {p.max_frame_age_minutes:.0f})")
             else:
-                res = compute(frames, self.grid, self.points, p, now)
+                res = compute(frames, self.grid, self.points, p, now, radar_grid=radar_grid_from(self.s))
         except Exception as e:
             log.exception("nowcast failed")
             res = NowcastResult(issued_at=now, frame_time=frames[-1][0] if frames else None,
@@ -193,6 +201,10 @@ class NowcastJob:
         self.last = res
         self._store(res)
         self._save_motion(res)
+        try:
+            self._save_radar(res)
+        except Exception as e:  # a display product: never let it stop the cycle
+            log.warning("synthetic radar not saved: %s", e)
         if self.publisher is not None:
             try:
                 self.publisher.publish_nowcast(res)
@@ -336,9 +348,27 @@ class NowcastJob:
         taus = np.array([max((ve - timedelta(minutes=res.step_minutes / 2) - now).total_seconds() / 3600, 0.0)
                          for ve in res.valid_end])
 
+        rpts: dict[str, tuple[float, float]] = {}
+        rcells: dict[str, tuple[int, int]] = {}
+        if res.radar is not None and res.radar_grid is not None:
+            rg = res.radar_grid
+            for i, la in enumerate(rg.lats):
+                for j, lo in enumerate(rg.lons):
+                    rpts[f"r{i}_{j}"] = (float(la), float(lo))
+                    rcells[f"r{i}_{j}"] = (i, j)
+        radar = res.radar.copy() if res.radar is not None else None
+
         if bg.enabled:
             try:
                 hours = bgmod.model_hours(vals, run_model, bg) if vals is not None else []
+                for name, (lat, lon) in rpts.items():
+                    cover = (lowcloud.coverage_along(latest.field, self.grid, lat, lon, steer[0], steer[1], taus,
+                                                     bg.radius_km)
+                             if latest is not None else np.full(len(taus), np.nan))
+                    sh, _ = bgmod.showers(res.valid_end, res.step_minutes, hours, bgmod.multiplier(cover, bg), bg,
+                                          p.members, rng)
+                    i, j = rcells[name]
+                    radar[:, :, i, j] = np.maximum(radar[:, :, i, j], sh)
                 if hours:
                     bgl = {"status": "ok", "n_models": max(h.n_models for h in hours), "points": {}}
                     for name, (lat, lon) in self.points.items():
@@ -363,6 +393,12 @@ class NowcastJob:
                                            p.members, rng)
                 for name, m in near.items():
                     combined[name] = np.maximum(combined[name], m)
+                if rpts:
+                    rnear, _ = ncmod.showers(rpts, raining, steer, res.valid_end, res.step_minutes, now, nc,
+                                             p.members, rng)
+                    for name, m in rnear.items():
+                        i, j = rcells[name]
+                        radar[:, :, i, j] = np.maximum(radar[:, :, i, j], m)
                 layers["nearcast"] = {"status": "ok", "arrivals": diag, "raining": [
                     {"station": r.name, "rain_mm": round(r.rain_mm, 2), "last": r.last.isoformat()} for r in raining]}
             except Exception as e:
@@ -372,6 +408,8 @@ class NowcastJob:
         res.sat_points = sat
         res.points = combined
         res.layers = layers
+        if radar is not None:
+            res.radar = radar
 
     def _store(self, res: NowcastResult) -> None:
         run = {
@@ -385,6 +423,28 @@ class NowcastJob:
                    np.round(res.sat_points[n], 3).tolist() if n in res.sat_points else None)
                for n, m in res.points.items()}
         self.db.insert_nowcast(run, pts)
+
+    def _save_radar(self, res: NowcastResult) -> None:
+        """The synthetic radar for the page: chance of rain and mean rate per
+        cell and step. Only for a current run; otherwise the page shows the
+        last one as stale (its issue time says so)."""
+        if res.radar is None or res.radar_grid is None or not res.current:
+            return
+        thr = self.s.nowcast.radar.wet_mm_per_step
+        prob = (res.radar >= thr).mean(axis=0)                         # steps × rows × cols
+        rate = res.radar.mean(axis=0) * 60 / res.step_minutes           # mm/h
+        g = res.radar_grid
+        p = Path(self.s.goes.tiles_dir) / "radar_latest.npz"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(".tmp.npz")
+        np.savez_compressed(tmp, prob=np.round(prob * 200).astype("uint8"),
+                            rate_cmh=np.round(np.clip(rate, 0, 600) * 100).astype("uint16"),
+                            valid_end=np.array([v.isoformat() for v in res.valid_end]),
+                            issued_at=np.array(res.issued_at.isoformat()), status=np.array(res.status),
+                            grid=np.array([g.lat_min, g.lat_max, g.lon_min, g.lon_max, g.step_deg]),
+                            step_minutes=np.array(res.step_minutes),
+                            layered=np.array(bool(res.layers) and "error" not in res.layers))
+        tmp.replace(p)
 
     def _save_motion(self, res: NowcastResult) -> None:
         if res.velocity is None or res.frame_time is None:
