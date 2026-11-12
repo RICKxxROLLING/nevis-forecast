@@ -343,7 +343,24 @@ def test_radar_endpoint_on_the_demo_hides_the_house_publicly(tmp_path):
     c = TestClient(create_app(S, DemoDatabase(S.forecast_models(), days=10), status_path=tmp_path / "s.json",
                               reports_dir=tmp_path))
     r = c.get("/api/radar").json()
-    assert r["status"] == "ok" and r["shape"] == [16, 16] and len(r["steps"]) == 21 and len(r["outline"]) > 8
+    assert r["status"] == "ok" and r["shape"] == [16, 16] and len(r["steps"]) == 21
     pub = c.get("/api/radar", headers={"Cf-Connecting-Ip": "203.0.113.9"}).json()
     h = pub["points"]["house"]
     assert round(h["lat"], 2) == h["lat"] and round(h["lon"], 2) == h["lon"]
+
+
+def test_geo_is_the_real_island(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from nevis_forecast.web.app import create_app
+    from nevis_forecast.web.demo import DemoDatabase
+
+    c = TestClient(create_app(S, DemoDatabase(S.forecast_models(), days=10), status_path=tmp_path / "s.json",
+                              reports_dir=tmp_path))
+    g = c.get("/api/geo").json()
+    nevis = np.array(g["land"]["Nevis"])
+    assert len(nevis) > 100 and np.allclose(nevis[0], nevis[-1])                 # a closed ring
+    assert 17.09 < nevis[:, 0].min() < 17.11 and 17.20 < nevis[:, 0].max() < 17.22
+    e = np.array(g["terrain"]["elevation_m"])
+    assert 900 < e.max() < 1000                                                   # Nevis Peak, 985 m
+    assert "OpenStreetMap" in g["source"]["coast"]

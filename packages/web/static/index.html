@@ -130,12 +130,13 @@ footer { color: var(--muted); font-size: 12px; margin-top: 20px; }
       <div>
         <div class="chart" id="radar-box"><canvas id="radar" aria-label="Synthetic radar animation over Nevis"></canvas></div>
         <div class="sat-bar"><button id="radar-play" type="button">Pause</button><input id="radar-pos" type="range" min="0" max="0" value="0" aria-label="Time step"><span id="radar-time"></span></div>
-        <div class="sat-bar"><span>0%</span><span class="ramp" id="radar-ramp"></span><span>100% chance of rain in those 10 min</span></div>
+        <div class="sat-bar"><span>Light</span><span class="ramp" id="radar-ramp"></span><span>Heavy</span><span class="muted">colour: rain rate if it rains (0.2 → 40 mm/h) · faint: unlikely, solid: likely; under 10% not drawn</span></div>
+        <p class="muted" style="font-size:11px;margin:4px 0 0">Coastline © OpenStreetMap contributors · terrain: AWS Terrain Tiles (SRTM).</p>
       </div>
       <div>
         <div class="gate-sub">Chance of rain at the house, by 10 minutes</div>
         <div class="chart" id="radar-house"></div>
-        <p class="muted" style="font-size:12px;margin:6px 0 0">Hover a square on the map for its chance and the expected rate. Island outline approximate.</p>
+        <p class="muted" style="font-size:12px;margin:6px 0 0">Hover the map for the chance of rain and the rate if it rains. The rain field is blended from ~1 km squares, so its edges are softer than the forecast's real precision.</p>
       </div>
     </div>
   </section>
@@ -772,13 +773,96 @@ function drawClimAnnual(c) {
 
 
 /* ---------- synthetic radar ---------- */
-const RADAR = { data: null, i: 0, timer: null, playing: true };
-function radarColor(p) {
-  // One hue, light → dark with probability; transparent below 5%.
-  if (p < 0.05) return null;
-  const a = 0.25 + 0.7 * Math.min(1, p);
-  const l = 78 - 40 * Math.min(1, p);
-  return `hsla(213, 85%, ${l}%, ${a})`;
+const RADAR = { data: null, i: 0, timer: null, playing: true, geo: null, base: null };
+// The weather-radar convention: light green for light rain through yellow and
+// red to magenta for the heaviest (mm/h).
+const RADAR_RAMP = [[0.2, [150, 230, 140]], [1, [50, 200, 60]], [2.5, [10, 140, 20]], [5, [245, 225, 0]],
+                    [10, [255, 140, 0]], [20, [225, 20, 30]], [40, [190, 0, 190]]];
+function rampColor(mmh) {
+  const R = RADAR_RAMP;
+  if (mmh <= R[0][0]) return R[0][1];
+  for (let k = 0; k < R.length - 1; k++) {
+    const [a, ca] = R[k], [b, cb] = R[k + 1];
+    if (mmh <= b) { const f = Math.log(mmh / a) / Math.log(b / a); return ca.map((v, n) => Math.round(v + (cb[n] - v) * f)); }
+  }
+  return R[R.length - 1][1];
+}
+function terrainColor(e) {
+  // Coastal green → upland olive → tan → grey summit.
+  const stops = [[0, [92, 128, 76]], [150, [110, 140, 80]], [400, [146, 142, 92]], [700, [150, 126, 100]], [1000, [176, 168, 160]]];
+  for (let k = 0; k < stops.length - 1; k++) {
+    const [a, ca] = stops[k], [b, cb] = stops[k + 1];
+    if (e <= b) { const f = (e - a) / (b - a); return ca.map((v, n) => v + (cb[n] - v) * Math.max(0, f)); }
+  }
+  return stops[stops.length - 1][1];
+}
+function radarView(r, W) {
+  const b = r.bounds, half = r.step_deg / 2;
+  const v = { lat_max: b.lat_max + half, lat_min: b.lat_min - half, lon_min: b.lon_min - half, lon_max: b.lon_max + half };
+  const cos = Math.cos((v.lat_min + v.lat_max) / 2 * Math.PI / 180);
+  const H = Math.round(W * (v.lat_max - v.lat_min) / ((v.lon_max - v.lon_min) * cos));
+  return { ...v, W, H, X: (lon) => (lon - v.lon_min) / (v.lon_max - v.lon_min) * W, Y: (lat) => (v.lat_max - lat) / (v.lat_max - v.lat_min) * H };
+}
+function landPath(ctx, v, rings) {
+  ctx.beginPath();
+  for (const ring of rings) ring.forEach(([la, lo], k) => k ? ctx.lineTo(v.X(lo), v.Y(la)) : ctx.moveTo(v.X(lo), v.Y(la)));
+}
+function radarBase(r, v) {
+  // Sea, then shaded relief clipped to the real coastline. Cached per size.
+  const key = `${v.W}x${v.H}`;
+  if (RADAR.base && RADAR.base.key === key) return RADAR.base.cv;
+  const dpr = window.devicePixelRatio || 1;
+  const cv = document.createElement("canvas"); cv.width = v.W * dpr; cv.height = v.H * dpr;
+  const ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const sea = ctx.createLinearGradient(0, 0, 0, v.H); sea.addColorStop(0, "#0f1d2b"); sea.addColorStop(1, "#13263a");
+  ctx.fillStyle = sea; ctx.fillRect(0, 0, v.W, v.H);
+  const g = RADAR.geo;
+  if (g) {
+    const t = g.terrain, [n, m] = t.shape, E = t.elevation_m;
+    // Hillshade: light from the north-west, 45° up.
+    const img = new ImageData(m, n), az = 315 * Math.PI / 180, alt = 45 * Math.PI / 180;
+    const cell = t.step_deg * 111320, zf = 2.0;
+    for (let a = 0; a < n; a++) for (let c = 0; c < m; c++) {
+      const e = (aa, cc) => E[Math.max(0, Math.min(n - 1, aa))][Math.max(0, Math.min(m - 1, cc))];
+      const dzdx = (e(a, c + 1) - e(a, c - 1)) / (2 * cell) * zf, dzdy = (e(a - 1, c) - e(a + 1, c)) / (2 * cell) * zf;
+      const slope = Math.atan(Math.hypot(dzdx, dzdy)), aspect = Math.atan2(dzdy, -dzdx);
+      const shade = Math.max(0, Math.cos(alt) * Math.cos(slope) + Math.sin(alt) * Math.sin(slope) * Math.cos(az - Math.PI / 2 - aspect));
+      const col = terrainColor(E[a][c]), k = 4 * (a * m + c), f = 0.45 + 0.75 * shade;
+      img.data[k] = Math.min(255, col[0] * f); img.data[k + 1] = Math.min(255, col[1] * f); img.data[k + 2] = Math.min(255, col[2] * f); img.data[k + 3] = 255;
+    }
+    const tc = document.createElement("canvas"); tc.width = m; tc.height = n; tc.getContext("2d").putImageData(img, 0, 0);
+    ctx.save();
+    landPath(ctx, v, Object.values(g.land)); ctx.clip();
+    ctx.imageSmoothingEnabled = true;
+    const x0 = v.X(t.lon_min - t.step_deg / 2), y0 = v.Y(t.lat_max + t.step_deg / 2);
+    ctx.drawImage(tc, x0, y0, v.X(t.lon_min + (m - 0.5) * t.step_deg) - x0, v.Y(t.lat_max - (n - 0.5) * t.step_deg) - y0);
+    ctx.restore();
+    landPath(ctx, v, Object.values(g.land));
+    ctx.strokeStyle = "rgba(255,255,255,0.55)"; ctx.lineWidth = 1; ctx.stroke();
+  }
+  RADAR.base = { key, cv };
+  return cv;
+}
+function radarLayer(r, st) {
+  // Upsample the 1 km squares ×4 bilinearly, colour by the expected rate
+  // where it rains, fade by the chance; the canvas then blurs the rest.
+  const [nr, nc] = r.shape, k = 4, H = nr * k, W = nc * k;
+  const img = new ImageData(W, H);
+  const at = (A, y, x) => {
+    const y0 = Math.max(0, Math.min(nr - 1, Math.floor(y))), x0 = Math.max(0, Math.min(nc - 1, Math.floor(x)));
+    const y1 = Math.min(nr - 1, y0 + 1), x1 = Math.min(nc - 1, x0 + 1), fy = Math.max(0, Math.min(1, y - y0)), fx = Math.max(0, Math.min(1, x - x0));
+    return (A[y0][x0] * (1 - fx) + A[y0][x1] * fx) * (1 - fy) + (A[y1][x0] * (1 - fx) + A[y1][x1] * fx) * fy;
+  };
+  for (let a = 0; a < H; a++) for (let c = 0; c < W; c++) {
+    const y = (a + 0.5) / k - 0.5, x = (c + 0.5) / k - 0.5;
+    const p = at(st.prob, y, x); if (p < 0.1) continue;
+    const rate = at(st.rate, y, x) / Math.max(p, 0.05);
+    const col = rampColor(Math.max(0.2, rate)), o = 4 * (a * W + c);
+    img.data[o] = col[0]; img.data[o + 1] = col[1]; img.data[o + 2] = col[2];
+    img.data[o + 3] = Math.round(255 * Math.min(0.92, 0.2 + 0.85 * Math.sqrt(Math.min(1, (p - 0.1) / 0.55))));
+  }
+  const cv = document.createElement("canvas"); cv.width = W; cv.height = H; cv.getContext("2d").putImageData(img, 0, 0);
+  return cv;
 }
 function drawRadar(r) {
   if (r) RADAR.data = r;
@@ -789,12 +873,12 @@ function drawRadar(r) {
   $("#radar-sub").textContent = r.label || "";
   if (r.status === "none" || !r.steps) {
     $("#radar-status").innerHTML = statusBadge("none", "No synthetic radar yet") + ' <span class="muted">— it is drawn with each current nowcast, every 10 minutes.</span>';
-    $("#radar-box").innerHTML = '<canvas id="radar"></canvas><div class="empty">Waiting for the first run.</div>'; return;
+    return;
   }
   $("#radar-status").innerHTML = r.status === "ok"
     ? statusBadge("good", "Current") + ` <span class="muted">— from the nowcast ${esc(ago(r.age_min))}${r.layered ? ", all three layers" : ", satellite only (the warm-shower layers did not run)"}.</span>`
     : statusBadge("critical", "Stale — not a current forecast") + ` <span class="muted">— the last run was ${esc(ago(r.age_min))}. Shown for reference only.</span>`;
-  $("#radar-ramp").style.background = "linear-gradient(90deg, hsla(213,85%,78%,0.25), hsla(213,85%,38%,0.95))";
+  $("#radar-ramp").style.background = `linear-gradient(90deg, ${RADAR_RAMP.map(([, c], k) => `rgb(${c.join(",")}) ${Math.round(100 * k / (RADAR_RAMP.length - 1))}%`).join(", ")})`;
   const pos = $("#radar-pos"); pos.max = r.steps.length - 1;
   radarFrame(Math.min(RADAR.i, r.steps.length - 1));
   radarPlay(RADAR.playing);
@@ -803,35 +887,28 @@ function drawRadar(r) {
 function radarFrame(i) {
   const r = RADAR.data; if (!r || !r.steps) return;
   RADAR.i = i; $("#radar-pos").value = i;
-  const cv = $("#radar"), b = r.bounds, [nr, nc] = r.shape, st = r.steps[i];
-  const W = cv.parentElement.clientWidth || 400;
-  const cos = Math.cos((b.lat_min + b.lat_max) / 2 * Math.PI / 180);
-  const spanX = (b.lon_max - b.lon_min + r.step_deg) * cos, spanY = b.lat_max - b.lat_min + r.step_deg;
-  const H = Math.round(W * spanY / spanX), dpr = window.devicePixelRatio || 1;
-  cv.width = W * dpr; cv.height = H * dpr; cv.style.width = `${W}px`; cv.style.height = `${H}px`;
+  const cv = $("#radar"), st = r.steps[i];
+  const v = radarView(r, cv.parentElement.clientWidth || 400), dpr = window.devicePixelRatio || 1;
+  cv.width = v.W * dpr; cv.height = v.H * dpr; cv.style.width = `${v.W}px`; cv.style.height = `${v.H}px`;
   const ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const X = (lon) => (lon - (b.lon_min - r.step_deg / 2)) / (b.lon_max - b.lon_min + r.step_deg) * W;
-  const Y = (lat) => ((b.lat_max + r.step_deg / 2) - lat) / (b.lat_max - b.lat_min + r.step_deg) * H;
-  ctx.fillStyle = "#14202b"; ctx.fillRect(0, 0, W, H);                       // sea
-  ctx.beginPath(); r.outline.forEach(([la, lo], k) => k ? ctx.lineTo(X(lo), Y(la)) : ctx.moveTo(X(lo), Y(la))); ctx.closePath();
-  ctx.fillStyle = "#3a3f36"; ctx.fill();                                       // land
-  const cw = W / nc, ch = H / nr;
-  for (let a = 0; a < nr; a++) for (let c2 = 0; c2 < nc; c2++) {
-    const col = radarColor(st.prob[a][c2]); if (!col) continue;
-    ctx.fillStyle = col; ctx.fillRect(c2 * cw + 0.5, a * ch + 0.5, cw - 1, ch - 1);
-  }
-  ctx.beginPath(); r.outline.forEach(([la, lo], k) => k ? ctx.lineTo(X(lo), Y(la)) : ctx.moveTo(X(lo), Y(la))); ctx.closePath();
-  ctx.strokeStyle = "rgba(255,255,255,0.7)"; ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.drawImage(radarBase(r, v), 0, 0, v.W, v.H);
+  const layer = radarLayer(r, st);
+  ctx.save();
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+  ctx.filter = `blur(${Math.max(2, v.W / 90).toFixed(1)}px)`;
+  ctx.drawImage(layer, 0, 0, v.W, v.H);
+  ctx.restore();
+  if (RADAR.geo) { landPath(ctx, v, Object.values(RADAR.geo.land)); ctx.strokeStyle = "rgba(255,255,255,0.35)"; ctx.lineWidth = 0.8; ctx.stroke(); }
   ctx.font = "11px system-ui, sans-serif"; ctx.textBaseline = "middle";
   for (const [k, p] of Object.entries(r.points)) {
-    const x = X(p.lon), y = Y(p.lat);
-    ctx.beginPath(); ctx.arc(x, y, k === "house" ? 5 : 3.5, 0, 7);
-    ctx.fillStyle = k === "house" ? "#ffffff" : "#9fe0ff"; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = "#111"; ctx.stroke();
-    ctx.fillStyle = "rgba(255,255,255,0.9)"; ctx.fillText(k === "house" ? "Figtree" : k, x + 7, y - 8);
+    const x = v.X(p.lon), y = v.Y(p.lat);
+    ctx.beginPath(); ctx.arc(x, y, k === "house" ? 5 : 3, 0, 7);
+    ctx.fillStyle = k === "house" ? "#ffffff" : "#d8f2ff"; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = "#111"; ctx.stroke();
+    if (k === "house") { ctx.fillStyle = "#fff"; ctx.font = "600 12px system-ui, sans-serif"; ctx.fillText("Figtree", x + 8, y - 9); ctx.font = "11px system-ui, sans-serif"; }
   }
   const mins = Math.round((new Date(st.t) - new Date(r.issued_at)) / 60000);
   $("#radar-time").textContent = `${fmtHour(st.t)} AST · +${mins} min`;
-  RADAR.geom = { W, H, cw, ch, nr, nc };
+  RADAR.geom = { W: v.W, H: v.H, cw: v.W / r.shape[1], ch: v.H / r.shape[0], nr: r.shape[0], nc: r.shape[1] };
 }
 function radarPlay(on) {
   RADAR.playing = on; $("#radar-play").textContent = on ? "Pause" : "Play";
@@ -846,9 +923,9 @@ $("#radar-box").addEventListener("pointermove", (ev) => {
   const rect = $("#radar").getBoundingClientRect();
   const c2 = Math.floor((ev.clientX - rect.left) / g.cw), a = Math.floor((ev.clientY - rect.top) / g.ch);
   if (a < 0 || a >= g.nr || c2 < 0 || c2 >= g.nc) { hideTip(); return; }
-  const st = r.steps[RADAR.i];
+  const st = r.steps[RADAR.i], p = st.prob[a][c2];
   showTip($("#radar-box"), ev.clientX - rect.left, ev.clientY - rect.top,
-    `<div style="font-weight:600">${esc(fmtHour(st.t))} AST</div>${pct(st.prob[a][c2])} chance of rain · ${fmt(st.rate[a][c2], 1)} mm/h expected`);
+    `<div style="font-weight:600">${esc(fmtHour(st.t))} AST</div>${pct(p)} chance of rain${p >= 0.04 ? ` · about ${fmt(st.rate[a][c2] / Math.max(p, 0.05), 1)} mm/h if it rains` : ""}`);
 });
 $("#radar-box").addEventListener("pointerleave", hideTip);
 function drawRadarHouse(r) {
@@ -1253,7 +1330,7 @@ async function load() {
     const [s, fc, rc, nc] = await Promise.all([getJSON("/api/summary"), getJSON("/api/forecast"), getJSON("/api/recent"), getJSON("/api/nowcast")]);
     drawSummary(s); LAST = { fc, rc, nc }; redraw();
     if (nc.enabled) getJSON("/api/satellite").then(drawSatellite).catch(() => {});
-    if (nc.enabled) getJSON("/api/radar").then(drawRadar).catch(e => { $("#radar-status").innerHTML = `<span class="muted">Synthetic radar unavailable: ${esc(e.message)}</span>`; });
+    if (nc.enabled) Promise.all([RADAR.geo ? RADAR.geo : getJSON("/api/geo").catch(() => null), getJSON("/api/radar")]).then(([g, r]) => { RADAR.geo = g; drawRadar(r); }).catch(e => { $("#radar-status").innerHTML = `<span class="muted">Synthetic radar unavailable: ${esc(e.message)}</span>`; });
     else $("#radar-card").classList.add("hidden");
     getJSON("/api/climate").then(drawClimate).catch(e => { $("#clim-verdict").innerHTML = `<span class="muted">Climate unavailable: ${esc(e.message)}</span>`; });
     getJSON("/api/gate").then(drawGate).catch(e => { $("#gate-verdict").innerHTML = `<span class="muted">Gate tracker unavailable: ${esc(e.message)}</span>`; });

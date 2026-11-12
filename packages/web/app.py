@@ -8,7 +8,7 @@ from importlib.resources import files
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
 
 from nevis_forecast.config import Settings
 
@@ -98,6 +98,13 @@ def create_app(settings: Settings, db, *, status_path: Path | None = None,
     def nowcast(request: Request, history_hours: int = Query(24, ge=1, le=168)):
         n = data.nowcast(history_hours)
         return pub.nowcast(n) if is_public(request) else n
+
+    geo_json = files("nevis_forecast.web").joinpath("nevis_geo.json").read_text(encoding="utf-8")
+
+    @app.get("/api/geo")
+    def geo():
+        """Nevis coastline (OpenStreetMap) and terrain (AWS Terrain Tiles), for the synthetic radar's map."""
+        return Response(geo_json, media_type="application/json", headers={"Cache-Control": "public, max-age=86400"})
 
     @app.get("/api/radar")
     def radar(request: Request):

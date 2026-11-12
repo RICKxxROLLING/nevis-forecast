@@ -488,13 +488,6 @@ class WebData:
 
     # -- synthetic radar ---------------------------------------------------------------
 
-    # Nevis coastline, approximate (lat, lon), clockwise from the north tip. For
-    # orientation only.
-    NEVIS_OUTLINE = [(17.207, -62.593), (17.200, -62.570), (17.185, -62.553), (17.165, -62.543),
-                     (17.140, -62.545), (17.118, -62.553), (17.100, -62.572), (17.095, -62.592),
-                     (17.105, -62.615), (17.125, -62.627), (17.150, -62.633), (17.175, -62.632),
-                     (17.195, -62.620), (17.207, -62.603)]
-
     def radar(self) -> dict:
         now = utcnow()
         if not self.nowcast_enabled or self.tiles is None or not self.s.nowcast.radar.enabled:
@@ -511,7 +504,7 @@ class WebData:
             "step_deg": step, "shape": list(r["prob"].shape[1:]), "step_minutes": r["step_minutes"],
             "steps": [{"t": _iso(t), "prob": np.round(r["prob"][k], 2).tolist(), "rate": np.round(r["rate"][k], 1).tolist()}
                       for k, t in enumerate(r["valid_end"])],
-            "points": self._points(), "outline": self.NEVIS_OUTLINE,
+            "points": self._points(),
             "label": ("Synthetic radar: not a measurement. Each square shows the nowcast's chance of rain in that "
                       "10 minutes: satellite, model background showers and showers carried in from the stations."),
         }
