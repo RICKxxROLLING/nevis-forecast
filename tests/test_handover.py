@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import numpy as np
+import pytest
 import pandas as pd
 
 from nevis_forecast.config import load_settings
@@ -115,3 +116,37 @@ def test_on_intervals_from_ha_states():
     ts = pd.to_datetime(["2027-01-01T00:00Z", "2027-01-01T01:00Z", "2027-01-01T03:00Z", "2027-01-01T05:00Z"])
     iv = on_intervals(pd.DataFrame({"ts": ts, "state": ["off", "on", "off", "on"]}))
     assert iv[0] == (ts[1], ts[2]) and iv[1][0] == ts[3]
+
+
+def test_rain_entities_have_no_device_class_so_ha_keeps_them_in_mm():
+    """With device_class precipitation, HA converts to the unit system
+    (inches at Figtree): seen live 2026-11-13. The contract is mm."""
+    ids = {c["default_entity_id"]: c for c in discovery_payloads(S).values()}
+    for e in ("sensor.nevis_expected_rain_3h", "sensor.nevis_forecast_rain_24h"):
+        assert "device_class" not in ids[e] and ids[e]["unit_of_measurement"] == "mm"
+        assert ids[e]["suggested_display_precision"] == 1
+
+
+def test_nowcast_status_entity():
+    ids = {c["default_entity_id"]: c for c in discovery_payloads(S).values()}
+    assert ids["sensor.nevis_nowcast_status"]["availability"] == [{"topic": "nevis/status"}]
+    assert build_state(result(), S, None, None, NOW)["state"]["nowcast_status"] == "running"
+    assert build_state(None, S, None, None, NOW)["state"]["nowcast_status"] == "starting"
+    stale = result()
+    stale.status = "stale"
+    assert build_state(stale, S, None, None, NOW)["state"]["nowcast_status"] == "stale"
+    import json
+
+    c = FakeClient()
+    pub = MqttPublisher(S, None, extras=lambda: (None, None, None), client=c)
+    pub.publish_nowcast(result(frame_age_min=5))
+    pub.tick(NOW + timedelta(minutes=40))
+    assert json.loads([p for t, p, _ in c.sent if t == "nevis/state"][-1])["nowcast_status"] == "stale"
+
+
+def test_readings_in_inches_are_converted_on_the_way_in():
+    from nevis_forecast.units import to_canonical
+
+    assert to_canonical("rain", "in", 0.031496062992126) == pytest.approx(0.8)
+    with pytest.raises(Exception):
+        to_canonical("rain", None, 1.0)          # an unknown unit is refused, never assumed mm

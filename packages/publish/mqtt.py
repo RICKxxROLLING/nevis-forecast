@@ -57,12 +57,17 @@ ENTITIES = (
     Entity("sensor", "rain_prob_1h", "Rain probability next 1 h", "rain_prob_1h", ("nowcast",), "%", None, "measurement", "mdi:weather-rainy", precision=0),
     Entity("sensor", "rain_prob_2h", "Rain probability next 2 h", "rain_prob_2h", ("nowcast",), "%", None, "measurement", "mdi:weather-rainy", precision=0),
     Entity("sensor", "rain_prob_3h", "Rain probability next 3 h", "rain_prob_3h", ("nowcast",), "%", None, "measurement", "mdi:weather-rainy", precision=0),
-    Entity("sensor", "expected_rain_3h", "Expected rain next 3 h", "expected_rain_3h", ("nowcast",), "mm", "precipitation", "measurement", precision=1),
+    # No "precipitation" device class on the rain entities: with it, HA
+    # converts the state to the unit system (inches at Figtree), and the
+    # contract is that these states are millimetres.
+    Entity("sensor", "expected_rain_3h", "Expected rain next 3 h", "expected_rain_3h", ("nowcast",), "mm", None, "measurement", "mdi:weather-pouring", precision=1),
     Entity("sensor", "expected_catch_3h", "Expected cistern catch next 3 h", "expected_catch_3h", ("nowcast", "catch"), "gal", None, "measurement", "mdi:water-plus", precision=0),
     Entity("binary_sensor", "rain_imminent", "Rain imminent", "rain_imminent", ("nowcast",), None, "moisture"),
-    Entity("sensor", "forecast_rain_24h", "Forecast rain next 24 h", "forecast_rain_24h", ("models",), "mm", "precipitation", "measurement", precision=1),
+    Entity("sensor", "forecast_rain_24h", "Forecast rain next 24 h", "forecast_rain_24h", ("models",), "mm", None, "measurement", "mdi:weather-pouring", precision=1),
     Entity("sensor", "nowcast_age", "Nowcast age", "nowcast_age", (), "min", "duration", "measurement", "mdi:timer-sand", True, precision=0),
     Entity("sensor", "catchment_ratio", "Catchment ratio", "catchment_ratio", ("catch",), "gal/in", None, "measurement", "mdi:home-roof", True, precision=0),
+    # running | stale | error | starting. Only the last will takes it away.
+    Entity("sensor", "nowcast_status", "Nowcast status", "nowcast_status", (), icon="mdi:satellite-variant", diagnostic=True),
     Entity("sensor", "forecast_24h_mode", "Forecast 24 h mode", "forecast_24h_mode", ("models",), icon="mdi:tune-variant", diagnostic=True),
     Entity("sensor", "nowcast_skill", "Nowcast skill 1 h vs persistence", "nowcast_skill", ("skill",), "%", None, "measurement", "mdi:bullseye-arrow", True, precision=0),
 )
@@ -86,6 +91,8 @@ def build_state(res: NowcastResult | None, settings: Settings, catch_gal_per_in:
         st["nowcast_age"] = round((now - res.frame_time).total_seconds() / 60)
     else:
         st["nowcast_age"] = None
+    st["nowcast_status"] = ("starting" if res is None else "running" if res.status in ("ok", "dry")
+                            else "stale" if res.status == "stale" else "error")
     if nowcast_ok:
         w = {h: res.window("house", now, h, thr) for h in (1, 2, 3)}
         if any(v is None for v in w.values()):
@@ -242,6 +249,7 @@ class MqttPublisher:
         p["state"]["updated_at"] = now.isoformat()
         if age > self.s.nowcast.max_frame_age_minutes:
             p["layers"]["nowcast"] = False
+            p["state"]["nowcast_status"] = "stale"
         self._last_payload = p
         self._send(p)
 

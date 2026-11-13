@@ -200,6 +200,17 @@ class Ingestor:
         end = utcnow()
         start = end - timedelta(days=days)
         meta = self.db.series_meta(self.ha.source_name).set_index("key")
+        # Configured but never seen in HA (wrong ID, device adopted under
+        # another name): say so loudly rather than quietly finding no storms.
+        absent = [k for k in list(CATCHMENT_KEYS) + list(self.s.catchment.exclude_when_on)
+                  if k in {e.key for e in self.ha.entities} and k not in meta.index]
+        if absent:
+            ids = {e.key: e.entity_id for e in self.ha.entities}
+            log.error("catchment: configured entities have no data in HA: %s. Check the IDs with "
+                      "`nevis check-entities`.", ", ".join(f"{k} ({ids[k]})" for k in absent))
+            if any(k in CATCHMENT_KEYS for k in absent):
+                return catch.Estimate(None, 0, None, None,
+                                      "skipped: no data from " + ", ".join(ids[k] for k in absent if k in CATCHMENT_KEYS))
 
         def canon(key: str) -> pd.Series:
             df = self.db.load_observations(self.ha.source_name, key, start, end).dropna(subset=["value"])
