@@ -116,7 +116,9 @@ class Service:
             self._record("ha_live", False, str(e))
             ingestor = None
 
-        sched = AsyncIOScheduler(timezone="UTC")
+        # A start-up run queued before the scheduler starts must not be dropped
+        # as "missed" when start-up takes more than the default 1 s grace.
+        sched = AsyncIOScheduler(timezone="UTC", job_defaults={"misfire_grace_time": 600, "coalesce": True})
         sched.add_job(self._job, "cron", minute=self.s.open_meteo.fetch_minute,
                       args=["forecasts", log_forecasts, self.s, self.db], id="forecasts")
         # One round at start too, so a fresh deploy is visibly working within
