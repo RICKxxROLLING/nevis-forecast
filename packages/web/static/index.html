@@ -190,7 +190,7 @@ footer { color: var(--muted); font-size: 12px; margin-top: 20px; }
   <section class="card" aria-labelledby="h-conv">
     <div class="row">
       <div><h2 id="h-conv">Run-to-run convergence</h2>
-        <p class="sub" style="margin:0">How each model's total for one local day has changed with every hourly fetch over the last 3 days. Flat lines mean the model has settled; swings mean it's still changing its mind.</p></div>
+        <p class="sub" style="margin:0">How each model's total for the chosen day has changed with every hourly fetch, counting down to the day (shaded: the day under way). Flat lines mean the model has settled; swings mean it's still changing its mind.</p></div>
       <div class="seg" role="group" aria-label="Day" id="conv-days"></div>
     </div>
     <p class="skill" id="conv-verdict"></p>
@@ -501,38 +501,44 @@ function drawConvergence(cv) {
   c.innerHTML = "";
   const W = c.clientWidth || 800, H = 220, m = { l: 36, r: 8, t: 8, b: 26 };
   const iw = W - m.l - m.r, ih = H - m.t - m.b;
-  const t1 = new Date(cv.generated_at).getTime(), t0 = t1 - cv.history_hours * 3600e3;
-  const x = (t) => m.l + (new Date(t).getTime() - t0) / (t1 - t0) * iw;
+  // x: hours before the day starts (a countdown), so each day has its own
+  // span: today runs into negative hours, later days stop further out.
+  const now = new Date(cv.generated_at).getTime(), ds = new Date(d.start).getTime(), de = new Date(d.end).getTime();
+  const lead = (t) => (ds - new Date(t).getTime()) / 3600e3;
+  const firstLead = Math.max(...all.map(p => lead(p.t)));
+  const Lmax = Math.max(Math.ceil(firstLead / 6) * 6, lead(now) + 6, 6);
+  const Lmin = Math.min(lead(now), Lmax - 6);
+  const x = (L) => m.l + (Lmax - L) / (Lmax - Lmin) * iw;
   const yMax = niceMax(Math.max(1, ...all.map(p => p.mm ?? 0)));
   const y = (v) => m.t + ih - (v / yMax) * ih;
-  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": "Forecast total for the day by run time" }, c);
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": "Forecast total for the day, by hours before the day starts" }, c);
   const g = el("g", { class: "grid" }, svg);
   for (const tk of ticks(yMax)) {
     if (tk > 0) el("line", { x1: m.l, x2: W - m.r, y1: y(tk), y2: y(tk) }, g);
     el("text", { x: m.l - 6, y: y(tk) + 4, "text-anchor": "end" }, svg).textContent = tk;
   }
-  // Day boundaries along the run-time axis, labelled by local day.
+  // The day itself (lead below 0) is shaded: runs there are forecasts made
+  // while the day was already under way.
+  if (Lmin < 0) el("rect", { x: x(0), y: m.t, width: W - m.r - x(0), height: ih, fill: "var(--wash)" }, svg);
+  const step = (Lmax - Lmin) > 60 ? 24 : 12;
   let lastX = -1e9;
-  for (let t = t0 - (t0 % 3600e3); t <= t1; t += 3600e3) {
-    const iso = new Date(t).toISOString();
-    if (localHour(iso) !== 0) continue;
-    const px = x(iso);
+  for (let L = Math.floor(Lmax / step) * step; L >= Lmin; L -= step) {
+    const px = x(L);
     el("line", { x1: px, x2: px, y1: m.t, y2: m.t + ih }, g);
-    if (px - lastX > 60) { el("text", { x: px + 4, y: H - 8 }, svg).textContent = fmtDayShort(iso); lastX = px; }
+    const lab = L === 0 ? "day starts" : L > 0 ? `${L} h before` : `${-L} h in`;
+    if (px - lastX > lab.length * 6 + 10 && px < W - m.r - 20) { el("text", { x: px + 4, y: H - 8 }, svg).textContent = lab; lastX = px; }
   }
-  // Target day ending inside the window: mark it, nothing after it is a forecast.
-  const de = new Date(d.end).getTime();
-  if (de < t1) el("rect", { x: x(d.end), y: m.t, width: W - m.r - x(d.end), height: ih, fill: "var(--wash)" }, svg);
   el("line", { class: "baseline", x1: m.l, x2: W - m.r, y1: y(0), y2: y(0) }, svg);
+  const Lend = Math.max(Lmin, lead(Math.min(now, de)));
   models.forEach((mo, mi) => {
     const pts = d.models[mo].points.filter(p => p.mm != null);
     if (!pts.length) return;
     let dd = "";
     pts.forEach((p, k) => {
-      const px = x(p.t).toFixed(1), py = y(p.mm).toFixed(1);
+      const px = x(lead(p.t)).toFixed(1), py = y(p.mm).toFixed(1);
       dd += k === 0 ? `M${px},${py}` : `H${px}V${py}`;
     });
-    dd += `H${x(new Date(Math.min(t1, de)).toISOString()).toFixed(1)}`;
+    dd += `H${x(Lend).toFixed(1)}`;
     el("path", { d: dd, fill: "none", stroke: color(mi), "stroke-width": 2, "stroke-linejoin": "round" }, svg);
   });
   const cross = el("line", { y1: m.t, y2: m.t + ih, stroke: "var(--axis)", visibility: "hidden" }, svg);
@@ -540,7 +546,8 @@ function drawConvergence(cv) {
   hit.addEventListener("pointermove", (ev) => {
     const r = svg.getBoundingClientRect();
     const px = (ev.clientX - r.left) * (W / r.width);
-    const t = t0 + (px - m.l) / iw * (t1 - t0);
+    const L = Lmax - (px - m.l) / iw * (Lmax - Lmin);
+    const t = ds - L * 3600e3;
     cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("visibility", "visible");
     let rows = "";
     models.forEach((mo, mi) => {
@@ -548,7 +555,8 @@ function drawConvergence(cv) {
       const v = pts.length ? pts[pts.length - 1].mm : null;
       rows += `<tr><td><span class="k" style="background:${color(mi)}"></span>${esc(modelName(mo))}</td><td class="n">${fmt(v, 1)} mm</td></tr>`;
     });
-    showTip(c, px * (r.width / W), ev.clientY - r.top, `<div style="font-weight:600;margin-bottom:4px">Forecast as of ${esc(fmtHour(new Date(t).toISOString()))} AST</div><table>${rows}</table>`);
+    const when = L >= 0 ? `${Math.round(L)} h before the day` : `${Math.round(-L)} h into the day`;
+    showTip(c, px * (r.width / W), ev.clientY - r.top, `<div style="font-weight:600;margin-bottom:4px">Forecast as of ${esc(fmtHour(new Date(t).toISOString()))} AST</div><div class="muted" style="margin-bottom:4px">${when}</div><table>${rows}</table>`);
   });
   hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
   const sgn = (v) => v == null ? "—" : Math.abs(v) < 0.05 ? "0.0" : (v > 0 ? "+" : "") + fmt(v, 1);
