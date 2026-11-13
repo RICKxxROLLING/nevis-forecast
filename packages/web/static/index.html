@@ -1102,6 +1102,11 @@ function layerLines(ly) {
   } else {
     out.push(`<strong>Station nearcast:</strong> <span class="muted">not available${nc.detail ? ` (${esc(nc.detail)})` : ""}.</span>`);
   }
+  const tr = ly.terrain && ly.terrain.house;
+  if (tr && tr.height_m != null) {
+    const side = tr.uplift_ms > 0.15 ? "on the windward side" : tr.uplift_ms < -0.15 ? "in the lee" : "on fairly level ground for this wind";
+    out.push(`<strong>Terrain:</strong> the house is at ${tr.height_m} m ${side}, so warm showers are ×${fmt(tr.factor, 2)} as likely as over open ground.`);
+  }
   if (st) out.push(`<span class="muted">Showers steered from the ${COMPASS_WORD[compass(st.from_deg)] || compass(st.from_deg)} at ${Math.round(st.speed_kmh)} km/h (${esc(st.source)}).</span>`);
   return out;
 }

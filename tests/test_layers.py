@@ -364,3 +364,31 @@ def test_geo_is_the_real_island(tmp_path):
     e = np.array(g["terrain"]["elevation_m"])
     assert 900 < e.max() < 1000                                                   # Nevis Peak, 985 m
     assert "OpenStreetMap" in g["source"]["coast"]
+
+
+# -- terrain ------------------------------------------------------------------------
+
+def test_terrain_lifts_windward_slopes_and_shadows_the_lee():
+    from nevis_forecast.config import Terrain
+    from nevis_forecast.nowcast import terrain as tr
+
+    t = Terrain()
+    east = (-25.0, 0.0)                                   # trades from the east
+    windward = tr.factor(17.135, -62.585, east, t)        # Pond Hill, east of the summit
+    lee = tr.factor(17.137, -62.622, east, t)             # Charlestown, west coast
+    sea = tr.factor(17.10, -62.50, east, t)
+    assert windward["factor"] > 1.3 and windward["uplift_ms"] > 0
+    assert lee["factor"] < 0.8 and lee["uplift_ms"] < 0
+    assert sea["factor"] == 1.0
+    # Wind from the west: Charlestown's lee shadow goes away.
+    assert tr.factor(17.137, -62.622, (25.0, 0.0), t)["factor"] > lee["factor"] + 0.3
+    assert t.factor_min <= tr.factor(17.15, -62.58, east, t)["factor"] <= t.factor_max
+
+
+def test_terrain_shows_in_the_stored_layers(tmp_path, ir):
+    now = ir[-1][0] + timedelta(minutes=8)
+    db = LayerDB(now)
+    job = _job(tmp_path, db, Clock(now))
+    job.run_once()
+    t = db.runs[-1][0]["layers"]["terrain"]
+    assert set(t["points"]) == set(job.points) and t["version"] == S.nowcast.terrain.version

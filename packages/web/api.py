@@ -76,6 +76,8 @@ def _layers_summary(layers: dict | None) -> dict | None:
     if not layers:
         return None
     out = {k: layers.get(k) for k in ("low_cloud", "steering", "version")}
+    t = layers.get("terrain") or {}
+    out["terrain"] = {"house": (t.get("points") or {}).get("house"), "error": t.get("error")} if t else None
     bg = layers.get("background") or {}
     out["background"] = {"status": bg.get("status"), "n_models": bg.get("n_models"),
                          "house": (bg.get("points") or {}).get("house"), "detail": bg.get("detail")}
@@ -506,7 +508,8 @@ class WebData:
                       for k, t in enumerate(r["valid_end"])],
             "points": self._points(),
             "label": ("Synthetic radar: not a measurement. Each square shows the nowcast's chance of rain in that "
-                      "10 minutes: satellite, model background showers and showers carried in from the stations."),
+                      "10 minutes: satellite, model background showers and showers carried in from the stations, "
+                      "the last two strengthened on windward slopes and high ground and weakened in the lee."),
         }
 
     # -- multi-year climate -----------------------------------------------------------

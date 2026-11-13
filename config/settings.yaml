@@ -291,6 +291,15 @@ nowcast:
     hit_probability: 0.7
     duration_minutes: 20
     wind_to_steering: 1.4
+  # Terrain: warm showers are more likely on windward slopes and high ground
+  # and less in the lee (f = exp(0.6 * height km + 0.8 * upslope m/s),
+  # clipped 0.4-2.5). Starting guesses for the Tempest to calibrate.
+  terrain:
+    enabled: true
+    version: oro-v1
+    height_gain_per_km: 0.6
+    uplift_gain_per_ms: 0.8
+    drift_minutes: 6
   # Synthetic radar: the nowcast's chance of rain on a ~1 km grid over Nevis,
   # every 10 min for 3.5 h (all three layers). A map of the forecast, not a
   # measurement.

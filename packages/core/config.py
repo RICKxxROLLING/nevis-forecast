@@ -285,6 +285,22 @@ class Nearcast(BaseModel):
     wind_to_steering: float = 1.4
 
 
+class Terrain(BaseModel):
+    """Windward lift, lee rain shadow and height, applied to the warm-shower
+    layers (see nowcast/terrain.py). Starting guesses."""
+
+    enabled: bool = True
+    version: str = "oro-v1"
+    # f = exp(height_gain · km + uplift_gain · upslope m/s), clipped.
+    height_gain_per_km: float = 0.6
+    uplift_gain_per_ms: float = 0.8
+    # Rain formed over a slope lands this many minutes of wind downwind.
+    drift_minutes: float = 6.0
+    smooth_km: float = 1.0
+    factor_min: float = 0.4
+    factor_max: float = 2.5
+
+
 class Radar(BaseModel):
     """The synthetic radar: the nowcast's chance of rain on a ~1 km grid
     over Nevis, every 10 min for 3.5 h. Not a radar; a map of the forecast."""
@@ -318,6 +334,7 @@ class NowcastParams(BaseModel):
     background: Background = Field(default_factory=Background)
     nearcast: Nearcast = Field(default_factory=Nearcast)
     radar: Radar = Field(default_factory=Radar)
+    terrain: Terrain = Field(default_factory=Terrain)
 
 
 class Climate(BaseModel):

@@ -25,6 +25,7 @@ from nevis_forecast.timeutil import utcnow
 from . import background as bgmod
 from . import lowcloud
 from . import nearcast as ncmod
+from . import terrain as terr
 from .engine import NowcastResult, compute
 
 log = logging.getLogger(__name__)
@@ -297,7 +298,7 @@ class NowcastJob:
         bg, nc = p.background, p.nearcast
         if not (bg.enabled or nc.enabled) or not res.valid_end:
             return
-        layers: dict = {"version": f"{bg.version}+{nc.version}"}
+        layers: dict = {"version": f"{bg.version}+{nc.version}" + (f"+{p.terrain.version}" if p.terrain.enabled else "")}
         rng = np.random.default_rng(int(res.frame_time.timestamp()) // 60 + 7)
         lcs = self.low_cloud_fields(frames) if frames else []
         latest = lcs[-1] if lcs else None
@@ -340,14 +341,6 @@ class NowcastJob:
                 steer, how = mv, f"low-cloud motion (agrees with {how})"
             else:
                 layers["low_cloud_motion_rejected"] = {"east_kmh": round(mv[0], 1), "north_kmh": round(mv[1], 1)}
-        frm = (math.degrees(math.atan2(-steer[0], -steer[1])) + 360) % 360
-        layers["steering"] = {"source": how, "speed_kmh": round(math.hypot(*steer), 1), "from_deg": round(frm)}
-
-        sat = res.points
-        combined = {n: m.copy() for n, m in sat.items()}
-        taus = np.array([max((ve - timedelta(minutes=res.step_minutes / 2) - now).total_seconds() / 3600, 0.0)
-                         for ve in res.valid_end])
-
         rpts: dict[str, tuple[float, float]] = {}
         rcells: dict[str, tuple[int, int]] = {}
         if res.radar is not None and res.radar_grid is not None:
@@ -356,6 +349,27 @@ class NowcastJob:
                 for j, lo in enumerate(rg.lons):
                     rpts[f"r{i}_{j}"] = (float(la), float(lo))
                     rcells[f"r{i}_{j}"] = (i, j)
+        frm = (math.degrees(math.atan2(-steer[0], -steer[1])) + 360) % 360
+        layers["steering"] = {"source": how, "speed_kmh": round(math.hypot(*steer), 1), "from_deg": round(frm)}
+
+        # Terrain: one factor per point and radar square for this steering.
+        tp = p.terrain
+        tf: dict[str, float] = {}
+        if tp.enabled:
+            try:
+                for name, (lat, lon) in list(self.points.items()) + list(rpts.items()):
+                    tf[name] = terr.factor(lat, lon, steer, tp)["factor"]
+                parts = {n: terr.factor(*self.points[n], steer, tp) for n in self.points}
+                layers["terrain"] = {"version": tp.version, "points": parts}
+            except Exception as e:
+                log.warning("terrain factors unavailable: %s", e)
+                tf, layers["terrain"] = {}, {"error": str(e)}
+
+        sat = res.points
+        combined = {n: m.copy() for n, m in sat.items()}
+        taus = np.array([max((ve - timedelta(minutes=res.step_minutes / 2) - now).total_seconds() / 3600, 0.0)
+                         for ve in res.valid_end])
+
         radar = res.radar.copy() if res.radar is not None else None
 
         if bg.enabled:
@@ -365,8 +379,9 @@ class NowcastJob:
                     cover = (lowcloud.coverage_along(latest.field, self.grid, lat, lon, steer[0], steer[1], taus,
                                                      bg.radius_km)
                              if latest is not None else np.full(len(taus), np.nan))
-                    sh, _ = bgmod.showers(res.valid_end, res.step_minutes, hours, bgmod.multiplier(cover, bg), bg,
-                                          p.members, rng)
+                    sh, _ = bgmod.showers(res.valid_end, res.step_minutes, hours,
+                                          bgmod.multiplier(cover, bg) * tf.get(name, 1.0), bg, p.members, rng,
+                                          size_factor=np.sqrt(tf.get(name, 1.0)))
                     i, j = rcells[name]
                     radar[:, :, i, j] = np.maximum(radar[:, :, i, j], sh)
                 if hours:
@@ -375,8 +390,9 @@ class NowcastJob:
                         cover = (lowcloud.coverage_along(latest.field, self.grid, lat, lon, steer[0], steer[1], taus,
                                                          bg.radius_km)
                                  if latest is not None else np.full(len(taus), np.nan))
-                        mult = bgmod.multiplier(cover, bg)
-                        sh, diag = bgmod.showers(res.valid_end, res.step_minutes, hours, mult, bg, p.members, rng)
+                        mult = bgmod.multiplier(cover, bg) * tf.get(name, 1.0)
+                        sh, diag = bgmod.showers(res.valid_end, res.step_minutes, hours, mult, bg, p.members, rng,
+                                                 size_factor=np.sqrt(tf.get(name, 1.0)))
                         combined[name] = np.maximum(combined[name], sh)
                         bgl["points"][name] = diag
                     layers["background"] = bgl
@@ -392,13 +408,13 @@ class NowcastJob:
                 near, diag = ncmod.showers(self.points, raining, steer, res.valid_end, res.step_minutes, now, nc,
                                            p.members, rng)
                 for name, m in near.items():
-                    combined[name] = np.maximum(combined[name], m)
+                    combined[name] = np.maximum(combined[name], m * tf.get(name, 1.0))
                 if rpts:
                     rnear, _ = ncmod.showers(rpts, raining, steer, res.valid_end, res.step_minutes, now, nc,
                                              p.members, rng)
                     for name, m in rnear.items():
                         i, j = rcells[name]
-                        radar[:, :, i, j] = np.maximum(radar[:, :, i, j], m)
+                        radar[:, :, i, j] = np.maximum(radar[:, :, i, j], m * tf.get(name, 1.0))
                 layers["nearcast"] = {"status": "ok", "arrivals": diag, "raining": [
                     {"station": r.name, "rain_mm": round(r.rain_mm, 2), "last": r.last.isoformat()} for r in raining]}
             except Exception as e:

@@ -98,7 +98,8 @@ def multiplier(cover: np.ndarray, bg: Background) -> np.ndarray:
 
 
 def showers(valid_end: list[datetime], step_minutes: int, hours: list[ModelHour], mult: np.ndarray,
-            bg: Background, members: int, rng: np.random.Generator) -> tuple[np.ndarray, list[dict]]:
+            bg: Background, members: int, rng: np.random.Generator, size_factor: float = 1.0
+            ) -> tuple[np.ndarray, list[dict]]:
     """(members × steps) shower rain in mm per step, and per-hour diagnostics."""
     n = len(valid_end)
     out = np.zeros((members, n), dtype="float32")
@@ -121,7 +122,7 @@ def showers(valid_end: list[datetime], step_minutes: int, hours: list[ModelHour]
                      "chance": round(q_eff, 3), "shower_mm": round(mh.shower_mm, 2), "n_models": mh.n_models})
         hit = rng.random(members) < q_eff
         for k in np.flatnonzero(hit):
-            amount = mh.shower_mm * float(rng.lognormal(0.0, 0.5))
+            amount = mh.shower_mm * size_factor * float(rng.lognormal(0.0, 0.5))
             start = int(rng.integers(0, len(idx)))
             span = [j for j in (idx[start], idx[start] + 1) if j < n]
             for j in span:

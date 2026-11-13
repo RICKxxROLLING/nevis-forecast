@@ -82,6 +82,11 @@ The IR proxy is blind to trade-wind showers, so three layers sit on top of it. E
 - **Order:** the stations' measured wind, then the models' 10 m wind, then the climatological trades (from 85° at 25 km/h). Surface winds are scaled ×1.4 to cloud level.
 - **The low cloud's own motion** is used only when it agrees within 60°, because tracking sparse cumulus is noisy. On 11 Nov it said "toward the east", which was wrong.
 
+**Terrain.** The model background and station nearcast are scaled at each point and radar square by `exp(0.6 · height km + 0.8 · upslope m/s)`, clipped to 0.4–2.5.
+- **Upslope speed** is the steering wind times the terrain slope (shipped elevation, smoothed to ~1 km), taken ~6 min upwind, because rain formed over a slope lands a little downwind.
+- **For easterly trades** it comes out at ×2–2.5 over the windward heights and around Pond Hill, ×0.6 on the lee coast at Charlestown and Paradise, and ×1 at sea.
+- **The satellite layer is not scaled.** The weekly "satellite only" score shows whether all this helps.
+
 **Synthetic radar.** Each current run also produces the whole ensemble on a ~1 km grid over Nevis (16 × 16 squares, 17.08–17.23 °N, 62.67–62.52 °W):
 - the satellite field is sampled there, and the model background and station nearcast are run for every square;
 - the page animates each square's chance of rain (≥ 0.05 mm in that 10 min) over 3.5 h, with a chart of the house's square, and hovering a square shows its chance and expected rate;
