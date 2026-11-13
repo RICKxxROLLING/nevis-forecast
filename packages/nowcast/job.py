@@ -228,6 +228,7 @@ class NowcastJob:
         p = self.s.nowcast
         vis_all = (self.vis_tiles.recent(frames[0][0] - timedelta(minutes=10), frames[-1][0] + timedelta(minutes=10))
                    if frames and self.s.goes.visible.enabled else [])
+        vis_all = [x for x in vis_all if x[1].shape == self.vis_grid.shape]   # tiles from an older strip
         out = []
         for t, tb in frames[-3:]:
             vis = None

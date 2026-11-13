@@ -1239,7 +1239,7 @@ function drawSatellite(sat) {
     const [vh, vw] = sat.visible.shape;
     const vlut = new Array(256);
     for (let k = 0; k < 255; k++) { const g = Math.round(12 + 243 * k / 254); vlut[k] = [g, g, g]; }
-    vlut[255] = [60, 0, 60];
+    vlut[255] = [26, 26, 25];   // no data: page-dark, never a colour
     SAT.vis = { bounds: sat.visible.bounds, shape: sat.visible.shape, frames: sat.visible.frames, imgs: satImages(sat.visible.frames, vw, vh, vlut) };
   }
   $("#sat-mode").classList.toggle("hidden", !SAT.vis);

@@ -473,6 +473,7 @@ class WebData:
         if v.enabled and self.vis_tiles is not None:
             vf = self.vis_tiles.recent(now - timedelta(minutes=minutes), now)
             if vf:
+                vf = [x for x in vf if x[1].shape == vf[-1][1].shape]   # skip tiles from an older strip
                 venc = []
                 for t, refl in vf:
                     # Square-root stretch: the sea is dark, cumulus bright.

@@ -85,3 +85,13 @@ def test_tiles_roundtrip_and_prune(tmp_path):
     assert store.prune(14, now=fr.time + timedelta(days=13)) == 0
     assert store.prune(14, now=fr.time + timedelta(days=16)) == 1
     assert store.recent(fr.time - timedelta(days=1), fr.time + timedelta(days=1)) == []
+
+
+def test_pixels_beyond_a_sector_edge_are_missing_not_smeared():
+    from nevis_forecast.goes.geo import Subset, resample
+
+    block = np.arange(20, dtype="float64").reshape(4, 5)
+    rows = np.array([[1.0, 1.0, 1.0]])
+    cols = np.array([[1.0, 4.0, 7.0]])       # last target is 3 columns past the block's edge
+    out = resample(block, Subset(0, 4, 0, 5, rows, cols))
+    assert out[0, 0] == 6 and out[0, 1] == 9 and np.isnan(out[0, 2])

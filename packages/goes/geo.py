@@ -160,7 +160,11 @@ def resample(block: np.ndarray, sub: Subset) -> np.ndarray:
     coords = np.stack([sub.rows_f, sub.cols_f])
     val = map_coordinates(filled, coords, order=1, mode="nearest")
     w = map_coordinates(good.astype("float64"), coords, order=1, mode="nearest")
-    out = np.where(w > 0.999, val, np.nan)
+    # Target pixels beyond the file's edge (a sector such as CONUS ends
+    # inside the domain) are missing, not the edge column repeated.
+    h, wd = block.shape
+    outside = (sub.rows_f < -0.5) | (sub.rows_f > h - 0.5) | (sub.cols_f < -0.5) | (sub.cols_f > wd - 0.5)
+    out = np.where((w > 0.999) & ~outside, val, np.nan)
     return out.astype("float32")
 
 

@@ -213,8 +213,10 @@ class Visible(BaseModel):
     enabled: bool = True
     product: str = "ABI-L2-CMIPC"
     band: int = 2
-    # Nevis and ~170 km of the water upwind (east), 1 km pixels.
-    domain: Domain = Domain(lat_min=16.85, lat_max=17.45, lon_min=-63.0, lon_max=-61.0, step_deg=0.01)
+    # Nevis and ~90 km of the water upwind (east), 1 km pixels. The CONUS
+    # sector ends at ~61.7 W here (measured 2026-11-13), so the strip stops
+    # at 61.75 W; the IR low-cloud test covers the sea beyond.
+    domain: Domain = Domain(lat_min=16.85, lat_max=17.45, lon_min=-63.0, lon_max=-61.75, step_deg=0.01)
     cadence_minutes: int = 10
     max_bytes_per_frame: int = 4_000_000
     # Fetch and use only while the sun is at least this high over Nevis.

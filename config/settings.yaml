@@ -259,7 +259,8 @@ goes:
     enabled: true
     product: ABI-L2-CMIPC
     band: 2
-    domain: {lat_min: 16.85, lat_max: 17.45, lon_min: -63.0, lon_max: -61.0, step_deg: 0.01}
+    # The CONUS sector ends at ~61.7 W here: stop just inside it.
+    domain: {lat_min: 16.85, lat_max: 17.45, lon_min: -63.0, lon_max: -61.75, step_deg: 0.01}
     cadence_minutes: 10
     max_bytes_per_frame: 4000000
     min_sun_elevation_deg: 12
