@@ -25,6 +25,7 @@ from nevis_forecast.obs.ingest import catchment_missing_keys
 from nevis_forecast.obs.series import covered_seconds
 from nevis_forecast.timeutil import utcnow
 from nevis_forecast.verify.report import load_nowcast, score_window
+from nevis_forecast.verify import calibrate
 from nevis_forecast.verify.scores import brier_skill
 
 log = logging.getLogger(__name__)
@@ -388,6 +389,7 @@ class WebData:
                      and latest["frame_age_min"] <= self.s.nowcast.max_frame_age_minutes)
             latest["current"] = run["status"] in ("ok", "dry") and fresh
             if latest["current"]:
+                cal = calibrate.active(self.db) if hasattr(self.db, "latest_calibrations") else {}
                 for name in out["points"]:
                     pts = self.db.nowcast_points(name, run["issued_at"], run["issued_at"])
                     if pts.empty:
@@ -400,7 +402,9 @@ class WebData:
                         w = window_stats(ve, np.asarray(r["member_mm"], dtype="float64"), int(r["step_minutes"]),
                                          now, hrs, thr)
                         if w:
-                            x = {"hours": hrs, "prob": _num(w["prob"], 3), "mean_mm": _num(w["mean_mm"], 2),
+                            x = {"hours": hrs, "prob": _num(calibrate.apply(w["prob"], cal.get(hrs)), 3),
+                                 "prob_raw": _num(w["prob"], 3), "calibrated": hrs in cal,
+                                 "mean_mm": _num(w["mean_mm"], 2),
                                  "p10_mm": _num(w["p10_mm"], 2), "p90_mm": _num(w["p90_mm"], 2),
                                  "prob_satellite": None}
                             if sat is not None:
@@ -487,6 +491,27 @@ class WebData:
             "frames": enc, "points": self._points(),
             "motion": {"frame_time": _iso(mo["frame_time"]) if mo else None, "arrows_kmh": arrows},
         }
+
+    # -- calibration -------------------------------------------------------------------
+
+    def calibration(self) -> dict:
+        c = self.s.verification.calibration
+        if not c.enabled:
+            return {"status": "disabled"}
+        rows = self.db.latest_calibrations() if hasattr(self.db, "latest_calibrations") else []
+        if not rows:
+            return {"status": "not run yet", "require_key": c.require_key}
+        wins = []
+        for r in sorted(rows, key=lambda r: r["window_h"]):
+            d = r.get("detail") or {}
+            wins.append({"hours": r["window_h"], "adopted": r["adopted"], "n": r["n"], "n_wet": r["n_wet"],
+                         "params": r.get("params"), "brier_raw": r.get("brier_raw"),
+                         "brier_calibrated": r.get("brier_calibrated"), "reason": d.get("reason"),
+                         "fitted_at": _iso(r["fitted_at"])})
+        gate = ((rows[0].get("detail") or {}).get("gate")) or {}
+        return {"status": "active" if any(w["adopted"] for w in wins) else "waiting" if not gate.get("open") else "not adopted",
+                "method": c.version, "require_key": c.require_key, "lookback_days": c.lookback_days,
+                "gate": gate, "windows": wins}
 
     # -- synthetic radar ---------------------------------------------------------------
 

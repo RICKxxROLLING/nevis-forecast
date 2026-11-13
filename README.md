@@ -94,6 +94,15 @@ The IR proxy is blind to trade-wind showers, so three layers sit on top of it. E
 
 `/api/radar` serves it, from `radar_latest.npz` in the tiles folder.
 
+**Auto-calibration** (`verify/calibrate.py`, daily at 05:30 UTC):
+- **What it does:** corrects the nowcast's 1, 2 and 3 h rain chances against what actually fell, with a two-parameter logistic map (Platt scaling) fitted on the last 90 days. It corrects the net effect of all the layers; their settings stay as configured.
+- **The gate:** it is **off until all three hold**:
+  - the scored gauge is the house's own (`rain_today`, the Tempest), never a station kilometres away;
+  - there are ≥ 500 complete hourly cases;
+  - there are ≥ 40 rainy hours.
+- **Adoption:** a fit is used only if it beats the uncorrected chances on the newest third of the cases, which it wasn't fitted on. A later fit that fails its check switches that window off again.
+- **Where it shows:** every fit is stored in `calibration_fit`. The page shows the gate's progress, then the fit; Home Assistant gets the corrected chances, with the state in the `calibration` attribute.
+
 **Every number above is an uncalibrated starting guess,** set in `nowcast.background` and `nowcast.nearcast`. The Tempest and the weekly scores will tune them.
 
 - **The HRIT seam (§9):** `FrameSource` has an S3 implementation and a local-directory one. The local one reads the test fixtures today and can read HRIT-received files later.

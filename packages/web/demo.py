@@ -212,6 +212,15 @@ class DemoDatabase:
     def latest_catchment(self):
         return None
 
+    def latest_calibrations(self):
+        gate = {"open": False, "scored_key": "pws_rain_today", "items": [
+            {"name": "house gauge (rain_today) is the scored gauge", "have": 0, "need": 1},
+            {"name": "complete hourly cases", "have": 212, "need": 500},
+            {"name": "rainy hours", "have": 9, "need": 40}]}
+        return [{"window_h": h, "adopted": False, "n": 212, "n_wet": 9, "params": None, "brier_raw": None,
+                 "brier_calibrated": None, "fitted_at": self.now.to_pydatetime(),
+                 "detail": {"reason": "waiting for verification data", "gate": gate}} for h in (1, 2, 3)]
+
     # -- climate stand-ins: a synthetic 1991– daily record with a dry 2026 ----------
 
     def load_climate_daily(self, source):

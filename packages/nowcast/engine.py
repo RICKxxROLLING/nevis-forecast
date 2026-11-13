@@ -58,6 +58,8 @@ class NowcastResult:
     layers: dict = field(default_factory=dict)
     # synthetic radar: (members × steps × rows × cols) rain in mm per step on
     # the radar grid; satellite part from compute(), layers added by the job
+    # adopted calibration per window (hours → {a, b}); empty until the gate opens
+    calibration: dict = field(default_factory=dict)
     radar: np.ndarray | None = None
     radar_grid: Grid | None = None
     motion: dict = field(default_factory=dict)

@@ -206,6 +206,10 @@ class NowcastJob:
             self._save_radar(res)
         except Exception as e:  # a display product: never let it stop the cycle
             log.warning("synthetic radar not saved: %s", e)
+        if hasattr(self.db, "latest_calibrations"):
+            from nevis_forecast.verify import calibrate
+
+            res.calibration = calibrate.active(self.db)
         if self.publisher is not None:
             try:
                 self.publisher.publish_nowcast(res)

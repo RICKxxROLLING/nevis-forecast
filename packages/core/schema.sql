@@ -220,6 +220,22 @@ CREATE TABLE IF NOT EXISTS climate_daily (
     fetched_at  timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (source, day)
 );
+-- Auto-calibration fits (2026-11-13), adopted or not, for the record.
+CREATE TABLE IF NOT EXISTS calibration_fit (
+    fit_id        bigserial PRIMARY KEY,
+    fitted_at     timestamptz NOT NULL,
+    window_h      int NOT NULL,
+    method        text NOT NULL,
+    adopted       boolean NOT NULL,
+    n             int NOT NULL,
+    n_wet         int NOT NULL,
+    params        jsonb,
+    brier_raw     double precision,
+    brier_calibrated double precision,
+    detail        jsonb
+);
+CREATE INDEX IF NOT EXISTS calibration_fit_recent ON calibration_fit (window_h, fitted_at DESC);
+
 CREATE TABLE IF NOT EXISTS climate_index (
     name        text NOT NULL,              -- e.g. 'oni'
     year        int NOT NULL,

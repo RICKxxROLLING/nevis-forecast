@@ -22,7 +22,7 @@ def db():
     d = Database(DSN)
     with d.conn() as c:
         c.execute("DROP VIEW IF EXISTS forecast_obs_pairs")
-        for t in ["climate_daily", "climate_index", "nowcast_point", "nowcast_run", "goes_frame", "catchment_estimate", "catchment_event", "variable_pairing", "forecast_value",
+        for t in ["calibration_fit", "climate_daily", "climate_index", "nowcast_point", "nowcast_run", "goes_frame", "catchment_estimate", "catchment_event", "variable_pairing", "forecast_value",
                   "forecast_run", "obs_hourly", "ingest_coverage", "observation", "obs_series"]:
             c.execute(f"DROP TABLE IF EXISTS {t} CASCADE")
         c.commit()
@@ -152,3 +152,14 @@ def test_nowcast_keeps_the_satellite_part_and_layers(db):
     df = db.nowcast_points("house", T0, T0)
     assert df.iloc[0]["sat_member_mm"] == [[0.0, 0.0, 0.0]] and df.iloc[0]["member_mm"] == [[0.0, 0.5, 0.0]]
     assert db.latest_nowcast()["layers"]["background"]["status"] == "ok"
+
+
+def test_calibration_fits_are_recorded_and_the_newest_per_window_wins(db):
+    for day, adopted in ((1, True), (2, False)):
+        for h in (1, 2):
+            db.insert_calibration({"fitted_at": T0 + timedelta(days=day), "window_h": h, "method": "platt-v1",
+                                   "adopted": adopted, "n": 600, "n_wet": 50,
+                                   "params": {"a": -0.5, "b": 0.8} if adopted else None,
+                                   "brier_raw": 0.1, "brier_calibrated": 0.09, "detail": {"reason": "x"}})
+    rows = db.latest_calibrations()
+    assert len(rows) == 2 and all(r["adopted"] is False for r in rows)

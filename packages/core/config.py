@@ -108,11 +108,28 @@ class Window(BaseModel):
     length_h: int = Field(gt=0)
 
 
+class Calibration(BaseModel):
+    """Auto-calibration of the nowcast's chances (verify/calibrate.py). Off
+    until the gate's verification data exists; nothing to set meanwhile."""
+
+    enabled: bool = True
+    version: str = "platt-v1"
+    # Only against the house's own gauge: never tuned to a station km away.
+    require_key: str = "rain_today"
+    lookback_days: int = 90
+    min_cases: int = 500
+    min_wet: int = 40
+    holdout_fraction: float = 0.33
+    # Adopt only if the check-period Brier score improves by at least this.
+    min_improvement: float = 0.0
+
+
 class Verification(BaseModel):
     rain_threshold_mm: float = 0.2
     windows: list[Window]
     climatology_prior_strength: float = 5
     reports_dir: str = "/data/reports"
+    calibration: Calibration = Field(default_factory=Calibration)
 
 
 class Catchment(BaseModel):

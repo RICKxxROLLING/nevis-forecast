@@ -465,6 +465,20 @@ class Database:
             )
             return pd.DataFrame(cur.fetchall(), columns=["issued_at", "frame_time", "status", "method"])
 
+    # -- calibration ----------------------------------------------------------
+
+    def insert_calibration(self, row: dict) -> None:
+        cols = list(row)
+        with self.conn() as c:
+            c.execute(f"INSERT INTO calibration_fit ({', '.join(cols)}) VALUES ({', '.join('%s' for _ in cols)})",
+                      [Jsonb(row[k]) if k in ("params", "detail") and row[k] is not None else row[k] for k in cols])
+            c.commit()
+
+    def latest_calibrations(self) -> list[dict]:
+        with self.conn() as c, c.cursor(row_factory=dict_row) as cur:
+            cur.execute("SELECT DISTINCT ON (window_h) * FROM calibration_fit ORDER BY window_h, fitted_at DESC")
+            return cur.fetchall()
+
     # -- climate --------------------------------------------------------------
 
     def climate_last_day(self, source: str):

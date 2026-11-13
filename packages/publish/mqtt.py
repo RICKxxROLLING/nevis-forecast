@@ -75,12 +75,15 @@ def build_state(res: NowcastResult | None, settings: Settings, catch_gal_per_in:
         if any(v is None for v in w.values()):
             nowcast_ok = False
         else:
+            from nevis_forecast.verify.calibrate import apply as calibrated
+
             for h in (1, 2, 3):
-                st[f"rain_prob_{h}h"] = round(100 * w[h]["prob"])
+                st[f"rain_prob_{h}h"] = round(100 * calibrated(w[h]["prob"], res.calibration.get(h)))
             st["expected_rain_3h"] = round(w[3]["mean_mm"], 1)
             st["expected_rain_3h_p10"] = round(w[3]["p10_mm"], 1)
             st["expected_rain_3h_p90"] = round(w[3]["p90_mm"], 1)
-            st["rain_imminent"] = "ON" if w[1]["prob"] >= settings.mqtt.imminent_probability else "OFF"
+            st["rain_imminent"] = ("ON" if calibrated(w[1]["prob"], res.calibration.get(1)) >= settings.mqtt.imminent_probability
+                                   else "OFF")
             if catch_gal_per_in is not None:
                 st["expected_catch_3h"] = round(w[3]["mean_mm"] / MM_PER_IN * catch_gal_per_in)
     if catch_gal_per_in is not None:
@@ -96,6 +99,8 @@ def build_state(res: NowcastResult | None, settings: Settings, catch_gal_per_in:
                    "showers scaled by low cloud upwind + showers on nearby stations carried downwind"),
         "proxy_version": res.proxy_version if res else None,
         "skill": "unverified until the weekly report shows it beating persistence and climatology",
+        "calibration": ("adopted for " + ", ".join(f"{h} h" for h in sorted(res.calibration))
+                        if res is not None and res.calibration else "off: waiting for verification data at the house gauge"),
         "catchment": "ESTIMATE" if catch_gal_per_in is not None else "not available: needs the house rain gauge and cistern",
         "forecast_rain_24h": "raw multi-model median, NOT corrected (Phase 2 MOS not trained)",
     }

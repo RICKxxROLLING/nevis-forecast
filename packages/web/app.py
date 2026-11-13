@@ -106,6 +106,11 @@ def create_app(settings: Settings, db, *, status_path: Path | None = None,
         """Nevis coastline (OpenStreetMap) and terrain (AWS Terrain Tiles), for the synthetic radar's map."""
         return Response(geo_json, media_type="application/json", headers={"Cache-Control": "public, max-age=86400"})
 
+    @app.get("/api/calibration")
+    def calibration():
+        """Auto-calibration: gate progress, and the fit per window once it is on."""
+        return data.calibration()
+
     @app.get("/api/radar")
     def radar(request: Request):
         """Synthetic radar over Nevis: the nowcast's chance of rain per ~1 km square, 3.5 h ahead."""

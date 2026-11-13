@@ -146,6 +146,8 @@ footer { color: var(--muted); font-size: 12px; margin-top: 20px; }
     <p class="sub" id="nc-sub"></p>
     <p class="skill" id="nc-status"></p>
     <p class="skill" id="nc-skill"></p>
+    <p class="skill" id="nc-cal"></p>
+    <div class="bars hidden" id="nc-cal-bars"></div>
     <div class="nc-grid" id="nc-cells"></div>
     <ul class="reasons" id="nc-layers"></ul>
     <div class="scroll" id="nc-stations"></div>
@@ -1064,7 +1066,7 @@ function drawNowcast(nc) {
     }
     const ws = (L.windows || {}).house || [];
     $("#nc-cells").innerHTML = L.current && ws.length ? ws.map(w => `<div class="nc-cell"><div class="label">Next ${w.hours} h<span class="long">, at the house</span></div>
-        <div class="value">${pct(w.prob)}</div><div class="detail"><span class="long">chance of more than ${STATE.thr ?? 0.2} mm · </span>${fmt(w.mean_mm, 1)} mm expected <span class="nowrap">(${fmt(w.p10_mm, 1)}–${fmt(w.p90_mm, 1)})</span>${w.prob_satellite != null ? `<br><span class="nowrap">satellite alone: ${pct(w.prob_satellite)}</span>` : ""}</div></div>`).join("")
+        <div class="value">${pct(w.prob)}</div><div class="detail"><span class="long">chance of more than ${STATE.thr ?? 0.2} mm · </span>${fmt(w.mean_mm, 1)} mm expected <span class="nowrap">(${fmt(w.p10_mm, 1)}–${fmt(w.p90_mm, 1)})</span>${w.calibrated ? `<br><span class="nowrap">before calibration: ${pct(w.prob_raw)}</span>` : ""}${w.prob_satellite != null ? `<br><span class="nowrap">satellite alone: ${pct(w.prob_satellite)}</span>` : ""}</div></div>`).join("")
       : ['1', '2', '3'].map(hh => `<div class="nc-cell"><div class="label">Next ${hh} h<span class="long">, at the house</span></div><div class="value muted">—</div><div class="detail">no current nowcast</div></div>`).join("");
     $("#nc-layers").innerHTML = L.current ? layerLines(L.layers).map(x => `<li>${x}</li>`).join("") : "";
     const stations = Object.entries(nc.points).filter(([k]) => k !== "house");
@@ -1117,6 +1119,30 @@ function layerLines(ly) {
   }
   if (st) out.push(`<span class="muted">Showers steered from the ${COMPASS_WORD[compass(st.from_deg)] || compass(st.from_deg)} at ${Math.round(st.speed_kmh)} km/h (${esc(st.source)}).</span>`);
   return out;
+}
+function drawCalibration(c) {
+  const p = $("#nc-cal"), bars = $("#nc-cal-bars");
+  if (!c || c.status === "disabled") { p.innerHTML = ""; bars.classList.add("hidden"); return; }
+  if (c.status === "not run yet") {
+    p.innerHTML = statusBadge("none", "Auto-calibration off") + ` <span class="muted">— waiting for its first check (daily at 05:30 UTC).</span>`;
+    bars.classList.add("hidden"); return;
+  }
+  const items = (c.gate && c.gate.items) || [];
+  if (c.status === "waiting") {
+    p.innerHTML = statusBadge("none", "Auto-calibration off") + ` <span class="muted">— turns on by itself once there is enough verification data at the house gauge (${esc(c.require_key)}), over the last ${c.lookback_days} days:</span>`;
+    bars.innerHTML = items.map(it => {
+      const pc = Math.round(100 * Math.min(1, it.have / it.need));
+      const lab = it.need === 1 ? (it.have ? "yes" : "not yet") : `${it.have} / ${it.need}`;
+      return `<div class="bar"><div class="label"><span>${esc(it.name)}</span><span>${lab}</span></div><div class="track" role="progressbar" aria-valuemin="0" aria-valuemax="${it.need}" aria-valuenow="${it.have}" aria-label="${esc(it.name)}"><div class="fill${it.have >= it.need ? " done" : ""}" style="width:${pc}%"></div></div></div>`;
+    }).join("");
+    bars.classList.remove("hidden"); return;
+  }
+  bars.classList.add("hidden");
+  const ws = c.windows || [];
+  const on = ws.filter(w => w.adopted);
+  const desc = ws.map(w => `${w.hours} h: ${w.adopted ? `on (check-period Brier ${fmt(w.brier_raw, 3)} → ${fmt(w.brier_calibrated, 3)})` : `off (${esc(w.reason || "")})`}`).join("; ");
+  p.innerHTML = statusBadge(on.length ? "good" : "none", on.length ? "Auto-calibrated" : "Calibration not adopted") +
+    ` <span class="muted">— chances corrected against ${ws[0] ? ws[0].n : 0} hours at ${esc(c.require_key)} (${ws[0] ? ws[0].n_wet : 0} rainy), refitted daily. ${desc}.</span>`;
 }
 function ncSkill() {
   const sc = STATE.scores, p = $("#nc-skill");
@@ -1347,6 +1373,7 @@ async function load() {
     const [s, fc, rc, nc] = await Promise.all([getJSON("/api/summary"), getJSON("/api/forecast"), getJSON("/api/recent"), getJSON("/api/nowcast")]);
     drawSummary(s); LAST = { fc, rc, nc }; redraw();
     if (nc.enabled) getJSON("/api/satellite").then(drawSatellite).catch(() => {});
+    if (nc.enabled) getJSON("/api/calibration").then(drawCalibration).catch(() => {});
     if (nc.enabled) Promise.all([RADAR.geo ? RADAR.geo : getJSON("/api/geo").catch(() => null), getJSON("/api/radar")]).then(([g, r]) => { RADAR.geo = g; drawRadar(r); }).catch(e => { $("#radar-status").innerHTML = `<span class="muted">Synthetic radar unavailable: ${esc(e.message)}</span>`; });
     else $("#radar-card").classList.add("hidden");
     getJSON("/api/climate").then(drawClimate).catch(e => { $("#clim-verdict").innerHTML = `<span class="muted">Climate unavailable: ${esc(e.message)}</span>`; });

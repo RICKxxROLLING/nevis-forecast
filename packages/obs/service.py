@@ -136,6 +136,12 @@ class Service:
             sched.add_job(self._job, args=["arome", arome.log_arome, *args], id="arome_now")
         sched.add_job(self._job, "cron", hour=5, minute=0,
                       args=["gaps", lambda: self._log_gaps()], id="gaps")
+        if self.s.verification.calibration.enabled:
+            from nevis_forecast.verify import calibrate
+
+            sched.add_job(self._job, "cron", hour=5, minute=30,
+                          args=["calibration", calibrate.run, self.s, self.db], id="calibration")
+            sched.add_job(self._job, args=["calibration", calibrate.run, self.s, self.db], id="calibration_now")
         if self.s.climate.enabled:
             from nevis_forecast.climate import job as climate
 
