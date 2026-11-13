@@ -30,17 +30,37 @@ log = logging.getLogger(__name__)
 UA = {"User-Agent": "nevis-forecast/0.3"}
 
 
-def fetch_era5(client: httpx.Client, s: Settings, start: date, end: date) -> pd.Series:
+def fetch_era5(client: httpx.Client, s: Settings, start: date, end: date,
+               url: str | None = None, model: str | None = None) -> pd.Series:
+    """Daily rain for the fixed Nevis cell (no house coordinates are sent)."""
     c = s.climate
-    # ERA5 cells are 0.25°: one decimal is the same cell and says less about
-    # where the house is.
-    params = {"latitude": round(s.site.latitude, 1), "longitude": round(s.site.longitude, 1),
+    params = {"latitude": c.latitude, "longitude": c.longitude,
               "start_date": start.isoformat(), "end_date": end.isoformat(), "daily": "precipitation_sum",
-              "timezone": s.site.timezone, "models": c.model}
-    r = client.get(c.base_url, params=params, timeout=120)
+              "timezone": s.site.timezone, "models": model or c.model}
+    r = client.get(url or c.base_url, params=params, timeout=120)
     r.raise_for_status()
     d = r.json()["daily"]
     return pd.Series(d["precipitation_sum"], index=pd.to_datetime(d["time"]).date, dtype="float64").dropna()
+
+
+def fill_gap(s: Settings, db, client: httpx.Client, end: date) -> dict:
+    """ECMWF IFS daily rain for the days ERA5 has not reached yet, scaled to
+    ERA5 by the ratio of their totals over the last year of overlap."""
+    c = s.climate
+    era = db.load_climate_daily(c.source_name)
+    if era is None or era.empty:
+        return {"days": 0}
+    last = max(era.index)
+    ifs = fetch_era5(client, s, last - timedelta(days=c.gap_overlap_days), end, c.gap_url, c.gap_model)
+    common = [d for d in ifs.index if d in era.index]
+    ratio = 1.0
+    if len(common) >= 90 and ifs[common].sum() > 0:
+        ratio = float(min(max(era[common].sum() / ifs[common].sum(), 0.2), 5.0))
+    gap = ifs[[d for d in ifs.index if d > last]] * ratio
+    n = db.replace_climate_daily(c.gap_source_name, [(d, round(float(v), 2)) for d, v in gap.items()])
+    db.upsert_climate_index("ifs_scale", [("ratio", 0, ratio), ("overlap_days", 0, len(common))])
+    return {"days": n, "ratio": round(ratio, 3), "overlap_days": len(common),
+            "through": str(gap.index[-1]) if len(gap) else None}
 
 
 def parse_oni(text: str) -> pd.DataFrame:
@@ -61,10 +81,17 @@ def update(s: Settings, db, client: httpx.Client | None = None, now: datetime | 
     client = client or httpx.Client(headers=UA, follow_redirects=True)
     have = db.climate_last_day(c.source_name)
     start = date.fromisoformat(c.start) if have is None else have - timedelta(days=c.refresh_days)
-    end = (now - timedelta(days=1)).date()
+    # Yesterday in Nevis: today is not a complete day yet.
+    end = pd.Timestamp(now).tz_convert(s.site.timezone).date() - timedelta(days=1)
     era = fetch_era5(client, s, start, end)
     n = db.upsert_climate_daily(c.source_name, list(era.items()))
     out = {"era5_days": n, "era5_last": str(era.index[-1]) if len(era) else None, "backfill": have is None}
+    if c.fill_gap:
+        try:
+            out["gap"] = fill_gap(s, db, client, end)
+        except Exception as e:  # the ERA5 record stands without it
+            log.warning("ERA5 gap fill failed: %s", e)
+            out["gap"] = {"error": str(e)}
     try:
         r = client.get(c.oni_url, timeout=60)
         r.raise_for_status()
@@ -95,6 +122,11 @@ def summarize(s: Settings, db, now: datetime | None = None) -> dict:
     now = now or utcnow()
     base = (c.baseline_start, c.baseline_end)
     daily = db.load_climate_daily(c.source_name)
+    gap = db.load_climate_daily(c.gap_source_name) if c.fill_gap else None
+    era_last = max(daily.index) if daily is not None and not daily.empty else None
+    if era_last is not None and gap is not None and not gap.empty:
+        gap = gap[[d for d in gap.index if d > era_last]]
+        daily = pd.concat([daily, gap]).sort_index()
     out: dict = {"source": c.label, "baseline": list(base), "generated_at": now.isoformat(),
                  "caveat": ("ERA5 sees Nevis as one 25 km grid cell, mostly sea, so its totals are lower than "
                             "the island's real rain. Use it for how unusual a period is, not for amounts.")}
@@ -105,6 +137,15 @@ def summarize(s: Settings, db, now: datetime | None = None) -> dict:
     last = daily.index.max().date()
     out["status"] = "ok"
     out["as_of"] = str(last)
+    out["era5_through"] = str(era_last)
+    n_gap = 0 if gap is None else len(gap)
+    if n_gap:
+        sc = db.load_climate_index("ifs_scale")
+        ratio = None
+        if sc is not None and not sc.empty and (sc["season"] == "ratio").any():
+            ratio = float(sc.loc[sc["season"] == "ratio", "anom"].iloc[0])
+        out["provisional"] = {"days": n_gap, "from": str(min(gap.index)), "source": "ECMWF IFS forecasts",
+                              "scale": None if ratio is None else round(ratio, 2)}
     out["windows"] = [ix.window_vs_baseline(daily, last, d, base) for d in (30, 90, 182, 365)]
 
     monthly = ix.complete_months(daily)

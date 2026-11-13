@@ -485,6 +485,13 @@ class Database:
             c.commit()
         return len(rows)
 
+    def replace_climate_daily(self, source: str, rows) -> int:
+        """Replace every row of `source` (for the provisional gap fill)."""
+        with self.conn() as c:
+            c.execute("DELETE FROM climate_daily WHERE source = %s", (source,))
+            c.commit()
+        return self.upsert_climate_daily(source, rows)
+
     def load_climate_daily(self, source: str) -> pd.Series:
         with self.conn() as c:
             rows = c.execute("SELECT day, precip_mm FROM climate_daily WHERE source = %s ORDER BY day",

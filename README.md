@@ -95,7 +95,8 @@ The IR proxy is blind to trade-wind showers, so three layers sit on top of it. E
 
 ## Climate: is this a normal year?
 
-The gauges only go back to November 2026, so the long view comes from **ERA5** (ECMWF reanalysis, daily rain from 1991, via Open-Meteo's free historical API). That's one request on first start, then a daily refresh of the last 21 days, because ERA5 runs about a week behind and is revised. ENSO comes from **NOAA CPC's Oceanic Niño Index**. Everything is judged against the 1991–2020 normal:
+The gauges only go back to November 2026, so the long view comes from **ERA5** (ECMWF reanalysis, daily rain from 1991, via Open-Meteo's free historical API). It uses the fixed ERA5 cell that holds Nevis's high ground (17.25 °N, 62.5 °W), never the house's coordinates. That's one request on first start, then a daily refresh of the last 21 days, because ERA5 is revised for a few days after release.
+- **Filling ERA5's lag.** ERA5 runs 5–7 days behind. Those days, up to yesterday in Nevis, are filled from ECMWF IFS forecasts (Open-Meteo's forecast archive). They are scaled to ERA5 by the ratio of the two over the last year of overlap: ×0.79 on 2026-11-12. They're marked provisional on the page, and ERA5 replaces them as it catches up. ENSO comes from **NOAA CPC's Oceanic Niño Index**. Everything is judged against the 1991–2020 normal:
 
 - **Rolling totals** over 30 days, 3, 6 and 12 months, as % of normal, plus their percentile against the same calendar window in every baseline year.
 - **SPI** (Standardized Precipitation Index) at 1, 3, 6 and 12 months: a gamma fit per calendar month, with the standard drought classes (−1 moderate, −1.5 severe, −2 extreme).
@@ -104,10 +105,10 @@ The gauges only go back to November 2026, so the long view comes from **ERA5** (
 
 **The caveat, shown on the page:** ERA5 sees Nevis as one 25 km cell, mostly sea, with a 1991–2020 normal of about 700 mm a year. That's well below the island's real rain, so use it for how unusual a period is, not for amounts. CHIRPS (5 km) would be better for totals, but its point service now needs a login; noted for later.
 
-**First run, 2026-11-12, data to 5 Nov:**
-- **The last 30 days** had 40% of normal rain, the 3rd percentile.
-- **The last 3 months** had 58% of normal.
-- **SPI:** −1.05 to −1.33 at every timescale, moderate drought.
+**First run, 2026-11-12, data to 12 Nov (6–12 Nov provisional):**
+- **The last 30 days** had 51% of normal rain, the 7th percentile, despite ~35 mm on 7–8 Nov.
+- **The last 3 months** had 63% of normal.
+- **SPI:** −1.13 to −1.45 at every timescale, moderate drought.
 - **ENSO:** very strong El Niño (ONI +2.46, Aug–Oct). Since 1991, wet seasons have averaged 93% of normal in El Niño years and 130% in La Niña years.
 
 `nevis climate` updates the record and prints the same numbers.

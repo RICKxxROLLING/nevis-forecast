@@ -324,10 +324,24 @@ class Climate(BaseModel):
     """Multi-year rainfall context (packages/climate). Defaults work as is."""
 
     enabled: bool = True
-    source_name: str = "era5"
+    # The ERA5 cell holding Nevis's high ground (centre 17.25 N, 62.5 W,
+    # model height 763 m). Fixed, not derived from the house: the house sits
+    # half-way between this cell and the sea cell to its south.
+    latitude: float = 17.25
+    longitude: float = -62.5
+    source_name: str = "era5_nevis"
     label: str = "ERA5 reanalysis (ECMWF), via Open-Meteo"
     base_url: str = "https://archive-api.open-meteo.com/v1/archive"
     model: str = "era5"
+    # ERA5 runs ~5–7 days behind. The gap up to yesterday is filled with
+    # ECMWF IFS forecasts (same model family), scaled to ERA5 by their ratio
+    # over the last year of overlap, marked provisional and replaced by ERA5
+    # as it arrives.
+    fill_gap: bool = True
+    gap_source_name: str = "ifs_provisional"
+    gap_url: str = "https://historical-forecast-api.open-meteo.com/v1/forecast"
+    gap_model: str = "ecmwf_ifs025"
+    gap_overlap_days: int = 365
     start: str = "1991-01-01"
     # WMO normal period.
     baseline_start: int = 1991

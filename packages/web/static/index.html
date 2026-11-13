@@ -630,7 +630,10 @@ function drawClimate(c) {
     ["#clim-tiles", "#clim-ytd", "#clim-spi", "#clim-annual", "#clim-facts"].forEach(k => $(k).innerHTML = "");
     return;
   }
-  $("#clim-caveat").textContent = `Source: ${c.source}, up to ${fmtDate(c.as_of)} (it runs about a week behind). ${c.caveat}`;
+  const pv = c.provisional;
+  $("#clim-caveat").textContent = `Source: ${c.source}, up to ${fmtDate(c.as_of)}.` +
+    (pv ? ` ERA5 itself runs about a week behind and reaches ${fmtDate(c.era5_through)}; the ${pv.days} day${pv.days === 1 ? "" : "s"} after that are provisional, from ECMWF forecasts${pv.scale != null ? ` scaled ×${fmt(pv.scale, 2)} to match ERA5` : ""}, and are replaced as ERA5 catches up.` : " ERA5 runs about a week behind.") +
+    ` ${c.caveat}`;
   const s3 = c.spi.spi3, s12 = c.spi.spi12, w90 = c.windows.find(w => w.days === 90);
   const lvl = (l) => l && l.startsWith("dry") ? (l === "dry1" ? "warning" : "critical") : "none";
   const headline = s3 ? `${s3.label[0].toUpperCase()}${s3.label.slice(1)} over the last 3 months` : "No index yet";

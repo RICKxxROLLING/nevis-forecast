@@ -90,36 +90,43 @@ def test_oni_parse_label_and_enso_composite():
 
 class MemDB:
     def __init__(self, gauge=None):
-        self.d, self.ix, self.gauge = {}, None, gauge
+        self.d, self.ix, self.gauge = {}, {}, gauge
 
     def climate_last_day(self, src):
-        return max(self.d) if self.d else None
+        return max(self.d[src]) if self.d.get(src) else None
 
     def upsert_climate_daily(self, src, rows):
-        self.d.update(rows)
+        self.d.setdefault(src, {}).update(rows)
         return len(rows)
 
+    def replace_climate_daily(self, src, rows):
+        self.d[src] = {}
+        return self.upsert_climate_daily(src, rows)
+
     def load_climate_daily(self, src):
-        return pd.Series(self.d, dtype="float64").sort_index()
+        return pd.Series(self.d.get(src, {}), dtype="float64").sort_index()
 
     def upsert_climate_index(self, name, rows):
-        self.ix = pd.DataFrame(rows, columns=["season", "year", "anom"])
+        self.ix[name] = pd.DataFrame(rows, columns=["season", "year", "anom"])
         return len(rows)
 
     def load_climate_index(self, name):
-        return self.ix
+        return self.ix.get(name)
 
     def load_obs_hourly(self, key, start, end):
         return self.gauge if self.gauge is not None else pd.DataFrame(columns=["hour_end", "value", "complete"])
 
 
-def fake_api(rec: pd.Series, calls: list):
+def fake_api(rec: pd.Series, calls: list, era5_lag_days: int = 7):
+    """ERA5 stops `era5_lag_days` before the end of `rec`; the forecast
+    archive runs to the end and is 25% wetter."""
     def handler(req: httpx.Request):
         if "oni" in req.url.path:
             return httpx.Response(200, text="SEAS YR TOTAL ANOM\n JJA 2026 29.09 1.80\n JAS 2026 29.12 2.16\n")
-        calls.append(dict(req.url.params))
+        calls.append({**dict(req.url.params), "host": req.url.host})
         a, b = date.fromisoformat(req.url.params["start_date"]), date.fromisoformat(req.url.params["end_date"])
-        sel = rec[(rec.index >= a) & (rec.index <= b)]
+        src = rec * 1.25 if req.url.host.startswith("historical-forecast") else rec.iloc[:-era5_lag_days]
+        sel = src[(src.index >= a) & (src.index <= b)]
         return httpx.Response(200, json={"daily": {"time": [str(d) for d in sel.index],
                                                    "precipitation_sum": [round(float(v), 1) for v in sel]}})
     return httpx.Client(transport=httpx.MockTransport(handler))
@@ -128,15 +135,35 @@ def fake_api(rec: pd.Series, calls: list):
 def test_update_backfills_once_then_refreshes_recent_days():
     s = S.model_copy(deep=True)
     s.site.latitude, s.site.longitude = 17.1449, -62.5871
-    rec = record(dry_from="2026-05-01", factor=0.4)
+    rec = record(dry_from="2026-05-01", factor=0.4, end="2026-11-12")
     db, calls = MemDB(), []
-    now = datetime(2026, 11, 6, 12, tzinfo=UTC)
+    now = datetime(2026, 11, 13, 12, tzinfo=UTC)
     out = job.update(s, db, fake_api(rec, calls), now)
-    assert out["backfill"] and out["era5_days"] == len(rec) and out["oni_rows"] == 2
-    assert calls[0]["start_date"] == "1991-01-01"
-    assert calls[0]["latitude"] == "17.1" and calls[0]["longitude"] == "-62.6"     # cell, not the house
+    assert out["backfill"] and out["era5_days"] == len(rec) - 7 and out["oni_rows"] == 2
+    assert calls[0]["start_date"] == "1991-01-01" and calls[0]["end_date"] == "2026-11-12"   # yesterday in Nevis
+    assert calls[0]["latitude"] == "17.25" and calls[0]["longitude"] == "-62.5"     # the Nevis cell, never the house
+    # The 7 days ERA5 lacks come from the forecast archive, scaled back to ERA5.
+    gap = out["gap"]
+    assert gap["days"] == 7 and gap["ratio"] == pytest.approx(0.8, abs=0.01) and gap["through"] == "2026-11-12"
+    filled = db.load_climate_daily(s.climate.gap_source_name)
+    assert filled.sum() == pytest.approx(rec.iloc[-7:].sum(), rel=0.02)
     out2 = job.update(s, db, fake_api(rec, calls), now + timedelta(days=1))
-    assert not out2["backfill"] and calls[1]["start_date"] == str(rec.index[-1] - timedelta(days=21))
+    era5_calls = [c for c in calls if not c["host"].startswith("historical")]
+    assert not out2["backfill"] and era5_calls[1]["start_date"] == str(rec.index[-8] - timedelta(days=21))
+
+
+def test_summary_marks_the_provisional_days_and_era5_replaces_them():
+    s = S.model_copy(deep=True)
+    rec = record(dry_from="2026-05-01", factor=0.4, end="2026-11-12")
+    db, calls = MemDB(), []
+    job.update(s, db, fake_api(rec, calls), datetime(2026, 11, 13, 12, tzinfo=UTC))
+    sm = job.summarize(s, db, datetime(2026, 11, 13, 12, tzinfo=UTC))
+    assert sm["as_of"] == "2026-11-12" and sm["era5_through"] == "2026-11-05"
+    assert sm["provisional"]["days"] == 7 and sm["provisional"]["scale"] == pytest.approx(0.8, abs=0.01)
+    # ERA5 catches up: its days win, the stale provisional ones drop out.
+    db.upsert_climate_daily(s.climate.source_name, list(rec.iloc[-7:-3].items()))
+    sm2 = job.summarize(s, db, datetime(2026, 11, 13, 12, tzinfo=UTC))
+    assert sm2["era5_through"] == "2026-11-09" and sm2["provisional"]["days"] == 3
 
 
 def test_summary_reads_a_drought_and_sets_the_gauge_beside_era5():
@@ -145,7 +172,7 @@ def test_summary_reads_a_drought_and_sets_the_gauge_beside_era5():
     hrs = pd.date_range("2026-11-02 04:00", "2026-11-06 04:00", freq="h", tz="UTC")[1:]
     gauge = pd.DataFrame({"hour_end": hrs, "value": 0.5, "complete": True})
     db = MemDB(gauge)
-    db.upsert_climate_daily("era5", list(rec.items()))
+    db.upsert_climate_daily(s.climate.source_name, list(rec.items()))
     db.upsert_climate_index("oni", [("JAS", 2026, 2.16)])
     sm = job.summarize(s, db, datetime(2026, 11, 6, 12, tzinfo=UTC))
     assert sm["status"] == "ok" and sm["as_of"] == "2026-11-05"
