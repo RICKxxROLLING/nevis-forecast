@@ -8,6 +8,13 @@ than none (plan §8):
   nevis/nowcast/availability   "offline" whenever the nowcast is stale or
                                could not run
   nevis/catch/availability     "offline" until a catchment ratio exists
+  nevis/skill/availability     "offline" until the 1 h nowcast has enough
+                               scored hours for a skill score
+
+Every entity also refers to nevis/status, so a dead service takes them all
+`unavailable` within ~45 s (keepalive 30 s). nowcast_age is re-published
+every 60 s by its own timer (`tick`), measured from the GOES frame time, so
+a hung pipeline shows its age climbing.
 
 Each entity lists the layers that apply to it with availability_mode "all",
 so Figtree shows `unavailable` rather than an old number.
@@ -56,13 +63,22 @@ ENTITIES = (
     Entity("sensor", "forecast_rain_24h", "Forecast rain next 24 h", "forecast_rain_24h", ("models",), "mm", "precipitation", "measurement", precision=1),
     Entity("sensor", "nowcast_age", "Nowcast age", "nowcast_age", (), "min", "duration", "measurement", "mdi:timer-sand", True, precision=0),
     Entity("sensor", "catchment_ratio", "Catchment ratio", "catchment_ratio", ("catch",), "gal/in", None, "measurement", "mdi:home-roof", True, precision=0),
+    Entity("sensor", "forecast_24h_mode", "Forecast 24 h mode", "forecast_24h_mode", ("models",), icon="mdi:tune-variant", diagnostic=True),
+    Entity("sensor", "nowcast_skill", "Nowcast skill 1 h vs persistence", "nowcast_skill", ("skill",), "%", None, "measurement", "mdi:bullseye-arrow", True, precision=0),
 )
+
+# Plausible catchment ratios. Outside this the cistern page treats the value
+# as a fault, so it is never published (the entity goes unavailable).
+CATCH_RANGE = (200.0, 6000.0)
 
 
 def build_state(res: NowcastResult | None, settings: Settings, catch_gal_per_in: float | None,
-                forecast_24h: dict | None, now: datetime | None = None) -> dict:
+                forecast_24h: dict | None, now: datetime | None = None, skill: dict | None = None) -> dict:
     """The JSON published on nevis/state, plus which layers are online."""
     now = now or utcnow()
+    if catch_gal_per_in is not None and not (CATCH_RANGE[0] <= catch_gal_per_in <= CATCH_RANGE[1]):
+        log.warning("catchment ratio %.0f gal/in outside %s: not published", catch_gal_per_in, CATCH_RANGE)
+        catch_gal_per_in = None
     thr = settings.verification.rain_threshold_mm
     st: dict = {"updated_at": now.isoformat()}
     nowcast_ok = res is not None and res.current
@@ -90,6 +106,11 @@ def build_state(res: NowcastResult | None, settings: Settings, catch_gal_per_in:
         st["catchment_ratio"] = round(catch_gal_per_in)
     if forecast_24h is not None:
         st["forecast_rain_24h"] = round(forecast_24h["median_mm"], 1)
+        # No bias correction exists yet (Phase 2): the 24 h figure is the raw
+        # model consensus.
+        st["forecast_24h_mode"] = forecast_24h.get("mode", "pass_through")
+    if skill is not None:
+        st["nowcast_skill"] = round(100 * skill["bss"])
     attrs = {
         "status": res.status if res else "none",
         "method": res.method if res else None,
@@ -103,6 +124,9 @@ def build_state(res: NowcastResult | None, settings: Settings, catch_gal_per_in:
                         if res is not None and res.calibration else "off: waiting for verification data at the house gauge"),
         "catchment": "ESTIMATE" if catch_gal_per_in is not None else "not available: needs the house rain gauge and cistern",
         "forecast_rain_24h": "raw multi-model median, NOT corrected (Phase 2 MOS not trained)",
+        "nowcast_skill": (f"Brier skill vs persistence, 1 h, last {skill['days']} days: {skill['n']} hours "
+                          f"({skill['n_wet']} rainy) at {skill['gauge']}") if skill else
+                         "not enough scored hours yet",
     }
     if nowcast_ok and res is not None:
         sat1 = res.window("house", now, 1, thr, satellite_only=True) if res.sat_points else None
@@ -117,7 +141,8 @@ def build_state(res: NowcastResult | None, settings: Settings, catch_gal_per_in:
         steer = ly.get("steering")
         attrs["steering"] = (f"from {steer['from_deg']}° at {steer['speed_kmh']} km/h ({steer['source']})"
                              if steer else None)
-    layers = {"nowcast": nowcast_ok, "catch": catch_gal_per_in is not None, "models": forecast_24h is not None}
+    layers = {"nowcast": nowcast_ok, "catch": catch_gal_per_in is not None, "models": forecast_24h is not None,
+              "skill": skill is not None}
     return {"state": st, "attributes": attrs, "layers": layers}
 
 
@@ -159,7 +184,7 @@ class MqttPublisher:
     def __init__(self, settings: Settings, secrets: Secrets, extras=None, client=None):
         self.s = settings
         self.base = settings.mqtt.base_topic
-        self.extras = extras or (lambda: (None, None))
+        self.extras = extras or (lambda: (None, None, None))
         if client is None:
             import paho.mqtt.client as mqtt
 
@@ -170,10 +195,13 @@ class MqttPublisher:
             client.will_set(f"{self.base}/status", "offline", qos=1, retain=True)
             client.on_connect = self._on_connect
             client.reconnect_delay_set(1, 120)
-            client.connect_async(secrets.mqtt_host, secrets.mqtt_port, keepalive=60)
+            # 30 s keepalive: the broker sends the last will within ~45 s of
+            # the service dying.
+            client.connect_async(secrets.mqtt_host, secrets.mqtt_port, keepalive=30)
             client.loop_start()
         self.c = client
         self._last_payload: dict | None = None
+        self._frame_time = None
 
     def _on_connect(self, client, userdata, flags, reason_code, properties=None):
         if getattr(reason_code, "is_failure", False):
@@ -190,11 +218,32 @@ class MqttPublisher:
         self.c.publish(f"{self.base}/status", "online", qos=1, retain=True)
 
     def publish_nowcast(self, res: NowcastResult | None) -> dict:
-        catch, fc24 = self.extras()
-        payload = build_state(res, self.s, catch, fc24)
+        ex = self.extras()
+        catch, fc24 = ex[0], ex[1]
+        skill = ex[2] if len(ex) > 2 else None
+        payload = build_state(res, self.s, catch, fc24, skill=skill)
+        self._frame_time = res.frame_time if res is not None else None
         self._last_payload = payload
         self._send(payload)
         return payload
+
+    def tick(self, now: datetime | None = None) -> None:
+        """Every 60 s, independent of the nowcast loop: re-publish the age of
+        the newest frame behind the nowcast. If the loop is stuck the age
+        keeps climbing, and past the stale limit the nowcast entities go
+        unavailable too."""
+        if self._last_payload is None or getattr(self, "_frame_time", None) is None:
+            return
+        now = now or utcnow()
+        age = (now - self._frame_time).total_seconds() / 60
+        p = {"state": dict(self._last_payload["state"]), "attributes": self._last_payload["attributes"],
+             "layers": dict(self._last_payload["layers"])}
+        p["state"]["nowcast_age"] = round(age)
+        p["state"]["updated_at"] = now.isoformat()
+        if age > self.s.nowcast.max_frame_age_minutes:
+            p["layers"]["nowcast"] = False
+        self._last_payload = p
+        self._send(p)
 
     def _send(self, payload: dict) -> None:
         for layer, ok in payload["layers"].items():
@@ -212,8 +261,13 @@ class MqttPublisher:
 
 
 def extras_from_db(settings: Settings, db):
-    """Catchment ratio and the raw 24 h multi-model median, for publishing."""
+    """Catchment ratio, the raw 24 h multi-model median and the 1 h nowcast
+    skill (recomputed at most hourly), for publishing."""
+    import time
+
     import numpy as np
+
+    cache = {"skill": None, "at": -1e9}
 
     def get():
         catch = None
@@ -237,6 +291,15 @@ def extras_from_db(settings: Settings, db):
                     fc = {"median_mm": float(totals.median()), "models": int(len(totals))}
         except Exception as e:
             log.warning("24 h forecast lookup failed: %s", e)
-        return catch, fc
+        if time.monotonic() - cache["at"] > 3600:
+            try:
+                from nevis_forecast.verify.skill import nowcast_skill_1h
+
+                cache["skill"] = nowcast_skill_1h(settings, db, utcnow())
+            except Exception as e:
+                log.warning("nowcast skill failed: %s", e)
+                cache["skill"] = None
+            cache["at"] = time.monotonic()
+        return catch, fc, cache["skill"]
 
     return get

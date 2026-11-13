@@ -154,6 +154,9 @@ class Service:
                       args=["verify", lambda: str(report.run(self.s, self.db, utcnow() - timedelta(days=90), utcnow())[1])],
                       id="verify")
         nowcast, publisher = self._nowcast_job()
+        if publisher is not None:
+            # Independent of the nowcast job, so a hung cycle still shows its age.
+            sched.add_job(publisher.tick, "interval", seconds=60, id="nowcast_age", max_instances=1, coalesce=True)
         if nowcast is not None:
             # GOES-19 full-disk scans start on the 10 minutes and land in the
             # bucket ~11 min later; run 2 min after each lands.

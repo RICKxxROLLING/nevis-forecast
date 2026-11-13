@@ -235,7 +235,7 @@ def test_publish_failure_does_not_stop_the_cycle(tmp_path, clear):
 def test_stale_nowcast_takes_entities_unavailable(convective):
     res = compute(convective, GRID, PTS, NowcastParams(), convective[-1][0] + timedelta(hours=1))
     p = build_state(res, S, None, None, now=convective[-1][0] + timedelta(hours=1))
-    assert p["layers"] == {"nowcast": False, "catch": False, "models": False}
+    assert p["layers"] == {"nowcast": False, "catch": False, "models": False, "skill": False}
     assert "rain_prob_1h" not in p["state"]
     assert p["state"]["nowcast_age"] >= 60
 

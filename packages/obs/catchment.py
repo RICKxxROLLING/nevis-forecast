@@ -53,12 +53,28 @@ def segment_events(rain_inc_in: pd.Series, dry_gap_h: float) -> list[tuple[pd.Ti
     return events
 
 
+def on_intervals(states: pd.DataFrame) -> list[tuple[pd.Timestamp, pd.Timestamp]]:
+    """(start, end) spans during which a binary sensor's state was "on";
+    `states`: ts, state (HA records on change; an open span runs to now)."""
+    out, start = [], None
+    for ts, s in zip(states["ts"], states["state"].astype(str).str.lower()):
+        if s == "on" and start is None:
+            start = ts
+        elif s != "on" and start is not None:
+            out.append((start, ts))
+            start = None
+    if start is not None:
+        out.append((start, pd.Timestamp.max.tz_localize("UTC")))
+    return out
+
+
 def analyse_events(
     rain_inc_in: pd.Series,
     caught_inc_gal: pd.Series,
     volume_gal: pd.Series,
     cfg: Catchment,
     now: pd.Timestamp | None = None,
+    flags: dict[str, list[tuple[pd.Timestamp, pd.Timestamp]]] | None = None,
 ) -> pd.DataFrame:
     """One row per storm: rain, gallons caught, ratio, and whether it is
     excluded from the estimate (and why)."""
@@ -77,6 +93,9 @@ def analyse_events(
             reason = "inflow window still open"
         elif rain < cfg.min_event_rain_in:
             reason = f"rain {rain:.2f} in below {cfg.min_event_rain_in} in"
+        elif any(a < w1 and b > w0 for a, b in sum((flags or {}).values(), [])):
+            names = [k for k, iv in (flags or {}).items() if any(a < w1 and b > w0 for a, b in iv)]
+            reason = f"{', '.join(names)} on during the event"
         elif not vol.empty and vol.max() >= cfg.usable_capacity_gal * cfg.overflow_fraction:
             reason = "cistern near full; overflow would bias the ratio low"
         ratio = caught / rain if rain > 0 else None
@@ -91,6 +110,9 @@ def estimate(events: pd.DataFrame, cfg: Catchment) -> Estimate:
     ok = events[~events["excluded"]] if not events.empty else events
     if ok.empty:
         return Estimate(None, 0, None, None, "no qualifying storm events yet")
+    if len(ok) < cfg.min_valid_events:
+        return Estimate(None, int(len(ok)), None, None,
+                        f"{len(ok)} valid storm events; needs {cfg.min_valid_events} before publishing")
     recent = ok.sort_values("start").tail(cfg.rolling_events)
     median = float(recent["ratio"].median())
     slope = intercept = None

@@ -74,9 +74,13 @@ home_assistant:
 
     # Tempest at the house — uncomment once installed, confirm IDs with
     # `nevis check-entities`, then switch `pairing` below to these keys.
-    # Build `rain_today` in HA as a utility_meter (daily cycle) over the
-    # Tempest precipitation sensor; the core integration's precipitation
-    # sensor is a 1-minute accumulation, not a total.
+    # `sensor.tempest_rain_today` is built in Figtree HA (so it keeps working
+    # when the VPN to Beach is down): an Integral helper over the Tempest's
+    # precipitation INTENSITY (mm/h), method left, unit hours, then a daily
+    # Utility meter on that integral. NOT a utility meter on the per-minute
+    # precipitation sensor: it rises and falls, and a meter only counts rises.
+    # The day resets at local midnight (America/St_Kitts). This service only
+    # reads it; it publishes no competing total.
     # - {key: rain_today,        entity_id: sensor.tempest_rain_today,            kind: daily_total, quantity: rain}
     # - {key: precip_type,       entity_id: sensor.tempest_precipitation_type,    kind: event,       quantity: label}
     # - {key: wind_speed,        entity_id: sensor.tempest_wind_speed_average,    kind: instant,     quantity: speed}
@@ -89,12 +93,14 @@ home_assistant:
     # - {key: lightning_distance, entity_id: sensor.tempest_lightning_average_distance, kind: instant, quantity: distance}
 
     # Cistern (ESPHome radar gauge) — uncomment once installed at Figtree.
-    # The firmware's test build names the catch sensor "Water added today".
+    # IDs as the cistern handover (2026-11-13) expects; confirm in HA.
     # The catchment ratio needs these AND the Tempest `rain_today`; until
     # both exist the catchment job skips itself and says why.
     # - {key: cistern_volume,    entity_id: sensor.cistern_cistern_volume,        kind: instant,     quantity: volume}
     # - {key: cistern_usable_depth, entity_id: sensor.cistern_usable_depth,       kind: instant,     quantity: length}
-    # - {key: cistern_caught_today, entity_id: sensor.cistern_water_added_today,  kind: daily_total, quantity: volume}
+    # - {key: cistern_caught_today, entity_id: sensor.cistern_water_caught_today, kind: daily_total, quantity: volume}
+    # - {key: cistern_overflowing, entity_id: binary_sensor.cistern_cistern_overflowing, kind: event, quantity: label}
+    # - {key: cistern_level_held, entity_id: binary_sensor.cistern_level_reading_held,  kind: event, quantity: label}
     # - {key: cistern_used_today, entity_id: sensor.cistern_water_used_today,     kind: daily_total, quantity: volume}
     # - {key: cistern_net_flow,  entity_id: sensor.cistern_cistern_net_flow,      kind: instant,     quantity: flow}
     # - {key: cistern_water_depth, entity_id: sensor.cistern_water_depth,         kind: instant,     quantity: length}
@@ -182,8 +188,13 @@ catchment:
   event_dry_gap_hours: 3
   # Gutters, first-flush diverter and pipework delay inflow after rain stops.
   inflow_lag_hours: 2
-  min_event_rain_in: 0.10
+  # First-flush diverter takes a fixed volume, biasing small events low.
+  min_event_rain_in: 0.25
   rolling_events: 10
+  # Unavailable until this many valid events; published only within
+  # 200-6000 gal/in (the cistern page treats anything else as a fault).
+  min_valid_events: 3
+  exclude_when_on: [cistern_overflowing, cistern_level_held]
   min_events_for_regression: 5
   # Events where the cistern reached this fraction of usable capacity are
   # excluded — overflow makes the ratio look low.

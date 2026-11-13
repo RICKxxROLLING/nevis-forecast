@@ -135,8 +135,14 @@ class Verification(BaseModel):
 class Catchment(BaseModel):
     event_dry_gap_hours: float = 3
     inflow_lag_hours: float = 2
-    min_event_rain_in: float = 0.10
+    # Below this the first-flush diverter's fixed volume biases the ratio low.
+    min_event_rain_in: float = 0.25
     rolling_events: int = 10
+    # Unavailable until this many valid events exist.
+    min_valid_events: int = 3
+    # Events while any of these HA keys was "on" are excluded (cistern
+    # overflowing; level reading held). Keys missing from settings are skipped.
+    exclude_when_on: list[str] = ["cistern_overflowing", "cistern_level_held"]
     min_events_for_regression: int = 5
     usable_capacity_gal: float
     overflow_fraction: float = 0.98

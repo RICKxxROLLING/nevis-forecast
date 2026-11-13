@@ -211,7 +211,12 @@ class Ingestor:
         rain_in = increments(rain_mm, tol.get("rain_today", 0.0)).map(mm_to_in)
         caught = increments(canon("cistern_caught_today"), tol.get("cistern_caught_today", 0.0))
         volume = canon("cistern_volume")
-        events = catch.analyse_events(rain_in, caught, volume, self.s.catchment, now=pd.Timestamp(end))
+        flags = {}
+        for key in self.s.catchment.exclude_when_on:
+            if key in meta.index:
+                st = self.db.load_observations(self.ha.source_name, key, start, end)
+                flags[key] = catch.on_intervals(st) if not st.empty else []
+        events = catch.analyse_events(rain_in, caught, volume, self.s.catchment, now=pd.Timestamp(end), flags=flags)
         est = catch.estimate(events, self.s.catchment)
         if not events.empty:
             self.db.write_catchment(events, est.as_dict())
