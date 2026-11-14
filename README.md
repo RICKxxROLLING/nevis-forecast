@@ -17,7 +17,8 @@ Global models see Nevis as one grid cell, often as open ocean, and there is no u
 | 1b: warm-shower layers (visible low cloud, model background, station nearcast) | **built 2026-11-12; deploy with the next image; unverified** |
 | AROME-Antilles as a sixth model (the Phase 3 test) | **logging since 2026-11-11** |
 | Synthetic radar over Nevis (from the layered nowcast) | **built 2026-11-12; deploy with the next image** |
-| Beach site, stage 1 (Tempest, HRRR/NBM, scores, climate, page) | **built 2026-11-14; turn on with the `beach` profile** |
+| Beach site, stage 1 (Tempest, HRRR/NBM, scores, climate, page) | **running since 2026-11-14** |
+| Beach radar nowcast (MRMS) and radar map | **built 2026-11-14; deploy with the next image and the new Beach settings.yaml** |
 | Climate context (ERA5 1991–, SPI drought index, ENSO) | **built 2026-11-12; deploy with the next image** |
 | 2: MOS | not started; needs about 6 months of pairs (around May 2027) |
 | 3: WRF 1 km | gated; if opened, a trial on a personal PC first (below) |
@@ -136,7 +137,12 @@ The same code and image, run as a second pair of containers. Settings are in [co
   - **Rain** comes from the Tempest's **precipitation intensity** (in/h), integrated over time by this service (`kind: rate`). HA's own "Daily Rain Total" is not used: it's a utility meter on the per-minute precipitation sensor, and it under-counts because a meter only counts rises. On 2026-11-12 it recorded 0.0018 in for 0.0057 in that fell.
   - Every unit (in/h, °F, inHg, mph) is converted on the way in.
 - **Models:** ECMWF, GFS, ICON, GEM, **HRRR** (3 km, hourly runs) and **NBM** (the NWS's bias-corrected blend), each logged and scored separately.
-- **Not at Beach:** cistern and catchment, AROME, the Phase 3 tracker, and the satellite nowcast. A radar nowcast (MRMS) and a real radar map are stage 2.
+- **Radar nowcast (stage 2, 2026-11-14):** NOAA's **MRMS** radar mosaic, the measured rain rate from every NEXRAD radar on a 1 km grid, published every 2 minutes on the public AWS bucket `noaa-mrms-pds`.
+  - One frame every 10 minutes (about 0.5 MB, about 75 MB a day), averaged onto a 2 km grid over a 4° × 5° area around the house.
+  - It feeds the same STEPS ensemble as Nevis, with motion tracked on the rain itself in dB, not a cloud-top proxy. That's the use pysteps was designed for.
+  - The page shows a real radar loop for the last 2 hours, and the radar card shows the nowcast's chance of rain over about 100 km around the house, on an OpenStreetMap coastline.
+  - The Caribbean layers (warm-shower background, station nearcast, terrain) are off: radar sees every shower.
+- **Not at Beach:** cistern and catchment, AROME, and the Phase 3 tracker.
 - **Home Assistant:** published to Beach HA's own MQTT broker as `sensor.beach_*`. Stage 1 publishes the 24 h forecast and its mode. The Nevis broker and Figtree HA are untouched.
 - **Climate:** ERA5 for the cell at 36.25 °N, 75.75 °W, plus ENSO.
 

@@ -181,6 +181,8 @@ class Web(BaseModel):
     public: Literal["auto", "always", "never"] = "auto"
     # Page heading, and other sites' pages linked from it: [{name, url}].
     title: str = "Nevis forecast"
+    # Map for the radar card, shipped in the package (coastline, terrain).
+    geo_file: str = "nevis_geo.json"
     # The Phase 3 "is a 1 km model needed?" tracker (a Nevis question).
     gate_tracker: bool = True
     links: list[dict[str, str]] = []
@@ -234,6 +236,10 @@ class Visible(BaseModel):
 
 class Goes(BaseModel):
     enabled: bool = True
+    # goes: GOES-19 infrared through the rain proxy (Nevis: no radar).
+    # mrms: NOAA's radar rain-rate mosaic (US sites); bucket_url and product
+    # then name the MRMS bucket and product, and band is unused.
+    source: Literal["goes", "mrms"] = "goes"
     bucket_url: str = "https://noaa-goes19.s3.amazonaws.com"
     product: str = "ABI-L2-CMIPF"
     band: int = 13

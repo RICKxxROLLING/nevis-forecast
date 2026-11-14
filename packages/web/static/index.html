@@ -154,7 +154,7 @@ footer { color: var(--muted); font-size: 12px; margin-top: 20px; }
     <div class="scroll" id="nc-stations"></div>
     <div class="two" style="margin-top:14px">
       <div>
-        <div class="row" style="margin-bottom:2px"><h2 style="font-size:13px;margin:0">Satellite, last 2 hours</h2>
+        <div class="row" style="margin-bottom:2px"><h2 style="font-size:13px;margin:0" id="sat-title">Satellite, last 2 hours</h2>
           <div class="seg hidden" id="sat-mode" role="group" aria-label="Satellite channel"><button type="button" data-mode="ir" aria-pressed="true">Infrared</button><button type="button" data-mode="vis" aria-pressed="false">Visible</button></div></div>
         <p class="sub" style="font-size:12px;margin-bottom:6px" id="sat-sub">GOES-19 10.3 µm infrared. Grey: warm cloud or sea, which the proxy treats as dry. Colour: tops cold enough for the proxy to call rain. Arrows: estimated motion over the next hour.</p>
         <div class="sat"><canvas id="sat" aria-label="Satellite loop over the domain"></canvas></div>
@@ -831,6 +831,9 @@ function landPath(ctx, v, rings) {
   ctx.beginPath();
   for (const ring of rings) ring.forEach(([la, lo], k) => k ? ctx.lineTo(v.X(lo), v.Y(la)) : ctx.moveTo(v.X(lo), v.Y(la)));
 }
+// All outlines of a site's map: closed land rings (Nevis) or open coastline
+// lines (Beach, where the sounds make closed rings impractical).
+function geoOutlines(g) { return g ? [...Object.values(g.land || {}), ...(g.lines || [])] : []; }
 function radarBase(r, v) {
   // Sea, then shaded relief clipped to the real coastline. Cached per size.
   const key = `${v.W}x${v.H}`;
@@ -841,7 +844,11 @@ function radarBase(r, v) {
   const sea = ctx.createLinearGradient(0, 0, 0, v.H); sea.addColorStop(0, "#121211"); sea.addColorStop(1, "#171716");
   ctx.fillStyle = sea; ctx.fillRect(0, 0, v.W, v.H);
   const g = RADAR.geo;
-  if (g) {
+  if (g && g.lines && !g.terrain) {
+    landPath(ctx, v, g.lines);
+    ctx.strokeStyle = "rgba(240,239,236,0.55)"; ctx.lineWidth = 1; ctx.stroke();
+  }
+  if (g && g.terrain) {
     const t = g.terrain, [n, m] = t.shape, E = t.elevation_m;
     // Hillshade: light from the north-west, 45° up.
     const img = new ImageData(m, n), az = 315 * Math.PI / 180, alt = 45 * Math.PI / 180;
@@ -895,12 +902,13 @@ function drawRadar(r) {
   if (!r.enabled) { card.classList.add("hidden"); return; }
   card.classList.remove("hidden");
   $("#radar-sub").textContent = r.label || "";
+  if (r.source === "radar") $("#h-radar").textContent = `Radar nowcast around ${STATE.siteName || "the house"}, next 3½ hours`;
   if (r.status === "none" || !r.steps) {
     $("#radar-status").innerHTML = statusBadge("none", "No synthetic radar yet") + ' <span class="muted">— it is drawn with each current nowcast, every 10 minutes.</span>';
     return;
   }
   $("#radar-status").innerHTML = r.status === "ok"
-    ? statusBadge("good", "Current") + ` <span class="muted">— from the nowcast ${esc(ago(r.age_min))}${r.layered ? ", all three layers" : ", satellite only (the warm-shower layers did not run)"}.</span>`
+    ? statusBadge("good", "Current") + ` <span class="muted">— from the nowcast ${esc(ago(r.age_min))}${r.source === "radar" ? ", from radar" : r.layered ? ", all three layers" : ", satellite only (the warm-shower layers did not run)"}.</span>`
     : statusBadge("critical", "Stale — not a current forecast") + ` <span class="muted">— the last run was ${esc(ago(r.age_min))}. Shown for reference only.</span>`;
   $("#radar-ramp").style.background = `linear-gradient(90deg, ${RADAR_RAMP.map(([, c], k) => `rgb(${c.join(",")}) ${Math.round(100 * k / (RADAR_RAMP.length - 1))}%`).join(", ")})`;
   const pos = $("#radar-pos"); pos.max = r.steps.length - 1;
@@ -922,7 +930,7 @@ function radarFrame(i) {
   ctx.filter = `blur(${Math.max(2, v.W / 90).toFixed(1)}px)`;
   ctx.drawImage(layer, 0, 0, v.W, v.H);
   ctx.restore();
-  if (RADAR.geo) { landPath(ctx, v, Object.values(RADAR.geo.land)); ctx.strokeStyle = "rgba(255,255,255,0.35)"; ctx.lineWidth = 0.8; ctx.stroke(); }
+  if (RADAR.geo) { landPath(ctx, v, geoOutlines(RADAR.geo)); ctx.strokeStyle = "rgba(255,255,255,0.35)"; ctx.lineWidth = 0.8; ctx.stroke(); }
   ctx.font = "11px system-ui, sans-serif"; ctx.textBaseline = "middle";
   for (const [k, p] of Object.entries(r.points)) {
     const x = v.X(p.lon), y = v.Y(p.lat);
@@ -1070,7 +1078,7 @@ function drawNowcast(nc) {
     const mv = L.motion && L.motion.speed_kmh != null ? ` · weather moving from the ${compass(L.motion.from_deg)} at ${Math.round(L.motion.speed_kmh)} km/h` : "";
     const method = { steps: "STEPS ensemble", advection_ensemble: "advection ensemble", none: "no cold cloud in the domain" }[L.method] || L.method || "";
     if (L.current) {
-      $("#nc-status").innerHTML = statusBadge("good", "Current") + ` <span class="muted">— satellite picture ${esc(ago(L.frame_age_min))}, ${esc(method)}${esc(mv)}.</span>`;
+      $("#nc-status").innerHTML = statusBadge("good", "Current") + ` <span class="muted">— ${nc.source === "radar" ? "radar picture" : "satellite picture"} ${esc(ago(L.frame_age_min))}, ${esc(method)}${esc(mv)}.</span>`;
     } else {
       $("#nc-status").innerHTML = statusBadge("critical", L.status === "stale" ? "Stale — not a current forecast" : "Could not run") + ` <span class="muted">— ${esc(L.detail || "")}. Satellite picture ${esc(ago(L.frame_age_min))}. Nothing below is shown as current.</span>`;
     }
@@ -1241,8 +1249,16 @@ function drawSatellite(sat) {
   SAT.data = sat;
   const [h, w] = sat.shape, [lo, hi] = sat.tb_range_k, thr = sat.proxy_max_tb_k;
   const lut = new Array(256);
-  for (let k = 0; k < 255; k++) lut[k] = tbColor(lo + (hi - lo) * k / 254, thr);
-  lut[255] = [60, 0, 60];
+  if (sat.kind === "rain_rate") {
+    // Radar: dark ground, rain in the weather-radar colours (0.2 → 40+ mm/h).
+    for (let k = 0; k < 255; k++) { const r = Math.pow(k / 254, 2) * sat.rate_max_mm_h; lut[k] = r < 0.2 ? [22, 22, 21] : rampColor(r); }
+    lut[255] = [40, 40, 38];
+    $("#sat-title").textContent = "Radar, last 2 hours";
+    SAT_SUB.ir = "NOAA MRMS radar mosaic: measured rain rate, every 10 minutes. Colours as on a weather radar, light green for light rain through yellow and red to magenta. Arrows: estimated motion over the next hour.";
+  } else {
+    for (let k = 0; k < 255; k++) lut[k] = tbColor(lo + (hi - lo) * k / 254, thr);
+    lut[255] = [60, 0, 60];
+  }
   SAT.ir = { bounds: sat.bounds, shape: sat.shape, frames: sat.frames, imgs: satImages(sat.frames, w, h, lut) };
   SAT.vis = null;
   if (sat.visible && sat.visible.frames.length) {
@@ -1255,6 +1271,11 @@ function drawSatellite(sat) {
   $("#sat-mode").classList.toggle("hidden", !SAT.vis);
   if (!SAT.vis) SAT.mode = "ir";
   satMode(SAT.mode);
+  if (sat.kind === "rain_rate") {
+    $("#sat-ramp").style.background = `linear-gradient(90deg, ${RADAR_RAMP.map(([, c], k) => `rgb(${c.join(",")}) ${Math.round(100 * k / (RADAR_RAMP.length - 1))}%`).join(", ")})`;
+    $("#sat-ramp").previousElementSibling.textContent = "Light"; $("#sat-ramp").nextElementSibling.textContent = "Heavy";
+    $("#sat-thr").textContent = "0.2 → 40+ mm/h";
+  }
   satPlay(SAT.playing);
 }
 function satMode(mode) {
@@ -1302,7 +1323,12 @@ function satFrame(i) {
     ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x1 - 6 * Math.cos(a - 0.45), y1 - 6 * Math.sin(a - 0.45)); ctx.lineTo(x1 - 6 * Math.cos(a + 0.45), y1 - 6 * Math.sin(a + 0.45)); ctx.closePath(); ctx.fill();
   }
   ctx.font = "11px system-ui, sans-serif"; ctx.textBaseline = "middle";
-  for (const [name, la, lo2] of ISLANDS) {
+  if (sat.kind === "rain_rate" && RADAR.geo) {
+    ctx.beginPath();
+    for (const ring of geoOutlines(RADAR.geo)) ring.forEach(([la, lo2], k) => k ? ctx.lineTo(X(lo2), Y(la)) : ctx.moveTo(X(lo2), Y(la)));
+    ctx.strokeStyle = "rgba(240,239,236,0.5)"; ctx.lineWidth = 1; ctx.stroke();
+  }
+  for (const [name, la, lo2] of (sat.kind === "rain_rate" ? [] : ISLANDS)) {
     if (name === "Nevis") continue;
     const x = X(lo2), y = Y(la); if (x < 0 || x > W || y < 0 || y > H) continue;
     ctx.fillStyle = "rgba(255,255,255,0.75)"; ctx.beginPath(); ctx.arc(x, y, 2, 0, 7); ctx.fill();
@@ -1331,12 +1357,13 @@ $("#sat-pos").addEventListener("input", (e) => { satPlay(false); satFrame(Number
 function drawSummary(s) {
   TZ = s.site.timezone;
   STATE.siteName = s.site.name;
+  STATE.radarSource = !!s.radar_source;
   document.querySelectorAll(".tza").forEach(e => e.textContent = TZA());
   $("#title").textContent = `${s.title || "Nevis forecast"} · ${s.site.name}`;
   document.title = s.title || "Nevis forecast";
   const nav = $("#site-links");
   if (nav) nav.innerHTML = (s.links || []).map(l => `<a href="${esc(l.url)}">${esc(l.name)}</a>`).join(" · ");
-  document.title = `Nevis Forecast · ${s.site.name}`;
+  document.title = `${s.title || "Nevis forecast"} · ${s.site.name}`;
   $("#phase").textContent = `Phase ${s.phase}`;
   const banners = [];
   if (document.body.dataset.demo) banners.push("<strong>Demo data.</strong> Everything on this page is synthetic, for developing the page. None of it is a real forecast or observation.");
@@ -1362,9 +1389,9 @@ function drawSummary(s) {
   ].filter(t => !(t.label.startsWith("Catchment") && s.catchment.enabled === false));
   if (hc.nowcast) {
     const n = hc.nowcast;
-    tiles.splice(1, 0, { label: "Satellite nowcast", value: ago(n.frame_age_min),
+    tiles.splice(1, 0, { label: STATE.radarSource ? "Radar nowcast" : "Satellite nowcast", value: ago(n.frame_age_min),
       badge: n.ok ? statusBadge("good", n.status === "dry" ? "Current · no cold cloud" : "Current") : statusBadge("critical", n.status ? (n.status === "stale" ? "Stale" : "Not running") : "Not run yet"),
-      detail: n.ok ? "newest satellite picture" : (n.detail || "") });
+      detail: n.ok ? (STATE.radarSource ? "newest radar picture" : "newest satellite picture") : (n.detail || "") });
   }
   $("#tiles").innerHTML = tiles.map(t => `<div class="tile"><div class="label">${esc(t.label)}</div><div class="value">${esc(t.value)}</div>${t.badge}<div class="detail">${esc(t.detail)}</div></div>`).join("");
   $("#updated").textContent = `updated ${new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit" }).format(new Date(s.generated_at))} ${TZA()}`;

@@ -80,6 +80,9 @@ pairing:
 verification:
   rain_threshold_mm: 0.2
   windows:
+    - {name: next_1h,  start_h: 0,  length_h: 1}
+    - {name: next_2h,  start_h: 0,  length_h: 2}
+    - {name: next_3h,  start_h: 0,  length_h: 3}
     - {name: day1_24h, start_h: 0,  length_h: 24}
     - {name: day2_24h, start_h: 24, length_h: 24}
     - {name: day3_24h, start_h: 48, length_h: 24}
@@ -126,9 +129,45 @@ climate:
 
 web:
   title: Beach forecast
+  geo_file: beach_geo.json
   gate_tracker: false
   links:
     - {name: Nevis, url: "https://nevis.hireclan.org"}
 
-# Not used at Beach yet: the radar nowcast (MRMS) comes in stage 2. No goes,
-# nowcast or arome sections means those features are off.
+# Radar nowcast. The `goes` section names the frame source; at Beach that is
+# NOAA's MRMS radar mosaic (measured rain rate, every 2 min; one frame per
+# 10 min is used, ~0.5 MB each, ~75 MB a day), not GOES satellite.
+goes:
+  enabled: true
+  source: mrms
+  bucket_url: https://noaa-mrms-pds.s3.amazonaws.com
+  product: CONUS/PrecipRate_00.00
+  band: 0
+  # ~450 x 440 km around the house: 3.5 h at 60+ km/h stays inside it.
+  domain: {lat_min: 34.4, lat_max: 38.4, lon_min: -78.6, lon_max: -73.4, step_deg: 0.02}
+  cadence_minutes: 10
+  max_bytes_per_frame: 3000000
+  catchup_minutes: 60
+  tiles_dir: /data/radar
+  tile_retention_days: 14
+  visible:
+    enabled: false
+
+nowcast:
+  step_minutes: 10
+  horizon_minutes: 210
+  motion_frames: 3
+  max_frame_age_minutes: 35
+  members: 20
+  # Radar is ~1 km and not parallax-shifted: a small averaging radius.
+  point_radius_km: 2
+  # The Caribbean layers do not apply here: radar sees every shower.
+  background: {enabled: false}
+  nearcast: {enabled: false}
+  terrain: {enabled: false}
+  # The radar card: the nowcast's chance of rain over ~100 km around the
+  # house, every 10 min for 3.5 h.
+  radar:
+    enabled: true
+    domain: {lat_min: 35.9, lat_max: 36.86, lon_min: -76.36, lon_max: -75.3, step_deg: 0.02}
+    wet_mm_per_step: 0.05

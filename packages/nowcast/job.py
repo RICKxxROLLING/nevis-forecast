@@ -65,13 +65,18 @@ class NowcastJob:
         self.grid = grid_from(settings)
         self.points = points_from(settings)
         self.scoring = settings.scoring_point()
+        self.radar_frames = settings.goes.source == "mrms"
+        if source is None and self.radar_frames:
+            from nevis_forecast.goes.mrms import MrmsSource
+
+            source = MrmsSource(settings.goes.bucket_url, settings.goes.product)
         self.source = source or S3Source(settings.goes.bucket_url, settings.goes.product, settings.goes.band)
         self.tiles = TileStore(settings.goes.tiles_dir)
         v = settings.goes.visible
         self.vis_grid = vis_grid_from(settings)
         self.vis_tiles = TileStore(settings.goes.tiles_dir, "vis")
         self.vis_source = vis_source if vis_source is not None else (
-            S3Source(settings.goes.bucket_url, v.product, v.band) if v.enabled else None)
+            S3Source(settings.goes.bucket_url, v.product, v.band) if v.enabled and not self.radar_frames else None)
         self.publisher = publisher
         self.last: NowcastResult | None = None
 
@@ -86,7 +91,7 @@ class NowcastJob:
         known_min = {k.replace(second=0, microsecond=0) for k in known}
         new = [r for r in refs
                if r.scan_start.replace(second=0, microsecond=0) not in known_min
-               and r.scan_start.minute % g.cadence_minutes < 5]
+               and self._take(r.scan_start)]
         stored, failed, over = 0, [], 0
         for ref in new:
             try:
@@ -117,6 +122,15 @@ class NowcastJob:
             stored += 1
         return {"listed": len(refs), "new": len(new), "stored": stored, "failed": failed, "over_budget": over}
 
+    def _take(self, t: datetime) -> bool:
+        """Which scans to fetch. GOES full disk: the one starting each
+        cadence. MRMS (every 2 min): one per cadence, valid 2 min before the
+        cadence mark, so it is published by the time the nowcast runs."""
+        c = self.s.goes.cadence_minutes
+        if self.radar_frames:
+            return t.minute % c == (c - 2) % c
+        return t.minute % c < 5
+
     def sun_up(self, t: datetime) -> bool:
         hl, ho = self.points["house"]
         return solar_elevation(t, hl, ho) >= self.s.goes.visible.min_sun_elevation_deg
@@ -124,7 +138,7 @@ class NowcastJob:
     def ingest_visible(self, now: datetime) -> dict | None:
         """Visible frames, daylight only. Same budget rules as IR."""
         v = self.s.goes.visible
-        if not v.enabled or self.vis_source is None or not self.sun_up(now):
+        if not v.enabled or self.vis_source is None or self.radar_frames or not self.sun_up(now):
             return None
         since = now - timedelta(minutes=min(self.s.goes.catchup_minutes, 40))
         refs = self.vis_source.list_frames(since, now)
@@ -186,7 +200,8 @@ class NowcastJob:
                                     step_minutes=p.step_minutes, proxy_version=p.proxy.version,
                                     detail=f"newest frame is {age:.0f} min old (limit {p.max_frame_age_minutes:.0f})")
             else:
-                res = compute(frames, self.grid, self.points, p, now, radar_grid=radar_grid_from(self.s))
+                res = compute(frames, self.grid, self.points, p, now, radar_grid=radar_grid_from(self.s),
+                              frames_are_rain=self.radar_frames)
         except Exception as e:
             log.exception("nowcast failed")
             res = NowcastResult(issued_at=now, frame_time=frames[-1][0] if frames else None,

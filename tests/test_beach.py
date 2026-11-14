@@ -40,7 +40,8 @@ def test_rain_rate_is_integrated_into_hourly_totals():
 
 def test_beach_settings_turn_off_what_beach_does_not_have():
     s = BEACH
-    assert s.goes is None and s.arome is None and s.stations == []
+    assert s.goes.source == "mrms" and not s.goes.visible.enabled and s.arome is None and s.stations == []
+    assert not (s.nowcast.background.enabled or s.nowcast.nearcast.enabled or s.nowcast.terrain.enabled)
     assert not s.catchment.enabled and not s.web.gate_tracker
     assert s.pairing["precipitation"] == "rain_rate" and s.verification.calibration.require_key == "rain_rate"
     assert "ncep_hrrr_conus" in s.forecast_models() and "ncep_nbm_conus" in s.forecast_models()
@@ -52,7 +53,9 @@ def test_beach_settings_turn_off_what_beach_does_not_have():
 
 def test_beach_publishes_only_what_it_has_under_its_own_names():
     ids = sorted(c["default_entity_id"] for c in discovery_payloads(BEACH).values())
-    assert ids == ["sensor.beach_forecast_24h_mode", "sensor.beach_forecast_rain_24h"]
+    assert len(ids) == 10 and all(i.split(".")[1].startswith("beach_") for i in ids)
+    assert "sensor.beach_rain_prob_1h" in ids and "sensor.beach_nowcast_status" in ids
+    assert not any("catch" in i for i in ids)                         # no cistern at Beach
     topics = list(discovery_payloads(BEACH))
     assert all("/beach/" in t for t in topics)
     st = build_state(None, BEACH, None, {"median_mm": 1.2, "models": 6})

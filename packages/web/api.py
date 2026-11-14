@@ -114,6 +114,10 @@ class WebData:
             self.vis_tiles = TileStore(settings.goes.tiles_dir, "vis")
 
     @property
+    def radar_source(self) -> bool:
+        return self.s.goes is not None and self.s.goes.source == "mrms"
+
+    @property
     def nowcast_enabled(self) -> bool:
         return self.s.goes is not None and self.s.goes.enabled
 
@@ -191,7 +195,7 @@ class WebData:
         status = self._status()
         return {
             "site": {"name": self.s.site.name, "timezone": self.s.site.timezone},
-            "title": self.s.web.title, "links": self.s.web.links,
+            "title": self.s.web.title, "links": self.s.web.links, "radar_source": self.radar_source,
             "generated_at": now.isoformat(),
             "phase": ("1 — satellite nowcast (unverified) and raw model forecasts; no MOS yet"
                       if self.nowcast_enabled else "0 — observations and raw model forecasts; no nowcast or MOS yet"),
@@ -367,10 +371,14 @@ class WebData:
         now = utcnow()
         out = {
             "enabled": self.nowcast_enabled, "generated_at": now.isoformat(),
-            "label": "Three layers: GOES-19 infrared cloud-top PROXY (not a measurement; blind to warm "
-                     "trade-wind showers), a model background for those showers scaled by the low cloud the "
-                     "satellite sees upwind (visible by day), and showers already falling on a nearby station "
-                     "carried downwind. Unverified until the scores below say otherwise.",
+            "label": ("Radar rain (NOAA MRMS, every 10 minutes) moved forward along its own motion as a "
+                      "20-member STEPS ensemble. Unverified until the scores below say otherwise."
+                      if self.radar_source else
+                      "Three layers: GOES-19 infrared cloud-top PROXY (not a measurement; blind to warm "
+                      "trade-wind showers), a model background for those showers scaled by the low cloud the "
+                      "satellite sees upwind (visible by day), and showers already falling on a nearby station "
+                      "carried downwind. Unverified until the scores below say otherwise."),
+            "source": "radar" if self.radar_source else "satellite",
             "points": self._points(), "latest": None, "history": [], "bandwidth": None,
         }
         if not self.nowcast_enabled:
@@ -453,7 +461,11 @@ class WebData:
         frames = self.tiles.recent(now - timedelta(minutes=minutes), now)
         enc = []
         for t, tb in frames:
-            code = np.clip(np.round((tb - self.TB_LO) / (self.TB_HI - self.TB_LO) * 254), 0, 254)
+            if self.radar_source:
+                # Rain rate on a square-root scale: 0 → 0, 100 mm/h → 254.
+                code = np.clip(np.round(np.sqrt(np.clip(tb, 0, 100) / 100) * 254), 0, 254)
+            else:
+                code = np.clip(np.round((tb - self.TB_LO) / (self.TB_HI - self.TB_LO) * 254), 0, 254)
             code = np.where(np.isfinite(tb), code, 255).astype("uint8")
             enc.append({"t": _iso(t), "data": base64.b64encode(code.tobytes()).decode()})
         shape = frames[-1][1].shape if frames else None
@@ -488,6 +500,7 @@ class WebData:
                            "shape": list(vf[-1][1].shape), "frames": venc}
         return {
             "enabled": True, "generated_at": now.isoformat(), "visible": visible,
+            "kind": "rain_rate" if self.radar_source else "tb", "rate_max_mm_h": 100,
             "bounds": {"lat_min": d.lat_min, "lat_max": d.lat_max, "lon_min": d.lon_min, "lon_max": d.lon_max},
             "shape": list(shape) if shape else None, "tb_range_k": [self.TB_LO, self.TB_HI],
             "proxy_max_tb_k": self.s.nowcast.proxy.max_tb_k,
@@ -535,7 +548,11 @@ class WebData:
             "steps": [{"t": _iso(t), "prob": np.round(r["prob"][k], 2).tolist(), "rate": np.round(r["rate"][k], 1).tolist()}
                       for k, t in enumerate(r["valid_end"])],
             "points": self._points(),
-            "label": ("Synthetic radar: not a measurement. Each square shows the nowcast's chance of rain in that "
+            "source": "radar" if self.radar_source else "satellite",
+            "label": ("Radar nowcast: not a measurement. Each square shows the chance of rain in that 10 minutes, "
+                      "from the radar rain moved forward along its own motion."
+                      if self.radar_source else
+                      "Synthetic radar: not a measurement. Each square shows the nowcast's chance of rain in that "
                       "10 minutes: satellite, model background showers and showers carried in from the stations, "
                       "the last two strengthened on windward slopes and high ground and weakened in the lee."),
         }

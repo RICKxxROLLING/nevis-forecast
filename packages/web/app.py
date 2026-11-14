@@ -99,11 +99,11 @@ def create_app(settings: Settings, db, *, status_path: Path | None = None,
         n = data.nowcast(history_hours)
         return pub.nowcast(n) if is_public(request) else n
 
-    geo_json = files("nevis_forecast.web").joinpath("nevis_geo.json").read_text(encoding="utf-8")
+    geo_json = files("nevis_forecast.web").joinpath(settings.web.geo_file).read_text(encoding="utf-8")
 
     @app.get("/api/geo")
     def geo():
-        """Nevis coastline (OpenStreetMap) and terrain (AWS Terrain Tiles), for the synthetic radar's map."""
+        """The site's map for the radar card: coastline (OpenStreetMap), and terrain where it matters."""
         return Response(geo_json, media_type="application/json", headers={"Cache-Control": "public, max-age=86400"})
 
     @app.get("/api/calibration")

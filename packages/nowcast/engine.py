@@ -169,7 +169,9 @@ def sample_grid(field_fc: np.ndarray, grid: Grid, target: Grid) -> np.ndarray:
 
 def compute(frames: list[tuple[datetime, np.ndarray]], grid: Grid, points: dict[str, tuple[float, float]],
             p: NowcastParams, now: datetime, seed: int | None = None,
-            radar_grid: Grid | None = None) -> NowcastResult:
+            radar_grid: Grid | None = None, frames_are_rain: bool = False) -> NowcastResult:
+    """`frames` are IR brightness temperature (GOES, through the proxy), or
+    with `frames_are_rain` measured rain rate in mm/h (MRMS radar)."""
     res = NowcastResult(issued_at=now, frame_time=None, status="insufficient", method=None, n_frames=0,
                         step_minutes=p.step_minutes, proxy_version=p.proxy.version)
     if not frames:
@@ -193,8 +195,12 @@ def compute(frames: list[tuple[datetime, np.ndarray]], grid: Grid, points: dict[
         if not grid.contains(lat, lon):
             raise ValueError(f"point {name} ({lat}, {lon}) is outside the nowcast domain")
 
-    tb = np.stack([_fill(x) for _, x in seq])
-    rates = rain_rate(tb, p.proxy)
+    if frames_are_rain:
+        rates = np.stack([np.nan_to_num(x, nan=0.0) for _, x in seq]).astype("float64")
+        tb = None
+    else:
+        tb = np.stack([_fill(x) for _, x in seq])
+        rates = rain_rate(tb, p.proxy)
     n_steps = p.horizon_minutes // p.step_minutes
     res.valid_end = [res.frame_time + timedelta(minutes=p.step_minutes * (i + 1)) for i in range(n_steps)]
     res.wet_fraction = float((rates[-1] >= p.wet_rate_mm_h).mean())
@@ -202,7 +208,14 @@ def compute(frames: list[tuple[datetime, np.ndarray]], grid: Grid, points: dict[
     from pysteps import motion as ps_motion
 
     with _quiet():
-        V = ps_motion.get_method("vet")(-tb)
+        if frames_are_rain:
+            # Radar: track the rain itself, in dB (pysteps' standard input).
+            from pysteps.utils import transformation
+
+            rdb = transformation.dB_transform(rates, threshold=p.wet_rate_mm_h, zerovalue=-15.0)[0]
+            V = ps_motion.get_method("vet")(np.nan_to_num(rdb, nan=-15.0))
+        else:
+            V = ps_motion.get_method("vet")(-tb)
     res.velocity = V.astype("float32")
     res.motion = motion_summary(V, grid, p.step_minutes)
 
@@ -211,7 +224,8 @@ def compute(frames: list[tuple[datetime, np.ndarray]], grid: Grid, points: dict[
 
     if res.wet_fraction == 0.0:
         res.status, res.method = "dry", "none"
-        res.detail = "no cloud top cold enough for the IR proxy anywhere in the domain"
+        res.detail = ("no rain on radar anywhere in the domain" if frames_are_rain
+                      else "no cloud top cold enough for the IR proxy anywhere in the domain")
         res.points = {n: np.zeros((p.members, n_steps), dtype="float32") for n in points}
         if radar_grid is not None:
             res.radar_grid = radar_grid
