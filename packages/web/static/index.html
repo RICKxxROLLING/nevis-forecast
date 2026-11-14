@@ -182,7 +182,7 @@ footer { color: var(--muted); font-size: 12px; margin-top: 20px; }
   <section class="card" aria-labelledby="h-days">
     <div class="row">
       <div><h2 id="h-days">Daily totals by model</h2>
-        <p class="sub" style="margin:0">Local days (AST); * or "part" marks a day only partly covered. Spread between models is a rough guide to uncertainty, not a probability.</p></div>
+        <p class="sub" style="margin:0">Local days (<span class="tza">AST</span>); * or "part" marks a day only partly covered. Spread between models is a rough guide to uncertainty, not a probability.</p></div>
       <div class="seg" role="group" aria-label="View"><button aria-pressed="true" data-view="chart">Chart</button><button aria-pressed="false" data-view="table">Table</button></div>
     </div>
     <div class="legend" id="days-legend"></div>
@@ -250,7 +250,7 @@ footer { color: var(--muted); font-size: 12px; margin-top: 20px; }
     <ul class="reasons" id="gate-reasons"></ul>
     <div class="bars" id="gate-bars"></div>
     <div class="gate-sub">Does higher resolution help here? AROME-Antilles (2.5 km) against the best global model</div>
-    <p class="muted" style="font-size:12px;margin:0 0 6px">Day-ahead 24 h rain, one case per day issued at 08:00 AST, on days both models have. Each bar is the 95% range of the difference in average error; left of zero means AROME is better.</p>
+    <p class="muted" style="font-size:12px;margin:0 0 6px">Day-ahead 24 h rain, one case per day issued at 08:00 <span class="tza">AST</span>, on days both models have. Each bar is the 95% range of the difference in average error; left of zero means AROME is better.</p>
     <div class="chart" id="gate-ci"></div>
     <p class="skill" id="gate-res"></p>
     <div class="gate-sub">Day-ahead totals by model</div>
@@ -297,6 +297,13 @@ function ago(min) {
   if (min < 90) return `${Math.round(min)} min ago`;
   if (min < 48 * 60) return `${(min / 60).toFixed(1)} h ago`;
   return `${Math.round(min / 1440)} days ago`;
+}
+// The site's time-zone abbreviation (AST at Nevis, EST/EDT at Beach).
+function TZA(d) {
+  try {
+    return new Intl.DateTimeFormat("en-US", { timeZone: TZ, timeZoneName: "short" }).formatToParts(d || new Date())
+      .find(x => x.type === "timeZoneName").value;
+  } catch (e) { return ""; }
 }
 const fmtHour = (iso) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, weekday: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
 const fmtDay = (iso) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, weekday: "short", day: "numeric", month: "short" }).format(new Date(iso));
@@ -427,7 +434,7 @@ function drawNext(fc) {
       const p = x.prob_by_model[m.model];
       rows += `<tr><td><span class="sw" style="background:${color(mi)}"></span>${esc(modelName(m.model))}</td><td class="n">${fmt(x.by_model[m.model], 2)}${p != null ? ` · ${p}%` : ""}</td></tr>`;
     });
-    return `<div style="font-weight:600;margin-bottom:4px">${esc(fmtHour(x.t))} AST</div><table>${rows}</table>`;
+    return `<div style="font-weight:600;margin-bottom:4px">${esc(fmtHour(x.t))} ${TZA()}</div><table>${rows}</table>`;
   });
   $("#next-models").innerHTML = fc.models.map((m, mi) =>
     `<span><span class="chip" style="background:${color(mi)}"></span>${esc(modelName(m.model))}: fetched ${esc(ago(m.age_min))}${m.model_init_time ? `, run ${esc(m.model_init_time.slice(11, 13))}Z` : ""}</span>`).join("");
@@ -475,7 +482,7 @@ function drawDays(fc) {
     });
   });
   el("line", { class: "baseline", x1: m.l, x2: W - m.r, y1: y(0), y2: y(0) }, svg);
-  $("#table-days").innerHTML = `<table class="data"><thead><tr><th>Day (AST)</th>${models.map((mo, i) => `<th><span class="chip" style="background:${color(i)}"></span>${esc(modelName(mo))}</th>`).join("")}</tr></thead><tbody>${
+  $("#table-days").innerHTML = `<table class="data"><thead><tr><th>Day (${TZA()})</th>${models.map((mo, i) => `<th><span class="chip" style="background:${color(i)}"></span>${esc(modelName(mo))}</th>`).join("")}</tr></thead><tbody>${
     days.map(d => `<tr><td>${esc(fmtDay(d.date + "T16:00:00Z"))}${d.complete_day ? "" : " (part)"}</td>${models.map(mo => `<td>${fmt(d.by_model[mo], 1)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
 }
 
@@ -559,7 +566,7 @@ function drawConvergence(cv) {
       rows += `<tr><td><span class="k" style="background:${color(mi)}"></span>${esc(modelName(mo))}</td><td class="n">${fmt(v, 1)} mm</td></tr>`;
     });
     const when = L >= 0 ? `${Math.round(L)} h before the day` : `${Math.round(-L)} h into the day`;
-    showTip(c, px * (r.width / W), ev.clientY - r.top, `<div style="font-weight:600;margin-bottom:4px">Forecast as of ${esc(fmtHour(new Date(t).toISOString()))} AST</div><div class="muted" style="margin-bottom:4px">${when}</div><table>${rows}</table>`);
+    showTip(c, px * (r.width / W), ev.clientY - r.top, `<div style="font-weight:600;margin-bottom:4px">Forecast as of ${esc(fmtHour(new Date(t).toISOString()))} ${TZA()}</div><div class="muted" style="margin-bottom:4px">${when}</div><table>${rows}</table>`);
   });
   hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
   const sgn = (v) => v == null ? "—" : Math.abs(v) < 0.05 ? "0.0" : (v > 0 ? "+" : "") + fmt(v, 1);
@@ -921,10 +928,10 @@ function radarFrame(i) {
     const x = v.X(p.lon), y = v.Y(p.lat);
     ctx.beginPath(); ctx.arc(x, y, k === "house" ? 5 : 3, 0, 7);
     ctx.fillStyle = k === "house" ? "#ffffff" : "#d8f2ff"; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = "#111"; ctx.stroke();
-    if (k === "house") { ctx.fillStyle = "#fff"; ctx.font = "600 12px system-ui, sans-serif"; ctx.fillText("Figtree", x + 8, y - 9); ctx.font = "11px system-ui, sans-serif"; }
+    if (k === "house") { ctx.fillStyle = "#fff"; ctx.font = "600 12px system-ui, sans-serif"; ctx.fillText(STATE.siteName || "House", x + 8, y - 9); ctx.font = "11px system-ui, sans-serif"; }
   }
   const mins = Math.round((new Date(st.t) - new Date(r.issued_at)) / 60000);
-  $("#radar-time").textContent = `${fmtHour(st.t)} AST · +${mins} min`;
+  $("#radar-time").textContent = `${fmtHour(st.t)} ${TZA()} · +${mins} min`;
   RADAR.geom = { W: v.W, H: v.H, cw: v.W / r.shape[1], ch: v.H / r.shape[0], nr: r.shape[0], nc: r.shape[1] };
 }
 function radarPlay(on) {
@@ -942,7 +949,7 @@ $("#radar-box").addEventListener("pointermove", (ev) => {
   if (a < 0 || a >= g.nr || c2 < 0 || c2 >= g.nc) { hideTip(); return; }
   const st = r.steps[RADAR.i], p = st.prob[a][c2];
   showTip($("#radar-box"), ev.clientX - rect.left, ev.clientY - rect.top,
-    `<div style="font-weight:600">${esc(fmtHour(st.t))} AST</div>${pct(p)} chance of rain${p >= 0.04 ? ` · about ${fmt(st.rate[a][c2] / Math.max(p, 0.05), 1)} mm/h if it rains` : ""}`);
+    `<div style="font-weight:600">${esc(fmtHour(st.t))} ${TZA()}</div>${pct(p)} chance of rain${p >= 0.04 ? ` · about ${fmt(st.rate[a][c2] / Math.max(p, 0.05), 1)} mm/h if it rains` : ""}`);
 });
 $("#radar-box").addEventListener("pointerleave", hideTip);
 function drawRadarHouse(r) {
@@ -968,7 +975,7 @@ function drawRadarHouse(r) {
   hit.addEventListener("pointermove", (ev) => {
     const rr = svg.getBoundingClientRect();
     const i = Math.max(0, Math.min(vals.length - 1, Math.floor(((ev.clientX - rr.left) * (W / rr.width) - m.l) / bw)));
-    showTip(box, (m.l + (i + 0.5) * bw) * (rr.width / W), ev.clientY - rr.top, `<div style="font-weight:600">${esc(fmtHour(r.steps[i].t))} AST</div>${pct(vals[i])} chance of rain at the house in those 10 min`);
+    showTip(box, (m.l + (i + 0.5) * bw) * (rr.width / W), ev.clientY - rr.top, `<div style="font-weight:600">${esc(fmtHour(r.steps[i].t))} ${TZA()}</div>${pct(vals[i])} chance of rain at the house in those 10 min`);
   });
   hit.addEventListener("pointerleave", hideTip);
 }
@@ -996,7 +1003,7 @@ function drawRecent(rc) {
   crosshair(c, f, (i) => {
     const x = hrs[i];
     const obs = x.observed != null ? `${fmt(x.observed, 2)} mm` : (x.observed_partial != null ? `${fmt(x.observed_partial, 2)} mm (partial hour)` : "not observed");
-    return `<div style="font-weight:600;margin-bottom:4px">Hour to ${esc(fmtHour(x.t))} AST</div><table>
+    return `<div style="font-weight:600;margin-bottom:4px">Hour to ${esc(fmtHour(x.t))} ${TZA()}</div><table>
       <tr><td><span class="sw" style="background:var(--s1)"></span>Observed</td><td class="n">${obs}</td></tr>
       <tr><td><span class="k" style="background:var(--s2)"></span>Forecast ≥${rc.min_lead_h} h ahead</td><td class="n">${fmt(x.forecast_median, 2)} mm</td></tr></table>`;
   });
@@ -1195,7 +1202,7 @@ function drawNcHistory(hist) {
     let best = 0; hist.forEach((hh, i) => { if (Math.abs(x(hh.t) - px) < Math.abs(x(hist[best].t) - px)) best = i; });
     const hh = hist[best];
     cross.setAttribute("x1", x(hh.t)); cross.setAttribute("x2", x(hh.t)); cross.setAttribute("visibility", "visible");
-    showTip(c, x(hh.t) * (r.width / W), ev.clientY - r.top, `<div style="font-weight:600">${esc(fmtHour(hh.t))} AST</div>${hh.prob_1h == null ? `no current nowcast (${esc(hh.status)})` : `<span class="k" style="background:var(--s1)"></span>${pct(hh.prob_1h)} chance in the next hour`}`);
+    showTip(c, x(hh.t) * (r.width / W), ev.clientY - r.top, `<div style="font-weight:600">${esc(fmtHour(hh.t))} ${TZA()}</div>${hh.prob_1h == null ? `no current nowcast (${esc(hh.status)})` : `<span class="k" style="background:var(--s1)"></span>${pct(hh.prob_1h)} chance in the next hour`}`);
   });
   hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
 }
@@ -1308,9 +1315,9 @@ function satFrame(i) {
     ctx.lineWidth = 2; ctx.strokeStyle = "#111"; ctx.stroke();
   }
   const hx = X(sat.points.house.lon), hy = Y(sat.points.house.lat);
-  ctx.fillStyle = "#fff"; ctx.font = "600 12px system-ui, sans-serif"; ctx.fillText("Figtree", hx + 8, hy - 9);
+  ctx.fillStyle = "#fff"; ctx.font = "600 12px system-ui, sans-serif"; ctx.fillText(STATE.siteName || "House", hx + 8, hy - 9);
   const f = ch.frames[i];
-  $("#sat-time").textContent = `${fmtHour(f.t)} AST · frame ${i + 1} of ${ch.frames.length}`;
+  $("#sat-time").textContent = `${fmtHour(f.t)} ${TZA()} · frame ${i + 1} of ${ch.frames.length}`;
 }
 function satPlay(on) {
   SAT.playing = on; $("#sat-play").textContent = on ? "Pause" : "Play";
@@ -1323,6 +1330,8 @@ $("#sat-pos").addEventListener("input", (e) => { satPlay(false); satFrame(Number
 /* ---------- tiles & banners ---------- */
 function drawSummary(s) {
   TZ = s.site.timezone;
+  STATE.siteName = s.site.name;
+  document.querySelectorAll(".tza").forEach(e => e.textContent = TZA());
   $("#title").textContent = `${s.title || "Nevis forecast"} · ${s.site.name}`;
   document.title = s.title || "Nevis forecast";
   const nav = $("#site-links");
@@ -1331,7 +1340,7 @@ function drawSummary(s) {
   $("#phase").textContent = `Phase ${s.phase}`;
   const banners = [];
   if (document.body.dataset.demo) banners.push("<strong>Demo data.</strong> Everything on this page is synthetic, for developing the page. None of it is a real forecast or observation.");
-  if (s.rain_source.interim_station) banners.push(`<strong>Observations come from a nearby weather station</strong> (${esc(s.rain_source.entity_id)}), not the house. Scores here mean "rain near Figtree" until the Tempest is installed.`);
+  if (s.rain_source.interim_station) banners.push(`<strong>Observations come from a nearby weather station</strong> (${esc(s.rain_source.entity_id)}), not the house. Scores here mean "rain near ${esc(s.site.name)}" until a gauge at the house is paired.`);
   const st = (s.jobs || {}).settings;
   if (st && st.ok === false) banners.push(`<strong>Settings file is out of date.</strong> ${esc(st.detail || "Some features are switched off until settings.yaml is updated.")}`);
   $("#banners").innerHTML = banners.map(b => `<div class="banner">${b}</div>`).join("");
@@ -1358,7 +1367,7 @@ function drawSummary(s) {
       detail: n.ok ? "newest satellite picture" : (n.detail || "") });
   }
   $("#tiles").innerHTML = tiles.map(t => `<div class="tile"><div class="label">${esc(t.label)}</div><div class="value">${esc(t.value)}</div>${t.badge}<div class="detail">${esc(t.detail)}</div></div>`).join("");
-  $("#updated").textContent = `updated ${new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit" }).format(new Date(s.generated_at))} AST`;
+  $("#updated").textContent = `updated ${new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit" }).format(new Date(s.generated_at))} ${TZA()}`;
 }
 
 async function getJSON(url) { const r = await fetch(url); if (!r.ok && r.status !== 503) throw new Error(`${url}: ${r.status}`); return r.json(); }
