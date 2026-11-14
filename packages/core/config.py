@@ -507,9 +507,14 @@ def missing_sections(path: str | Path | None = None, reference: str | Path | Non
     if ref is None or not live.is_file() or live.resolve() == ref.resolve():
         return []
     with live.open(encoding="utf-8") as a, ref.open(encoding="utf-8") as b:
-        have = set((yaml.safe_load(a) or {}).keys())
-        want = list((yaml.safe_load(b) or {}).keys())
-    return [k for k in want if k not in have]
+        live_raw, ref_raw = yaml.safe_load(a) or {}, yaml.safe_load(b) or {}
+    # A different site (Beach against the image's Nevis defaults) leaves
+    # sections out on purpose: only compare a site with its own defaults.
+    src = lambda raw: ((raw.get("home_assistant") or {}).get("source_name"))
+    if src(live_raw) != src(ref_raw):
+        return []
+    have = set(live_raw.keys())
+    return [k for k in ref_raw.keys() if k not in have]
 
 
 def load_settings(path: str | Path | None = None) -> Settings:

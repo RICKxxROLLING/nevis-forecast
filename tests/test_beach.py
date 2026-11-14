@@ -74,3 +74,9 @@ def test_compose_has_the_beach_profile_with_its_own_ha_db_and_data():
     assert b["profiles"] == ["beach"] and "/${BEACH_DB:-beach}" in b["environment"]["NEVIS_DSN"]
     assert b["environment"]["HA_URL"].startswith("${BEACH_HA_URL") and "beach-forecast" in b["volumes"][0]
     assert d["services"]["beach-web"]["profiles"] == ["beach"]
+
+
+def test_stale_settings_check_does_not_compare_beach_with_nevis_defaults():
+    from nevis_forecast.config import missing_sections
+
+    assert missing_sections(ROOT / "config" / "beach" / "settings.yaml", ROOT / "config" / "settings.yaml") == []
