@@ -104,6 +104,8 @@ class Service:
     async def run(self) -> int:
         check_disk(self.s)
         self._check_settings_file()
+        if self.db.ensure_database():
+            log.info("created the database for this site")
         self.db.init_schema()
         self.db.sync_pairing(self.s.pairing)
         self._web_role()
@@ -127,8 +129,9 @@ class Service:
         if ingestor is not None:
             sched.add_job(self._job, "cron", minute="*/15",
                           args=["rollup", lambda: ingestor.rollup(utcnow() - timedelta(hours=72), utcnow())], id="rollup")
-            sched.add_job(self._job, "cron", hour=4, minute=20,
-                          args=["catchment", lambda: ingestor.catchment().as_dict()], id="catchment")
+            if self.s.catchment.enabled:
+                sched.add_job(self._job, "cron", hour=4, minute=20,
+                              args=["catchment", lambda: ingestor.catchment().as_dict()], id="catchment")
         if self.s.arome is not None and self.s.arome.enabled:
             from . import arome
 
@@ -159,6 +162,11 @@ class Service:
         if publisher is not None:
             # Independent of the nowcast job, so a hung cycle still shows its age.
             sched.add_job(publisher.tick, "interval", seconds=60, id="nowcast_age", max_instances=1, coalesce=True)
+        if nowcast is None and publisher is not None:
+            # No nowcast at this site: still publish the 24 h forecast and the rest.
+            sched.add_job(self._job, "cron", minute="4-59/10", args=["publish", publisher.publish_nowcast, None],
+                          id="publish", max_instances=1, coalesce=True)
+            sched.add_job(self._job, args=["publish", publisher.publish_nowcast, None], id="publish_now")
         if nowcast is not None:
             # GOES-19 full-disk scans start on the 10 minutes and land in the
             # bucket ~11 min later; run 2 min after each lands.
@@ -206,14 +214,9 @@ class Service:
             log.error("could not set up the read-only web login: %s", e)
 
     def _nowcast_job(self):
-        """Phase 1, if configured. MQTT is optional: without MQTT_HOST the
-        nowcast still runs, is stored and shows on the web page."""
-        if self.s.goes is None or not self.s.goes.enabled:
-            log.warning("GOES nowcast off: settings.yaml has %s",
-                        "goes.enabled: false" if self.s.goes else "no `goes` section (older than this image?)")
-            return None, None
-        from nevis_forecast.nowcast.job import NowcastJob
-
+        """The nowcast, if configured, and the MQTT publisher, if configured;
+        each works without the other. Without MQTT_HOST everything is still
+        stored and shown on the web page."""
         publisher = None
         if self.s.mqtt.enabled and self.secrets.mqtt_host:
             from nevis_forecast.publish.mqtt import MqttPublisher, extras_from_db
@@ -221,6 +224,12 @@ class Service:
             publisher = MqttPublisher(self.s, self.secrets, extras_from_db(self.s, self.db))
         else:
             log.warning("MQTT publishing off: set MQTT_HOST in .env to publish entities to Home Assistant")
+        if self.s.goes is None or not self.s.goes.enabled:
+            log.warning("GOES nowcast off: settings.yaml has %s",
+                        "goes.enabled: false" if self.s.goes else "no `goes` section")
+            return None, publisher
+        from nevis_forecast.nowcast.job import NowcastJob
+
         return NowcastJob(self.s, self.db, publisher=publisher), publisher
 
     async def supervise_live(self, ingestor, retry_s: float = LIVE_RETRY_S) -> None:

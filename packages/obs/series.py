@@ -115,6 +115,8 @@ def hourly_rollup(
     daily_total → sum of increments in (hour_end - 1h, hour_end]
     instant     → time-weighted mean over the hour, holding each value until
                   the next sample (HA records on change)
+    rate        → time integral over the hour (a rate in units/h → units),
+                  holding each value until the next sample
     `complete` is True only when coverage spans the whole hour.
     """
     rows = []
@@ -137,9 +139,27 @@ def hourly_rollup(
         elif kind == "instant":
             value, n = _time_weighted_mean(obs, hs, he)
             rows.append((he, value, n, complete))
+        elif kind == "rate":
+            value, n = _time_integral(obs, hs, he)
+            # No reading before or inside the hour: nothing known, unless the
+            # hour was fully covered (then nothing fell).
+            rows.append((he, value if value is not None else (0.0 if complete else None), n, complete))
         else:
             raise ValueError(f"cannot roll up kind {kind!r}")
     return pd.DataFrame(rows, columns=["hour_end", "value", "n_samples", "complete"])
+
+
+def _time_integral(obs: pd.DataFrame, hs: pd.Timestamp, he: pd.Timestamp) -> tuple[float | None, int]:
+    """∫ rate dt over the hour, in rate-units × hours, holding each reading
+    until the next (HA records on change). Before the first known reading
+    nothing is assumed."""
+    mean, n = _time_weighted_mean(obs, hs, he)
+    if mean is None:
+        return None, n
+    before = obs[obs["ts"] <= hs]
+    inside = obs[(obs["ts"] > hs) & (obs["ts"] < he)]
+    start = hs if not before.empty else inside["ts"].iloc[0]
+    return mean * (he - start).total_seconds() / 3600, n
 
 
 def _time_weighted_mean(obs: pd.DataFrame, hs: pd.Timestamp, he: pd.Timestamp) -> tuple[float | None, int]:

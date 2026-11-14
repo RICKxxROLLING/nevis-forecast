@@ -14,6 +14,7 @@ MM_PER_IN = 25.4
 
 CANONICAL = {
     "rain": "mm",
+    "rain_rate": "mm/h",
     "temperature": "°C",
     "pressure": "hPa",
     "speed": "m/s",
@@ -35,12 +36,15 @@ _ALIASES = {
     "gal": "gal", "gallons": "gal", "l": "L", "litres": "L", "liters": "L",
     "ft": "ft", "feet": "ft", "m": "m", "cm": "cm", "mm_len": "mm",
     "%": "%", "°": "°", "deg": "°", "w/m²": "W/m²", "w/m2": "W/m²",
+    "in/h": "in/h", "mm/h": "mm/h", "in/hr": "in/h", "mm/hr": "mm/h",
     "km": "km", "mi": "mi", "gal/h": "gal/h", "gal/min": "gal/min", "l/h": "L/h", "l/min": "L/min",
 }
 
 _TO_CANON: dict[tuple[str, str], Callable[[float], float]] = {
     ("rain", "in"): lambda v: v * MM_PER_IN,
     ("rain", "mm"): lambda v: v,
+    ("rain_rate", "in/h"): lambda v: v * MM_PER_IN,
+    ("rain_rate", "mm/h"): lambda v: v,
     ("temperature", "°F"): lambda v: (v - 32.0) * 5.0 / 9.0,
     ("temperature", "°C"): lambda v: v,
     ("pressure", "inHg"): lambda v: v * 33.8638866667,

@@ -96,7 +96,7 @@ def analyse_events(
         elif any(a < w1 and b > w0 for a, b in sum((flags or {}).values(), [])):
             names = [k for k, iv in (flags or {}).items() if any(a < w1 and b > w0 for a, b in iv)]
             reason = f"{', '.join(names)} on during the event"
-        elif not vol.empty and vol.max() >= cfg.usable_capacity_gal * cfg.overflow_fraction:
+        elif cfg.usable_capacity_gal and not vol.empty and vol.max() >= cfg.usable_capacity_gal * cfg.overflow_fraction:
             reason = "cistern near full; overflow would bias the ratio low"
         ratio = caught / rain if rain > 0 else None
         rows.append({

@@ -352,3 +352,9 @@ arome:
   # Runs appear 6.5–7 h after they start, so the newest complete one is
   # 7–13 h old; look back far enough to find it.
   max_run_age_hours: 18
+
+# The page: heading, and the other site linked from it.
+web:
+  title: Nevis forecast
+  links:
+    - {name: Beach, url: "https://beach.hireclan.org"}

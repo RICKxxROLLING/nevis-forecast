@@ -42,6 +42,24 @@ class Database:
 
     # -- schema ---------------------------------------------------------------
 
+    def ensure_database(self) -> bool:
+        """Create this DSN's database if it does not exist yet (a second site
+        sharing the TimescaleDB container). True if it was created."""
+        try:
+            with psycopg.connect(self._dsn):
+                return False
+        except psycopg.OperationalError as e:
+            if "does not exist" not in str(e):
+                raise
+        from psycopg.conninfo import conninfo_to_dict, make_conninfo
+
+        info = conninfo_to_dict(self._dsn)
+        name = info.get("dbname")
+        admin = make_conninfo(**{**info, "dbname": "postgres"})
+        with psycopg.connect(admin, autocommit=True) as c:
+            c.execute(f'CREATE DATABASE "{name}"')
+        return True
+
     def init_schema(self) -> None:
         with self.conn() as c:
             c.execute(schema_sql())

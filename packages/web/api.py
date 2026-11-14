@@ -187,10 +187,11 @@ class WebData:
             iv = self.db.coverage_intervals(src, start, now)
             cov[label] = round(covered_seconds(iv, start, now) / (days * 86400), 4)
         missing = catchment_missing_keys(self.s.home_assistant)
-        est = None if missing else self.db.latest_catchment()
+        est = None if missing or not self.s.catchment.enabled else self.db.latest_catchment()
         status = self._status()
         return {
             "site": {"name": self.s.site.name, "timezone": self.s.site.timezone},
+            "title": self.s.web.title, "links": self.s.web.links,
             "generated_at": now.isoformat(),
             "phase": ("1 — satellite nowcast (unverified) and raw model forecasts; no MOS yet"
                       if self.nowcast_enabled else "0 — observations and raw model forecasts; no nowcast or MOS yet"),
@@ -203,6 +204,7 @@ class WebData:
             "health": self.health(),
             "jobs": status.get("jobs", {}),
             "catchment": {
+                "enabled": self.s.catchment.enabled,
                 "available": not missing and est is not None,
                 "reason": (f"needs {', '.join(missing)} (house Tempest and cistern gauge)" if missing
                            else None if est else "no qualifying storms yet"),
@@ -572,6 +574,9 @@ class WebData:
 
     def _compute_gate(self) -> dict:
         from nevis_forecast.verify import gate as g
+
+        if not self.s.web.gate_tracker:
+            return {"enabled": False}
 
         now = utcnow()
         c = g.GateCriteria()

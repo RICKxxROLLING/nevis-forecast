@@ -21,7 +21,9 @@ class Site(BaseModel):
 class EntitySpec(BaseModel):
     key: str
     entity_id: str
-    kind: Literal["instant", "daily_total", "event"]
+    # rate: a rate sensor (e.g. rain intensity, mm/h); hourly values are its
+    # time integral (mm), so a total never depends on a utility meter.
+    kind: Literal["instant", "daily_total", "event", "rate"]
     quantity: str
 
 
@@ -133,6 +135,8 @@ class Verification(BaseModel):
 
 
 class Catchment(BaseModel):
+    # Off for a site with no cistern: no job, no catchment entities, no tile.
+    enabled: bool = True
     event_dry_gap_hours: float = 3
     inflow_lag_hours: float = 2
     # Below this the first-flush diverter's fixed volume biases the ratio low.
@@ -144,7 +148,7 @@ class Catchment(BaseModel):
     # overflowing; level reading held). Keys missing from settings are skipped.
     exclude_when_on: list[str] = ["cistern_overflowing", "cistern_level_held"]
     min_events_for_regression: int = 5
-    usable_capacity_gal: float
+    usable_capacity_gal: float | None = None
     overflow_fraction: float = 0.98
     dashboard_guess_gal_per_inch: float | None = None
 
@@ -175,6 +179,11 @@ class Web(BaseModel):
     #   always — for everyone, LAN included
     #   never  — nobody (only if the page is never exposed)
     public: Literal["auto", "always", "never"] = "auto"
+    # Page heading, and other sites' pages linked from it: [{name, url}].
+    title: str = "Nevis forecast"
+    # The Phase 3 "is a 1 km model needed?" tracker (a Nevis question).
+    gate_tracker: bool = True
+    links: list[dict[str, str]] = []
 
 
 class Station(BaseModel):
@@ -373,6 +382,8 @@ class Climate(BaseModel):
     longitude: float = -62.5
     source_name: str = "era5_nevis"
     label: str = "ERA5 reanalysis (ECMWF), via Open-Meteo"
+    caveat: str = ("ERA5 sees Nevis as one 25 km grid cell, mostly sea, so its totals are lower than the island's "
+                   "real rain. Use it for how unusual a period is, not for amounts.")
     base_url: str = "https://archive-api.open-meteo.com/v1/archive"
     model: str = "era5"
     # ERA5 runs ~5–7 days behind. The gap up to yesterday is filled with
@@ -401,6 +412,9 @@ class Mqtt(BaseModel):
     enabled: bool = True
     discovery_prefix: str = "homeassistant"
     base_topic: str = "nevis"
+    # Entity IDs are `<domain>.<entity_prefix>_<name>`; defaults to base_topic.
+    entity_prefix: str | None = None
+    device_name: str = "Nevis forecast"
     # binary_sensor.nevis_rain_imminent is on above this probability of
     # measurable rain in the next hour.
     imminent_probability: float = 0.5
@@ -412,7 +426,7 @@ class Settings(BaseModel):
     open_meteo: OpenMeteo
     pairing: dict[str, str]
     verification: Verification
-    catchment: Catchment
+    catchment: Catchment = Field(default_factory=Catchment)
     gaps: Gaps
     storage: Storage
     web: Web = Web()

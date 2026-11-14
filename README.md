@@ -17,6 +17,7 @@ Global models see Nevis as one grid cell, often as open ocean, and there is no u
 | 1b: warm-shower layers (visible low cloud, model background, station nearcast) | **built 2026-11-12; deploy with the next image; unverified** |
 | AROME-Antilles as a sixth model (the Phase 3 test) | **logging since 2026-11-11** |
 | Synthetic radar over Nevis (from the layered nowcast) | **built 2026-11-12; deploy with the next image** |
+| Beach site, stage 1 (Tempest, HRRR/NBM, scores, climate, page) | **built 2026-11-14; turn on with the `beach` profile** |
 | Climate context (ERA5 1991–, SPI drought index, ENSO) | **built 2026-11-12; deploy with the next image** |
 | 2: MOS | not started; needs about 6 months of pairs (around May 2027) |
 | 3: WRF 1 km | gated; if opened, a trial on a personal PC first (below) |
@@ -126,6 +127,41 @@ The gauges only go back to November 2026, so the long view comes from **ERA5** (
 - **ENSO:** very strong El Niño (ONI +2.46, Aug–Oct). Since 1991, wet seasons have averaged 93% of normal in El Niño years and 130% in La Niña years.
 
 `nevis climate` updates the record and prints the same numbers.
+
+## Beach: the second site
+
+The same code and image, run as a second pair of containers. Settings are in [config/beach/settings.yaml](config/beach/settings.yaml). Started 2026-11-14.
+
+- **Observations:** the WeatherFlow Tempest at the house, from **Beach Home Assistant** (`sensor.weather_station_*`).
+  - **Rain** comes from the Tempest's **precipitation intensity** (in/h), integrated over time by this service (`kind: rate`). HA's own "Daily Rain Total" is not used: it's a utility meter on the per-minute precipitation sensor, and it under-counts because a meter only counts rises. On 2026-11-12 it recorded 0.0018 in for 0.0057 in that fell.
+  - Every unit (in/h, °F, inHg, mph) is converted on the way in.
+- **Models:** ECMWF, GFS, ICON, GEM, **HRRR** (3 km, hourly runs) and **NBM** (the NWS's bias-corrected blend), each logged and scored separately.
+- **Not at Beach:** cistern and catchment, AROME, the Phase 3 tracker, and the satellite nowcast. A radar nowcast (MRMS) and a real radar map are stage 2.
+- **Home Assistant:** published to Beach HA's own MQTT broker as `sensor.beach_*`. Stage 1 publishes the 24 h forecast and its mode. The Nevis broker and Figtree HA are untouched.
+- **Climate:** ERA5 for the cell at 36.25 °N, 75.75 °W, plus ENSO.
+
+### Turning it on (Unraid)
+
+1. **Settings:** create `/mnt/user/appdata/beach-forecast/config/` and copy `config/beach/settings.yaml` into it as `settings.yaml`.
+2. **Home Assistant token:** in Beach HA, Profile → Security → create a long-lived token.
+3. **MQTT login:** on Beach HA's broker (10.2.1.10), create a user for this service, e.g. a new login in the Mosquitto add-on.
+4. **The stack's `.env`:** add the `BEACH_*` lines from `.env.example`:
+   - `BEACH_HA_URL`, `BEACH_HA_TOKEN`;
+   - `BEACH_LATITUDE` / `BEACH_LONGITUDE`, the exact position, kept out of the repo;
+   - `BEACH_MQTT_HOST=10.2.1.10` and the login;
+   - and add `beach` to `COMPOSE_PROFILES`, e.g. `COMPOSE_PROFILES=mqtt,beach`.
+5. **Update the stack.** Two new containers start, `beach` and `beach-web` (port `BEACH_WEB_PORT`, default 8098). The `beach` database is created in the existing TimescaleDB on first start.
+
+### Public pages (Cloudflare)
+
+In Cloudflare Zero Trust → Networks → Tunnels → your tunnel → **Public hostnames**, add:
+
+| Hostname | Service |
+|---|---|
+| `nevis.hireclan.org` | `http://<unraid-ip>:8099` (the Nevis web port) |
+| `beach.hireclan.org` | `http://<unraid-ip>:8098` |
+
+Cloudflare creates the DNS records itself. Keep `forecast.hireclan.org` as it is until links have moved over. Each page links to the other (`web.links` in each site's settings).
 
 ## How Phase 0 works
 

@@ -163,3 +163,16 @@ def test_calibration_fits_are_recorded_and_the_newest_per_window_wins(db):
                                    "brier_raw": 0.1, "brier_calibrated": 0.09, "detail": {"reason": "x"}})
     rows = db.latest_calibrations()
     assert len(rows) == 2 and all(r["adopted"] is False for r in rows)
+
+
+def test_a_second_site_database_is_created_on_first_start():
+    import uuid
+
+    from psycopg.conninfo import conninfo_to_dict, make_conninfo
+
+    name = f"site_{uuid.uuid4().hex[:8]}"
+    dsn = make_conninfo(**{**conninfo_to_dict(DSN), "dbname": name})
+    d = Database(dsn)
+    assert d.ensure_database() is True and d.ensure_database() is False
+    d.init_schema()
+    assert d.ping()

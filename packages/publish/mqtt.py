@@ -129,7 +129,8 @@ def build_state(res: NowcastResult | None, settings: Settings, catch_gal_per_in:
         "skill": "unverified until the weekly report shows it beating persistence and climatology",
         "calibration": ("adopted for " + ", ".join(f"{h} h" for h in sorted(res.calibration))
                         if res is not None and res.calibration else "off: waiting for verification data at the house gauge"),
-        "catchment": "ESTIMATE" if catch_gal_per_in is not None else "not available: needs the house rain gauge and cistern",
+        "catchment": ("ESTIMATE" if catch_gal_per_in is not None else "not available: needs the house rain gauge and cistern")
+                     if settings.catchment.enabled else "no cistern at this site",
         "forecast_rain_24h": "raw multi-model median, NOT corrected (Phase 2 MOS not trained)",
         "nowcast_skill": (f"Brier skill vs persistence, 1 h, last {skill['days']} days: {skill['n']} hours "
                           f"({skill['n_wet']} rainy) at {skill['gauge']}") if skill else
@@ -156,15 +157,21 @@ def build_state(res: NowcastResult | None, settings: Settings, catch_gal_per_in:
 def discovery_payloads(settings: Settings) -> dict[str, dict]:
     base = settings.mqtt.base_topic
     pre = settings.mqtt.discovery_prefix
-    device = {"identifiers": ["nevis_forecast"], "name": "Nevis forecast", "manufacturer": "nevis-forecast",
-              "model": "GOES nowcast + Open-Meteo log", "sw_version": "phase1"}
+    prefix = settings.mqtt.entity_prefix or base
+    device = {"identifiers": [f"{prefix}_forecast"], "name": settings.mqtt.device_name, "manufacturer": "nevis-forecast",
+              "model": "nowcast + model log", "sw_version": "phase1"}
     out = {}
+    nowcast_on = settings.goes is not None and settings.goes.enabled
     for e in ENTITIES:
+        if "catch" in e.layers and not settings.catchment.enabled:
+            continue                      # no cistern at this site
+        if not nowcast_on and ("nowcast" in e.layers or e.object_id.startswith("nowcast_")):
+            continue                      # no nowcast at this site
         avail = [{"topic": f"{base}/status"}] + [{"topic": f"{base}/{layer}/availability"} for layer in e.layers]
         cfg = {
             # default_entity_id replaced object_id in HA 2025.10 (Figtree runs 2026.11).
-            "name": e.name, "unique_id": f"nevis_{e.object_id}",
-            "default_entity_id": f"{e.component}.nevis_{e.object_id}",
+            "name": e.name, "unique_id": f"{prefix}_{e.object_id}",
+            "default_entity_id": f"{e.component}.{prefix}_{e.object_id}",
             "state_topic": f"{base}/state",
             "value_template": "{{ value_json.%s }}" % e.field,
             "json_attributes_topic": f"{base}/attributes",
@@ -180,7 +187,7 @@ def discovery_payloads(settings: Settings) -> dict[str, dict]:
             cfg["entity_category"] = "diagnostic"
         if e.component == "binary_sensor":
             cfg["payload_on"], cfg["payload_off"] = "ON", "OFF"
-        out[f"{pre}/{e.component}/nevis/{e.object_id}/config"] = cfg
+        out[f"{pre}/{e.component}/{prefix}/{e.object_id}/config"] = cfg
     return out
 
 
@@ -225,6 +232,7 @@ class MqttPublisher:
         self.c.publish(f"{self.base}/status", "online", qos=1, retain=True)
 
     def publish_nowcast(self, res: NowcastResult | None) -> dict:
+        """Publish the state; `res` is None at a site without a nowcast."""
         ex = self.extras()
         catch, fc24 = ex[0], ex[1]
         skill = ex[2] if len(ex) > 2 else None

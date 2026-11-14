@@ -116,6 +116,7 @@ footer { color: var(--muted); font-size: 12px; margin-top: 20px; }
 <main>
   <header>
     <h1 id="title">Nevis forecast</h1>
+    <nav class="muted" id="site-links" aria-label="Other sites" style="font-size:13px"></nav>
     <span class="muted" id="phase"></span>
   </header>
   <div id="banners"></div>
@@ -301,7 +302,7 @@ const fmtHour = (iso) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, weekda
 const fmtDay = (iso) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, weekday: "short", day: "numeric", month: "short" }).format(new Date(iso));
 const fmtDayShort = (iso) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, weekday: "short", day: "numeric" }).format(new Date(iso));
 const localHour = (iso) => Number(new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", hourCycle: "h23" }).format(new Date(iso)));
-const modelName = (m) => m.replace("_seamless", "").replace("ecmwf_ifs025", "ECMWF IFS").replace(/^gfs$/, "GFS").replace(/^icon$/, "ICON").replace(/^ukmo$/, "UKMO").replace(/^meteofrance$/, "Météo-France").replace(/^arome_antilles$/, "AROME Antilles");
+const modelName = (m) => m.replace("_seamless", "").replace("ecmwf_ifs025", "ECMWF IFS").replace(/^gfs$/, "GFS").replace(/^icon$/, "ICON").replace(/^ukmo$/, "UKMO").replace(/^meteofrance$/, "Météo-France").replace(/^arome_antilles$/, "AROME Antilles").replace(/^ncep_hrrr_conus$/, "HRRR").replace(/^ncep_nbm_conus$/, "NBM").replace(/^gem$/, "GEM");
 
 function statusBadge(level, text) {
   const c = { good: "var(--good)", warning: "var(--warning)", serious: "var(--serious)", critical: "var(--critical)", none: "var(--muted)" }[level];
@@ -572,6 +573,8 @@ function drawConvergence(cv) {
 function drawGate(gt) {
   if (gt) STATE.gate = gt;
   gt = STATE.gate; if (!gt) return;
+  $("#gate-card").classList.toggle("hidden", gt.enabled === false);
+  if (gt.enabled === false) return;
   const v = gt.verdict;
   const lvl = { open: "good", closed: "critical", leaning_toward: "warning", leaning_away: "none", too_early: "none" }[v.state] || "none";
   $("#gate-verdict").innerHTML = statusBadge(lvl, v.text) + (gt.interim_station ? ' <span class="muted">— observations from a nearby station, not the house.</span>' : "");
@@ -1320,7 +1323,10 @@ $("#sat-pos").addEventListener("input", (e) => { satPlay(false); satFrame(Number
 /* ---------- tiles & banners ---------- */
 function drawSummary(s) {
   TZ = s.site.timezone;
-  $("#title").textContent = `Nevis forecast · ${s.site.name}`;
+  $("#title").textContent = `${s.title || "Nevis forecast"} · ${s.site.name}`;
+  document.title = s.title || "Nevis forecast";
+  const nav = $("#site-links");
+  if (nav) nav.innerHTML = (s.links || []).map(l => `<a href="${esc(l.url)}">${esc(l.name)}</a>`).join(" · ");
   document.title = `Nevis Forecast · ${s.site.name}`;
   $("#phase").textContent = `Phase ${s.phase}`;
   const banners = [];
@@ -1344,7 +1350,7 @@ function drawSummary(s) {
     { label: "Catchment ratio (estimate)", value: s.catchment.available ? `${s.catchment.rolling_median_gal_per_in} gal/in` : "—",
       badge: s.catchment.available ? statusBadge("good", `${s.catchment.n_events} storms`) : statusBadge("none", "Not available"),
       detail: s.catchment.available ? `dashboard guess: ${s.catchment.dashboard_guess_gal_per_in} gal/in` : s.catchment.reason },
-  ];
+  ].filter(t => !(t.label.startsWith("Catchment") && s.catchment.enabled === false));
   if (hc.nowcast) {
     const n = hc.nowcast;
     tiles.splice(1, 0, { label: "Satellite nowcast", value: ago(n.frame_age_min),

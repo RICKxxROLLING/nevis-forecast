@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS obs_series (
     source      text NOT NULL,              -- e.g. 'ha:figtree'
     key         text NOT NULL,              -- settings.yaml entity key
     entity_id   text NOT NULL,
-    kind        text NOT NULL CHECK (kind IN ('instant', 'daily_total', 'event')),
+    kind        text NOT NULL CHECK (kind IN ('instant', 'daily_total', 'event', 'rate')),
     quantity    text NOT NULL,
     unit        text,                       -- as HA reports it; converted on read
     UNIQUE (source, entity_id)
@@ -210,6 +210,11 @@ CREATE TABLE IF NOT EXISTS nowcast_point (
 -- the forecast (satellite + layers); sat_member_mm the satellite part alone,
 -- so the scores can show whether the layers help.
 ALTER TABLE nowcast_run ADD COLUMN IF NOT EXISTS layers jsonb;
+
+-- 2026-11-14: rate sensors (rain intensity), rolled up by time integral.
+ALTER TABLE obs_series DROP CONSTRAINT IF EXISTS obs_series_kind_check;
+ALTER TABLE obs_series ADD CONSTRAINT obs_series_kind_check
+    CHECK (kind IN ('instant', 'daily_total', 'event', 'rate'));
 
 -- Multi-year climate context (2026-11-12): a long daily rain record for the
 -- Nevis area (ERA5, 1991–) and climate indices such as the ONI.

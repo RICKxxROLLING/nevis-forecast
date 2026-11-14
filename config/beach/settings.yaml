@@ -1,0 +1,134 @@
+# Beach (northern Outer Banks, NC): the second site, same code as Nevis.
+# Every timestamp is UTC; `timezone` is for presentation and local days.
+# Secrets and the exact position live in the stack's .env (BEACH_* variables,
+# mapped by docker-compose.yml), never here.
+
+site:
+  name: Beach House
+  # Area only. The exact position goes in .env as BEACH_LATITUDE /
+  # BEACH_LONGITUDE (compose passes them in as NEVIS_LATITUDE/LONGITUDE).
+  latitude: 36.4
+  longitude: -75.8
+  timezone: America/New_York
+
+home_assistant:
+  # Beach Home Assistant. URL and token: BEACH_HA_URL / BEACH_HA_TOKEN.
+  source_name: ha:beach
+  backfill_chunk_hours: 24
+  max_clock_skew_seconds: 60
+  reconnect_backfill_margin_minutes: 10
+  # WeatherFlow Tempest at the house (checked in Beach HA 2026-11-14).
+  # Units as HA reports them: in/h, °F, %, inHg, mph, °, W/m²; every reading
+  # is converted on the way in.
+  entities:
+    # Rain from the INTENSITY sensor, integrated over time by this service
+    # (kind: rate). Not the HA "Daily Rain Total" (sensor.weather_station_
+    # daily_rain_total): that is a utility meter on the per-minute
+    # precipitation sensor and under-counts — 0.0018 in recorded for 0.0057 in
+    # that fell on 2026-11-12 — because a meter only counts rises.
+    - {key: rain_rate,        entity_id: sensor.weather_station_precipitation_intensity, kind: rate,   quantity: rain_rate}
+    - {key: precip_type,      entity_id: sensor.weather_station_precipitation_type,      kind: event,  quantity: label}
+    - {key: temperature,      entity_id: sensor.weather_station_temperature,             kind: instant, quantity: temperature}
+    - {key: humidity,         entity_id: sensor.weather_station_humidity,                kind: instant, quantity: percent}
+    # Station pressure (not sea level): expect a constant offset from pressure_msl.
+    - {key: pressure,         entity_id: sensor.weather_station_air_pressure,            kind: instant, quantity: pressure}
+    - {key: wind_speed,       entity_id: sensor.weather_station_wind_speed_average,      kind: instant, quantity: speed}
+    - {key: wind_direction,   entity_id: sensor.weather_station_wind_direction_average,  kind: instant, quantity: angle}
+    - {key: solar_radiation,  entity_id: sensor.weather_station_irradiance,              kind: instant, quantity: irradiance}
+  reset_noise_tolerance: {}
+
+open_meteo:
+  base_url: https://api.open-meteo.com/v1/forecast
+  # Each model separately, never best_match. HRRR (3 km, hourly runs, ~48–60 h
+  # ahead) and NBM (the NWS's bias-corrected blend) exist only for the US.
+  models:
+    - ecmwf_ifs025
+    - gfs_seamless
+    - icon_seamless
+    - gem_seamless
+    - ncep_hrrr_conus
+    - ncep_nbm_conus
+  hourly:
+    - precipitation
+    - rain
+    - showers
+    - precipitation_probability
+    - temperature_2m
+    - relative_humidity_2m
+    - pressure_msl
+    - wind_speed_10m
+    - wind_direction_10m
+    - cloud_cover
+    - cape
+  forecast_days: 4
+  fetch_minute: 9
+  metadata_dirs:
+    ecmwf_ifs025: ecmwf_ifs025
+    gfs_seamless: ncep_gfs025
+    icon_seamless: dwd_icon
+  store_raw_response: true
+
+# The Tempest is at the house, so scores here are rain at the house.
+pairing:
+  precipitation: rain_rate
+  temperature_2m: temperature
+  relative_humidity_2m: humidity
+  pressure_msl: pressure
+  wind_speed_10m: wind_speed
+  wind_direction_10m: wind_direction
+
+verification:
+  rain_threshold_mm: 0.2
+  windows:
+    - {name: day1_24h, start_h: 0,  length_h: 24}
+    - {name: day2_24h, start_h: 24, length_h: 24}
+    - {name: day3_24h, start_h: 48, length_h: 24}
+  climatology_prior_strength: 5
+  reports_dir: /data/reports
+  calibration:
+    # The house gauge is the Tempest's rain rate here.
+    require_key: rain_rate
+
+# No cistern at Beach.
+catchment:
+  enabled: false
+
+gaps:
+  max_missing_fraction: 0.01
+  default_days: 14
+
+storage:
+  data_path: /data
+  min_free_gb: 5
+  warn_free_gb: 20
+
+stations: []
+
+# Publishing to Beach HA's own broker (BEACH_MQTT_HOST etc.), never the
+# Nevis one, so neither Home Assistant sees the other's entities.
+mqtt:
+  enabled: true
+  discovery_prefix: homeassistant
+  base_topic: beach
+  device_name: Beach forecast
+  imminent_probability: 0.5
+
+# ERA5 cell nearest the house (36.25 N, 75.75 W): coast, sound and ocean in
+# one 25 km cell.
+climate:
+  latitude: 36.25
+  longitude: -75.75
+  source_name: era5_beach
+  caveat: >-
+    ERA5 sees this stretch of the Outer Banks as one 25 km grid cell of
+    ocean, sound and barrier island, so it smooths out local storms. Use it
+    for how unusual a period is, not for amounts.
+
+web:
+  title: Beach forecast
+  gate_tracker: false
+  links:
+    - {name: Nevis, url: "https://nevis.hireclan.org"}
+
+# Not used at Beach yet: the radar nowcast (MRMS) comes in stage 2. No goes,
+# nowcast or arome sections means those features are off.

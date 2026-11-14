@@ -128,8 +128,7 @@ def summarize(s: Settings, db, now: datetime | None = None) -> dict:
         gap = gap[[d for d in gap.index if d > era_last]]
         daily = pd.concat([daily, gap]).sort_index()
     out: dict = {"source": c.label, "baseline": list(base), "generated_at": now.isoformat(),
-                 "caveat": ("ERA5 sees Nevis as one 25 km grid cell, mostly sea, so its totals are lower than "
-                            "the island's real rain. Use it for how unusual a period is, not for amounts.")}
+                 "caveat": c.caveat}
     if daily is None or len(daily) < 365 * 25:
         out["status"] = "no data yet" if daily is None or daily.empty else "backfilling"
         return out
