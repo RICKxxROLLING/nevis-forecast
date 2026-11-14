@@ -471,6 +471,8 @@ class WebData:
         shape = frames[-1][1].shape if frames else None
         arrows = []
         mo = self.tiles.motion()
+        if mo is not None and not mo.get("reliable", True):
+            mo = None                     # too little rain to track: no arrows
         if mo is not None and shape is not None and tuple(mo["velocity"].shape[1:]) == tuple(shape):
             from nevis_forecast.nowcast.job import grid_from
 

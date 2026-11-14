@@ -218,6 +218,11 @@ def compute(frames: list[tuple[datetime, np.ndarray]], grid: Grid, points: dict[
             V = ps_motion.get_method("vet")(-tb)
     res.velocity = V.astype("float32")
     res.motion = motion_summary(V, grid, p.step_minutes)
+    # Radar motion is tracked on the rain itself: with almost none in the
+    # domain the tracker returns noise (108 km/h on a near-dry 2026-11-14).
+    # IR has cloud texture everywhere, so its motion always stands.
+    wet_now = float((rates[-1] >= p.wet_rate_mm_h).mean())
+    res.motion["reliable"] = (not frames_are_rain) or wet_now >= p.radar_min_motion_wet_fraction
 
     rng = np.random.default_rng(seed if seed is not None else int(res.frame_time.timestamp()) // 60)
     masks = {n: grid.disk_mask(lat, lon, p.point_radius_km) for n, (lat, lon) in points.items()}

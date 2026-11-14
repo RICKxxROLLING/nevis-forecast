@@ -75,3 +75,17 @@ def test_radar_nowcast_moves_the_shower_toward_the_house(tmp_path):
     r = load_radar(s.goes.tiles_dir)
     assert r is not None and r["prob"].shape[1:] == res.radar_grid.shape and r["prob"].max() > 0.3
     assert res.layers == {}                                     # no Caribbean layers at a radar site
+
+
+def test_motion_is_unreliable_on_a_nearly_dry_radar_picture():
+    from nevis_forecast.config import NowcastParams
+    from nevis_forecast.nowcast.engine import compute
+
+    g = Grid(35.0, 37.8, -77.0, -74.5, 0.02)
+    t0 = datetime(2026, 11, 14, 16, 0, tzinfo=UTC)
+    speck = np.zeros(g.shape, dtype="float32")
+    speck[10, 10] = 1.0                                         # one wet pixel in 17,000
+    frames = [(t0 + timedelta(minutes=10 * k), speck) for k in range(3)]
+    res = compute(frames, g, {"house": (36.4, -75.8)}, NowcastParams(), t0 + timedelta(minutes=24),
+                  seed=1, frames_are_rain=True)
+    assert res.motion["reliable"] is False

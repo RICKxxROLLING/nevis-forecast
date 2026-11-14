@@ -159,6 +159,7 @@ def load_motion(root: str | Path) -> dict | None:
     try:
         with np.load(p) as z:
             return {"velocity": z["velocity"], "frame_time": datetime.fromisoformat(str(z["frame_time"])),
-                    "step_minutes": int(z["step_minutes"])}
+                    "step_minutes": int(z["step_minutes"]),
+                    "reliable": bool(z["reliable"]) if "reliable" in z.files else True}
     except (OSError, KeyError, ValueError):
         return None

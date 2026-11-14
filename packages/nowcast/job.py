@@ -489,7 +489,8 @@ class NowcastJob:
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_suffix(".tmp.npz")
         np.savez_compressed(tmp, velocity=res.velocity, frame_time=np.array(res.frame_time.isoformat()),
-                            step_minutes=np.array(res.step_minutes))
+                            step_minutes=np.array(res.step_minutes),
+                            reliable=np.array(bool((res.motion or {}).get("reliable", True))))
         tmp.replace(p)
 
     def prune(self) -> int:

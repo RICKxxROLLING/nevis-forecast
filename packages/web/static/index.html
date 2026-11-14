@@ -1075,7 +1075,7 @@ function drawNowcast(nc) {
     $("#nc-status").innerHTML = statusBadge("none", "No nowcast yet") + ' <span class="muted">— the first runs within 10 minutes of the service starting.</span>';
     $("#nc-cells").innerHTML = ""; $("#nc-stations").innerHTML = "";
   } else {
-    const mv = L.motion && L.motion.speed_kmh != null ? ` · weather moving from the ${compass(L.motion.from_deg)} at ${Math.round(L.motion.speed_kmh)} km/h` : "";
+    const mv = L.motion && L.motion.speed_kmh != null && L.motion.reliable !== false ? ` · weather moving from the ${compass(L.motion.from_deg)} at ${Math.round(L.motion.speed_kmh)} km/h` : "";
     const method = { steps: "STEPS ensemble", advection_ensemble: "advection ensemble", none: "no cold cloud in the domain" }[L.method] || L.method || "";
     if (L.current) {
       $("#nc-status").innerHTML = statusBadge("good", "Current") + ` <span class="muted">— ${nc.source === "radar" ? "radar picture" : "satellite picture"} ${esc(ago(L.frame_age_min))}, ${esc(method)}${esc(mv)}.</span>`;
@@ -1316,8 +1316,12 @@ function satFrame(i) {
   const kmPerDegLat = 111.32, kmPerDegLon = 111.32 * Math.cos((b.lat_min + b.lat_max) / 2 * Math.PI / 180);
   ctx.strokeStyle = "rgba(120,200,255,0.85)"; ctx.fillStyle = "rgba(120,200,255,0.85)"; ctx.lineWidth = 1.5;
   for (const [la, lo2, ue, vn] of (SAT.mode === "ir" ? sat.motion.arrows_kmh || [] : [])) {
-    const x0 = X(lo2), y0 = Y(la), x1 = X(lo2 + ue / kmPerDegLon), y1 = Y(la + vn / kmPerDegLat);
-    const len = Math.hypot(x1 - x0, y1 - y0); if (len < 2) continue;
+    const x0 = X(lo2), y0 = Y(la);
+    let x1 = X(lo2 + ue / kmPerDegLon), y1 = Y(la + vn / kmPerDegLat);
+    let len = Math.hypot(x1 - x0, y1 - y0); if (len < 2) continue;
+    // An hour's travel, capped so a fast storm on a small map stays an arrow.
+    const cap = W * 0.09;
+    if (len > cap) { x1 = x0 + (x1 - x0) * cap / len; y1 = y0 + (y1 - y0) * cap / len; len = cap; }
     ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
     const a = Math.atan2(y1 - y0, x1 - x0);
     ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x1 - 6 * Math.cos(a - 0.45), y1 - 6 * Math.sin(a - 0.45)); ctx.lineTo(x1 - 6 * Math.cos(a + 0.45), y1 - 6 * Math.sin(a + 0.45)); ctx.closePath(); ctx.fill();

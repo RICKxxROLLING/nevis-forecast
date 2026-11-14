@@ -365,6 +365,9 @@ class NowcastParams(BaseModel):
     # parallax (cloud tops 10 km up appear ~3–4 km from where they are).
     point_radius_km: float = 5.0
     steps_min_wet_fraction: float = 0.02
+    # Radar: below this fraction of the domain raining, the tracked motion is
+    # noise; it is marked unreliable and not drawn.
+    radar_min_motion_wet_fraction: float = 0.003
     wet_rate_mm_h: float = 0.1
     # Advection ensemble: s.d. of the motion perturbation, as a fraction of
     # speed, with a floor (pixels per step).
