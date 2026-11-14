@@ -165,9 +165,9 @@ nowcast:
   background: {enabled: false}
   nearcast: {enabled: false}
   terrain: {enabled: false}
-  # The radar card: the nowcast's chance of rain over ~100 km around the
-  # house, every 10 min for 3.5 h.
+  # The radar card (the nowcast drawn as a map) is off at Beach: the page
+  # shows the real radar loop instead.
   radar:
-    enabled: true
+    enabled: false
     domain: {lat_min: 35.9, lat_max: 36.86, lon_min: -76.36, lon_max: -75.3, step_deg: 0.02}
     wet_mm_per_step: 0.05

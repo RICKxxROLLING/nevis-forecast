@@ -58,6 +58,8 @@ def test_radar_nowcast_moves_the_shower_toward_the_house(tmp_path):
     s = beach(tmp_path)
     # The fixture domain is smaller than Beach's: use it, and keep the house inside.
     s.goes.domain.lat_min, s.goes.domain.lat_max, s.goes.domain.lon_min, s.goes.domain.lon_max = 35.0, 37.8, -77.0, -74.5
+    assert not s.nowcast.radar.enabled              # Beach shows the real radar loop, no card
+    s.nowcast.radar.enabled = True                  # but the card's grid path is tested here
     now = datetime(2026, 11, 14, 16, 12, tzinfo=UTC)
     db = FakeDB()
     job = NowcastJob(s, db, source=LocalMrmsSource(FIX), clock=lambda: now)
