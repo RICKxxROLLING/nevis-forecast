@@ -459,6 +459,22 @@ class WebData:
             return {"enabled": False, "frames": []}
         d = self.s.goes.domain
         frames = self.tiles.recent(now - timedelta(minutes=minutes), now)
+        from nevis_forecast.nowcast.job import grid_from
+
+        grid = grid_from(self.s)
+        frames = [f for f in frames if f[1].shape == grid.shape]
+        # Crop to the display window: rows/cols of the domain grid inside it.
+        lv = self.s.web.loop_view
+        rs, cs = slice(None), slice(None)
+        bounds = {"lat_min": d.lat_min, "lat_max": d.lat_max, "lon_min": d.lon_min, "lon_max": d.lon_max}
+        if lv is not None:
+            ri = np.flatnonzero((grid.lats >= lv.lat_min) & (grid.lats <= lv.lat_max))
+            ci = np.flatnonzero((grid.lons >= lv.lon_min) & (grid.lons <= lv.lon_max))
+            if len(ri) > 1 and len(ci) > 1:
+                rs, cs = slice(ri[0], ri[-1] + 1), slice(ci[0], ci[-1] + 1)
+                bounds = {"lat_min": float(grid.lats[ri[-1]]), "lat_max": float(grid.lats[ri[0]]),
+                          "lon_min": float(grid.lons[ci[0]]), "lon_max": float(grid.lons[ci[-1]])}
+        frames = [(t, tb[rs, cs]) for t, tb in frames]
         enc = []
         for t, tb in frames:
             if self.radar_source:
@@ -473,16 +489,14 @@ class WebData:
         mo = self.tiles.motion()
         if mo is not None and not mo.get("reliable", True):
             mo = None                     # too little rain to track: no arrows
-        if mo is not None and shape is not None and tuple(mo["velocity"].shape[1:]) == tuple(shape):
-            from nevis_forecast.nowcast.job import grid_from
-
-            grid = grid_from(self.s)
-            V = mo["velocity"]
+        if mo is not None and shape is not None and tuple(mo["velocity"].shape[1:]) == tuple(grid.shape):
+            V = mo["velocity"][:, rs, cs]
+            lats, lons = grid.lats[rs], grid.lons[cs]
             k = grid.km_per_pixel * 60 / mo["step_minutes"]
-            stride = 20
-            for r in range(stride // 2, shape[0], stride):
-                for c in range(stride // 2, shape[1], stride):
-                    arrows.append([round(float(grid.lats[r]), 3), round(float(grid.lons[c]), 3),
+            stride = max(4, min(V.shape[1:]) // 6)
+            for r in range(stride // 2, V.shape[1], stride):
+                for c in range(stride // 2, V.shape[2], stride):
+                    arrows.append([round(float(lats[r]), 3), round(float(lons[c]), 3),
                                    round(float(V[0, r, c] * k), 1), round(float(-V[1, r, c] * k), 1)])
         visible = None
         v = self.s.goes.visible
@@ -503,7 +517,7 @@ class WebData:
         return {
             "enabled": True, "generated_at": now.isoformat(), "visible": visible,
             "kind": "rain_rate" if self.radar_source else "tb", "rate_max_mm_h": 100,
-            "bounds": {"lat_min": d.lat_min, "lat_max": d.lat_max, "lon_min": d.lon_min, "lon_max": d.lon_max},
+            "bounds": bounds,
             "shape": list(shape) if shape else None, "tb_range_k": [self.TB_LO, self.TB_HI],
             "proxy_max_tb_k": self.s.nowcast.proxy.max_tb_k,
             "frames": enc, "points": self._points(),

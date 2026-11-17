@@ -89,3 +89,24 @@ def test_motion_is_unreliable_on_a_nearly_dry_radar_picture():
     res = compute(frames, g, {"house": (36.4, -75.8)}, NowcastParams(), t0 + timedelta(minutes=24),
                   seed=1, frames_are_rain=True)
     assert res.motion["reliable"] is False
+
+
+def test_radar_loop_is_cropped_to_the_window_around_the_house(tmp_path, monkeypatch):
+    from nevis_forecast.web.api import WebData
+
+    s = beach(tmp_path)
+    s.goes.domain.lat_min, s.goes.domain.lat_max, s.goes.domain.lon_min, s.goes.domain.lon_max = 35.0, 37.8, -77.0, -74.5
+    now = datetime(2026, 11, 14, 16, 12, tzinfo=UTC)
+    NowcastJob(s, FakeDB(), source=LocalMrmsSource(FIX), clock=lambda: now).run_once()
+    import nevis_forecast.web.api as api_mod
+
+    monkeypatch.setattr(api_mod, "utcnow", lambda: now)
+    sat = WebData(s, FakeDB(), tmp_path / "status.json").satellite()
+    lv = s.web.loop_view
+    b = sat["bounds"]
+    assert sat["kind"] == "rain_rate" and len(sat["frames"]) == 3
+    assert lv.lat_min - 0.02 <= b["lat_min"] and b["lat_max"] <= lv.lat_max + 0.02
+    assert lv.lon_min - 0.02 <= b["lon_min"] and b["lon_max"] <= lv.lon_max + 0.02
+    rows, cols = sat["shape"]
+    assert rows == round((b["lat_max"] - b["lat_min"]) / 0.02) + 1 and cols == round((b["lon_max"] - b["lon_min"]) / 0.02) + 1
+    assert all(lv.lat_min <= a[0] <= lv.lat_max and lv.lon_min <= a[1] <= lv.lon_max for a in sat["motion"]["arrows_kmh"])

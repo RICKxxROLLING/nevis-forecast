@@ -130,6 +130,9 @@ climate:
 web:
   title: Beach forecast
   geo_file: beach_geo.json
+  # The radar loop shows ~115 x 110 km around the house (the coastline map's
+  # extent); the nowcast still uses the whole 450 km domain.
+  loop_view: {lat_min: 35.86, lat_max: 36.88, lon_min: -76.44, lon_max: -75.26}
   gate_tracker: false
   links:
     - {name: Nevis, url: "https://nevis.hireclan.org"}
