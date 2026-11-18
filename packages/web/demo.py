@@ -212,6 +212,16 @@ class DemoDatabase:
     def latest_catchment(self):
         return None
 
+    def latest_mos_attempt(self):
+        return {"version": "mos-v1-demo", "trained_at": self.now.to_pydatetime(), "n_cases": 9, "promoted": False,
+                "reason": "pass-through: waiting for data",
+                "metrics": {"gate": {"open": False, "items": [
+                    {"name": "complete day-ahead cases", "have": 9, "need": 180},
+                    {"name": "wet days (≥ 1 mm)", "have": 2, "need": 30}]}}}
+
+    def active_mos_model(self):
+        return None
+
     def latest_calibrations(self):
         gate = {"open": False, "scored_key": "pws_rain_today", "items": [
             {"name": "house gauge (rain_today) is the scored gauge", "have": 0, "need": 1},

@@ -483,6 +483,27 @@ class Database:
             )
             return pd.DataFrame(cur.fetchall(), columns=["issued_at", "frame_time", "status", "method"])
 
+    # -- MOS ------------------------------------------------------------------
+
+    def insert_mos_model(self, row: dict) -> None:
+        cols = list(row)
+        with self.conn() as c:
+            c.execute(f"INSERT INTO mos_model ({', '.join(cols)}) VALUES ({', '.join('%s' for _ in cols)}) "
+                      "ON CONFLICT (version) DO NOTHING",
+                      [Jsonb(row[k]) if k == "metrics" and row[k] is not None else row[k] for k in cols])
+            c.commit()
+
+    def active_mos_model(self) -> dict | None:
+        """The newest promoted model."""
+        with self.conn() as c, c.cursor(row_factory=dict_row) as cur:
+            cur.execute("SELECT * FROM mos_model WHERE promoted ORDER BY trained_at DESC LIMIT 1")
+            return cur.fetchone()
+
+    def latest_mos_attempt(self) -> dict | None:
+        with self.conn() as c, c.cursor(row_factory=dict_row) as cur:
+            cur.execute("SELECT * FROM mos_model ORDER BY trained_at DESC LIMIT 1")
+            return cur.fetchone()
+
     # -- calibration ----------------------------------------------------------
 
     def insert_calibration(self, row: dict) -> None:

@@ -148,6 +148,13 @@ class Service:
             sched.add_job(self._job, args=["arome", arome.log_arome, *args], id="arome_now")
         sched.add_job(self._job, "cron", hour=5, minute=0,
                       args=["gaps", lambda: self._log_gaps()], id="gaps")
+        if self.s.mos.enabled:
+            from nevis_forecast.mos import model as mos
+
+            m = self.s.mos
+            sched.add_job(self._job, "cron", day_of_week=m.train_day_of_week, hour=m.train_hour, minute=m.train_minute,
+                          args=["mos", mos.train, self.s, self.db], id="mos")
+            sched.add_job(self._job, args=["mos", mos.train, self.s, self.db], id="mos_now")
         if self.s.verification.calibration.enabled:
             from nevis_forecast.verify import calibrate
 

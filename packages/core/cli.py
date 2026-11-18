@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import asyncio
 import logging
 import sys
@@ -50,6 +51,7 @@ def _main(argv: list[str] | None = None) -> int:
     r = sub.add_parser("rollup", help="recompute hourly observations")
     r.add_argument("--days", type=float, default=3)
     sub.add_parser("catchment", help="recompute the catchment ratio estimate")
+    sub.add_parser("mos-train", help="Phase 2: build cases, train, compare on held-out days, promote if better")
     sub.add_parser("climate", help="update the long rain record (ERA5 1991-, ONI) and print where this year stands")
     g = sub.add_parser("gaps", help="observation gap report")
     g.add_argument("--days", type=int)
@@ -150,6 +152,11 @@ def _main(argv: list[str] | None = None) -> int:
             print(f"{p_}  {size / 1e3:.0f} kB")
         return 0
 
+    if a.cmd == "mos-train":
+        from nevis_forecast.mos import model as mos
+
+        print(json.dumps(mos.train(settings, _db(secrets)), indent=2, default=str))
+        return 0
     if a.cmd == "climate":
         from nevis_forecast.climate import job as climate
 

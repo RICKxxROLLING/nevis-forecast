@@ -225,6 +225,19 @@ CREATE TABLE IF NOT EXISTS climate_daily (
     fetched_at  timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (source, day)
 );
+-- Phase 2 MOS (2026-11-18): every training attempt, promoted or not. A
+-- promoted model's artefact (path) is never overwritten.
+CREATE TABLE IF NOT EXISTS mos_model (
+    version     text PRIMARY KEY,
+    trained_at  timestamptz NOT NULL,
+    n_cases     int NOT NULL,
+    promoted    boolean NOT NULL,
+    path        text,
+    reason      text,
+    metrics     jsonb
+);
+CREATE INDEX IF NOT EXISTS mos_model_recent ON mos_model (trained_at DESC);
+
 -- Auto-calibration fits (2026-11-13), adopted or not, for the record.
 CREATE TABLE IF NOT EXISTS calibration_fit (
     fit_id        bigserial PRIMARY KEY,

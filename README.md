@@ -20,7 +20,7 @@ Global models see Nevis as one grid cell, often as open ocean, and there is no u
 | Beach site, stage 1 (Tempest, HRRR/NBM, scores, climate, page) | **running since 2026-11-14** |
 | Beach radar nowcast (MRMS) and radar map | **built 2026-11-14; deploy with the next image and the new Beach settings.yaml** |
 | Climate context (ERA5 1991–, SPI drought index, ENSO) | **built 2026-11-12; deploy with the next image** |
-| 2: MOS | not started; needs about 6 months of pairs (around May 2027) |
+| 2: MOS (bias correction) | **built 2026-11-18; pass-through until 180 day-ahead cases with 30 wet days** (Beach about May 2027; Nevis a few months after the Tempest) |
 | 3: WRF 1 km | gated; if opened, a trial on a personal PC first (below) |
 
 What has been checked and what hasn't:
@@ -108,6 +108,22 @@ The IR proxy is blind to trade-wind showers, so three layers sit on top of it. E
 **Every number above is an uncalibrated starting guess,** set in `nowcast.background` and `nowcast.nearcast`. The Tempest and the weekly scores will tune them.
 
 - **The HRIT seam (§9):** `FrameSource` has an S3 implementation and a local-directory one. The local one reads the test fixtures today and can read HRIT-received files later.
+
+## Phase 2: bias correction (MOS)
+
+`packages/mos`, retrained weekly (Sundays 06:50 UTC) and once at every start; `nevis mos-train` runs it by hand.
+
+- **Cases:** one per day, issued at 12 UTC, for the next 24 h, built only from runs fetched before then.
+  - **Features:** each model's 24 h rain, the median, spread and count of the models, and the share of models at or above each threshold.
+  - **Also:** the primary model's (ECMWF's) mean 10 m wind as east/north components (the windward/leeward split), humidity and pressure change over the window, the month, and the rain in the previous 24 h.
+- **Amount:** quantile mapping of the model median onto the observed distribution, which fixes a systematic under- or over-forecast.
+- **Chance of ≥ 0.1 / 1 / 5 / 10 mm:** small, heavily regularised LightGBM models. A threshold with fewer than 10 cases on either side keeps the raw share of models instead, and says so.
+- **Gate:** **pass-through** until there are 180 complete cases with 30 wet days (≥ 1 mm). Until then Home Assistant gets the raw model median, with `forecast_24h_mode: pass_through`.
+- **Promotion:** each retrain is fitted on the older days and scored on the newest 30%, which it never saw. It's promoted only if its mean Brier score beats raw ECMWF **and** the current model on those days; then it's refitted on everything.
+  - Every attempt is stored in `mos_model` with its scores.
+  - Artefacts in `/data/mos/` are never overwritten.
+- **When a model is promoted:** `sensor.<site>_forecast_rain_24h` becomes the corrected amount, `forecast_24h_mode` becomes `corrected`, and the chances go in the `chance_24h` attribute.
+- **The page's "Bias correction" card** shows the gate's progress, then the held-out scores per threshold against raw ECMWF and the consensus, and a reliability table.
 
 ## Climate: is this a normal year?
 

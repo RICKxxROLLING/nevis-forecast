@@ -131,7 +131,10 @@ def build_state(res: NowcastResult | None, settings: Settings, catch_gal_per_in:
                         if res is not None and res.calibration else "off: waiting for verification data at the house gauge"),
         "catchment": ("ESTIMATE" if catch_gal_per_in is not None else "not available: needs the house rain gauge and cistern")
                      if settings.catchment.enabled else "no cistern at this site",
-        "forecast_rain_24h": "raw multi-model median, NOT corrected (Phase 2 MOS not trained)",
+        "forecast_rain_24h": ((f"bias-corrected (MOS {forecast_24h['version']}); raw median {forecast_24h.get('raw_median_mm')} mm"
+                               if forecast_24h and forecast_24h.get("mode") == "corrected"
+                               else "raw multi-model median, NOT corrected (Phase 2 MOS still learning)")),
+        "chance_24h": (forecast_24h or {}).get("probs"),
         "nowcast_skill": (f"Brier skill vs persistence, 1 h, last {skill['days']} days: {skill['n']} hours "
                           f"({skill['n_wet']} rainy) at {skill['gauge']}") if skill else
                          "not enough scored hours yet",
@@ -304,9 +307,18 @@ def extras_from_db(settings: Settings, db):
                 # Only runs covering all 24 hours: a partial sum reads as drier.
                 totals = vals.groupby("run_id")["value"].sum(min_count=24).dropna()
                 if len(totals):
-                    fc = {"median_mm": float(totals.median()), "models": int(len(totals))}
+                    fc = {"median_mm": float(totals.median()), "models": int(len(totals)), "mode": "pass_through"}
         except Exception as e:
             log.warning("24 h forecast lookup failed: %s", e)
+        try:
+            from nevis_forecast.mos.model import forecast_now
+
+            corr = forecast_now(settings, db)
+            if corr is not None:
+                fc = {"median_mm": corr["amount_mm"], "models": (fc or {}).get("models"), "mode": "corrected",
+                      "version": corr["version"], "probs": corr["probs"], "raw_median_mm": corr["raw_median_mm"]}
+        except Exception as e:
+            log.warning("MOS correction failed, publishing the raw median: %s", e)
         if time.monotonic() - cache["at"] > 3600:
             try:
                 from nevis_forecast.verify.skill import nowcast_skill_1h

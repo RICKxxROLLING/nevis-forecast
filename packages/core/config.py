@@ -384,6 +384,31 @@ class NowcastParams(BaseModel):
     terrain: Terrain = Field(default_factory=Terrain)
 
 
+class Mos(BaseModel):
+    """Phase 2 bias correction (packages/mos). Pass-through until the gate's
+    data exists; nothing to set meanwhile."""
+
+    enabled: bool = True
+    version_prefix: str = "mos-v1"
+    # One training case per day, issued at this hour, for the next 24 h.
+    issue_hour_utc: int = 12
+    # The gate: ~6 months, with enough wet days to learn from.
+    min_cases: int = 180
+    min_wet_days: int = 30
+    # A threshold with fewer cases than this on either side keeps the raw
+    # consensus fraction instead of a fitted model.
+    min_class_cases: int = 10
+    thresholds_mm: list[float] = [0.1, 1.0, 5.0, 10.0]
+    holdout_fraction: float = 0.3
+    # Wind, humidity and pressure features come from this model.
+    primary_model: str = "ecmwf_ifs025"
+    models_dir: str = "/data/mos"
+    lookback_days: int = 730
+    train_day_of_week: str = "sun"
+    train_hour: int = 6
+    train_minute: int = 50
+
+
 class Climate(BaseModel):
     """Multi-year rainfall context (packages/climate). Defaults work as is."""
 
@@ -446,6 +471,7 @@ class Settings(BaseModel):
     arome: Arome | None = None
     stations: list[Station] = []
     climate: Climate = Field(default_factory=Climate)
+    mos: Mos = Field(default_factory=Mos)
 
     def forecast_models(self) -> list[str]:
         """Every model logged and scored, in a fixed order (colours follow)."""

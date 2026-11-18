@@ -22,7 +22,7 @@ def db():
     d = Database(DSN)
     with d.conn() as c:
         c.execute("DROP VIEW IF EXISTS forecast_obs_pairs")
-        for t in ["calibration_fit", "climate_daily", "climate_index", "nowcast_point", "nowcast_run", "goes_frame", "catchment_estimate", "catchment_event", "variable_pairing", "forecast_value",
+        for t in ["mos_model", "calibration_fit", "climate_daily", "climate_index", "nowcast_point", "nowcast_run", "goes_frame", "catchment_estimate", "catchment_event", "variable_pairing", "forecast_value",
                   "forecast_run", "obs_hourly", "ingest_coverage", "observation", "obs_series"]:
             c.execute(f"DROP TABLE IF EXISTS {t} CASCADE")
         c.commit()
@@ -176,3 +176,12 @@ def test_a_second_site_database_is_created_on_first_start():
     assert d.ensure_database() is True and d.ensure_database() is False
     d.init_schema()
     assert d.ping()
+
+
+def test_mos_attempts_are_recorded_and_only_promoted_ones_are_active(db):
+    db.insert_mos_model({"version": "mos-v1-a", "trained_at": T0, "n_cases": 200, "promoted": True,
+                         "path": "/data/mos/a.pkl", "reason": "beats", "metrics": {"holdout": {"n": 60}}})
+    db.insert_mos_model({"version": "mos-v1-b", "trained_at": T0 + timedelta(days=7), "n_cases": 207,
+                         "promoted": False, "path": None, "reason": "kept", "metrics": {}})
+    assert db.active_mos_model()["version"] == "mos-v1-a"
+    assert db.latest_mos_attempt()["version"] == "mos-v1-b"

@@ -190,6 +190,16 @@ footer { color: var(--muted); font-size: 12px; margin-top: 20px; }
     <div class="scroll hidden" id="table-days"></div>
   </section>
 
+  <section class="card" aria-labelledby="h-mos" id="mos-card">
+    <h2 id="h-mos">Bias correction (Phase 2)</h2>
+    <p class="sub">Learns each model's local errors from the rain actually measured here, and corrects the next-24-hour forecast. Off (pass-through: the raw model median, labelled as such) until there is enough history; a retrained model replaces the current one only if it scores better on days it never saw.</p>
+    <p class="skill" id="mos-status"></p>
+    <div class="bars hidden" id="mos-bars"></div>
+    <div id="mos-now"></div>
+    <div class="scroll" id="mos-scores"></div>
+    <div class="scroll" id="mos-rel"></div>
+  </section>
+
   <section class="card" aria-labelledby="h-conv">
     <div class="row">
       <div><h2 id="h-conv">Run-to-run convergence</h2>
@@ -988,6 +998,46 @@ function drawRadarHouse(r) {
   hit.addEventListener("pointerleave", hideTip);
 }
 
+
+/* ---------- Phase 2 MOS ---------- */
+// Threshold-keyed objects ("0.1", "1", "5", "10") in numeric order: JS puts
+// integer-like keys first otherwise.
+const byNum = (o) => Object.entries(o || {}).sort((a, b) => parseFloat(a[0]) - parseFloat(b[0]));
+function drawMos(m) {
+  const card = $("#mos-card");
+  if (!m || m.status === "disabled") { card.classList.add("hidden"); return; }
+  card.classList.remove("hidden");
+  const last = m.last || {}, act = m.active;
+  const gate = last.gate || {};
+  if (!act) {
+    $("#mos-status").innerHTML = statusBadge("none", "Pass-through") + ` <span class="muted">— ${m.status === "not run yet" ? "first training check runs at the next service start, then weekly." : esc(last.reason || "")}</span>`;
+    const items = gate.items || [];
+    $("#mos-bars").innerHTML = items.map(it => {
+      const pc = Math.round(100 * Math.min(1, it.have / it.need));
+      return `<div class="bar"><div class="label"><span>${esc(it.name)}</span><span>${it.have} / ${it.need}</span></div><div class="track" role="progressbar" aria-valuemin="0" aria-valuemax="${it.need}" aria-valuenow="${it.have}" aria-label="${esc(it.name)}"><div class="fill${it.have >= it.need ? " done" : ""}" style="width:${pc}%"></div></div></div>`;
+    }).join("");
+    $("#mos-bars").classList.toggle("hidden", !items.length);
+    $("#mos-now").innerHTML = $("#mos-scores").innerHTML = $("#mos-rel").innerHTML = "";
+    return;
+  }
+  $("#mos-bars").classList.add("hidden");
+  const h = act.holdout || {};
+  $("#mos-status").innerHTML = statusBadge("good", "Corrected") + ` <span class="muted">— model ${esc(act.version)}, trained on ${act.n_cases} days; held-out mean Brier ${fmt(h.mean_brier_mos, 3)} vs raw ECMWF ${fmt(h.mean_brier_ecmwf, 3)}.${last.version && last.version !== act.version ? ` Latest retrain: ${esc(last.reason || "")}.` : ""}</span>`;
+  const n = m.now;
+  $("#mos-now").innerHTML = n ? `<p class="skill"><strong>Next 24 h:</strong> ${fmt(n.amount_mm, 1)} mm corrected (raw model median ${fmt(n.raw_median_mm, 1)} mm) · chance of ${byNum(n.probs).map(([t, p]) => `≥ ${t} mm ${pct(p)}`).join(", ")}</p>` : "";
+  const thr = byNum(h.thresholds);
+  $("#mos-scores").innerHTML = `<table class="data"><thead><tr><th>Held-out Brier score (lower is better)</th>${thr.map(([t]) => `<th>≥ ${t} mm</th>`).join("")}<th>Error in 24 h total</th></tr></thead><tbody>
+    <tr><td>Corrected</td>${thr.map(([, r]) => `<td>${fmt(r.brier_mos, 3)}</td>`).join("")}<td>${fmt(h.mae_mos, 2)} mm</td></tr>
+    <tr><td>Raw ECMWF</td>${thr.map(([, r]) => `<td>${fmt(r.brier_ecmwf, 3)}</td>`).join("")}<td>${fmt(h.mae_ecmwf, 2)} mm</td></tr>
+    <tr><td>Raw consensus</td>${thr.map(([, r]) => `<td>${fmt(r.brier_consensus, 3)}</td>`).join("")}<td>${fmt(h.mae_consensus, 2)} mm</td></tr>
+    <tr class="muted"><td>How often it rained</td>${thr.map(([, r]) => `<td>${pct(r.base_rate)}</td>`).join("")}<td></td></tr></tbody></table>`;
+  const rel = h.reliability;
+  $("#mos-rel").innerHTML = rel ? `<div class="gate-sub">Reliability, ≥ ${rel.threshold_mm} mm: when it says X%, how often did it rain? (held-out ${h.n} days)</div><table class="data"><thead><tr><th>Forecast chance</th><th>Corrected: said → rained</th><th>Raw consensus: said → rained</th></tr></thead><tbody>${
+    [0, 1, 2, 3, 4].map(i => { const lo = i / 5, hi = (i + 1) / 5; const f = (arr) => (arr || []).find(b => Math.abs(b.bin[0] - lo) < 1e-6);
+      const a = f(rel.mos), b = f(rel.consensus);
+      return `<tr><td>${Math.round(lo * 100)}–${Math.round(hi * 100)}%</td><td>${a ? `${pct(a.forecast)} → ${pct(a.observed)} (${a.n})` : "—"}</td><td>${b ? `${pct(b.forecast)} → ${pct(b.observed)} (${b.n})` : "—"}</td></tr>`; }).join("")}</tbody></table>` : "";
+}
+
 /* ---------- recent ---------- */
 function drawRecent(rc) {
   const c = $("#chart-recent");
@@ -1422,6 +1472,7 @@ async function load() {
     if (nc.enabled) getJSON("/api/calibration").then(drawCalibration).catch(() => {});
     if (nc.enabled) Promise.all([RADAR.geo ? RADAR.geo : getJSON("/api/geo").catch(() => null), getJSON("/api/radar")]).then(([g, r]) => { RADAR.geo = g; drawRadar(r); }).catch(e => { $("#radar-status").innerHTML = `<span class="muted">Synthetic radar unavailable: ${esc(e.message)}</span>`; });
     else $("#radar-card").classList.add("hidden");
+    getJSON("/api/mos").then(drawMos).catch(() => $("#mos-card").classList.add("hidden"));
     getJSON("/api/climate").then(drawClimate).catch(e => { $("#clim-verdict").innerHTML = `<span class="muted">Climate unavailable: ${esc(e.message)}</span>`; });
     getJSON("/api/gate").then(drawGate).catch(e => { $("#gate-verdict").innerHTML = `<span class="muted">Gate tracker unavailable: ${esc(e.message)}</span>`; });
     getJSON("/api/convergence").then(drawConvergence).catch(e => { $("#chart-conv").innerHTML = `<div class="empty">Unavailable: ${esc(e.message)}</div>`; });

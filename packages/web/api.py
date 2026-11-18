@@ -524,6 +524,35 @@ class WebData:
             "motion": {"frame_time": _iso(mo["frame_time"]) if mo else None, "arrows_kmh": arrows},
         }
 
+    # -- Phase 2 MOS ---------------------------------------------------------------------
+
+    def mos(self) -> dict:
+        m = self.s.mos
+        if not m.enabled:
+            return {"status": "disabled"}
+        if not hasattr(self.db, "latest_mos_attempt"):
+            return {"status": "not run yet"}
+        last = self.db.latest_mos_attempt()
+        active = self.db.active_mos_model()
+        out = {"status": "active" if active else ("pass_through" if last else "not run yet"),
+               "thresholds_mm": m.thresholds_mm, "issue_hour_utc": m.issue_hour_utc}
+        if last:
+            met = last.get("metrics") or {}
+            out["last"] = {"version": last["version"], "trained_at": _iso(last["trained_at"]), "n_cases": last["n_cases"],
+                           "promoted": last["promoted"], "reason": last.get("reason"), "gate": met.get("gate"),
+                           "holdout": met.get("holdout")}
+        if active:
+            met = active.get("metrics") or {}
+            out["active"] = {"version": active["version"], "trained_at": _iso(active["trained_at"]),
+                             "n_cases": active["n_cases"], "holdout": met.get("holdout"), "notes": met.get("notes")}
+            try:
+                from nevis_forecast.mos.model import forecast_now
+
+                out["now"] = forecast_now(self.s, self.db)
+            except Exception as e:
+                log.warning("MOS forecast failed: %s", e)
+        return out
+
     # -- calibration -------------------------------------------------------------------
 
     def calibration(self) -> dict:

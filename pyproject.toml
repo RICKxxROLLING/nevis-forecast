@@ -27,6 +27,8 @@ dependencies = [
     "paho-mqtt>=2.1",
     # AROME-Antilles GRIB2 (ships its own ecCodes binary)
     "eccodes>=2.37",
+    # Phase 2: MOS probabilities
+    "lightgbm>=4.5",
 ]
 
 [project.optional-dependencies]
@@ -38,8 +40,8 @@ nevis = "nevis_forecast.cli:main"
 # Each phase lives in its own folder under packages/, all under one import
 # namespace so nothing collides with generic names like `obs` or `verify`.
 [tool.setuptools]
-package-dir = { "nevis_forecast" = "packages/core", "nevis_forecast.obs" = "packages/obs", "nevis_forecast.verify" = "packages/verify", "nevis_forecast.web" = "packages/web", "nevis_forecast.goes" = "packages/goes", "nevis_forecast.nowcast" = "packages/nowcast", "nevis_forecast.publish" = "packages/publish", "nevis_forecast.climate" = "packages/climate" }
-packages = ["nevis_forecast", "nevis_forecast.obs", "nevis_forecast.verify", "nevis_forecast.web", "nevis_forecast.goes", "nevis_forecast.nowcast", "nevis_forecast.publish", "nevis_forecast.climate"]
+package-dir = { "nevis_forecast" = "packages/core", "nevis_forecast.obs" = "packages/obs", "nevis_forecast.verify" = "packages/verify", "nevis_forecast.web" = "packages/web", "nevis_forecast.goes" = "packages/goes", "nevis_forecast.nowcast" = "packages/nowcast", "nevis_forecast.publish" = "packages/publish", "nevis_forecast.climate" = "packages/climate", "nevis_forecast.mos" = "packages/mos" }
+packages = ["nevis_forecast", "nevis_forecast.obs", "nevis_forecast.verify", "nevis_forecast.web", "nevis_forecast.goes", "nevis_forecast.nowcast", "nevis_forecast.publish", "nevis_forecast.climate", "nevis_forecast.mos"]
 
 [tool.setuptools.package-data]
 nevis_forecast = ["schema.sql"]
