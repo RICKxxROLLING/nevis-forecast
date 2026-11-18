@@ -61,10 +61,17 @@ def gap_report(settings: Settings, db: Database, days: int) -> gapmod.GapReport:
     start = end - timedelta(days=days)
     src = settings.home_assistant.source_name
     coverage = db.coverage_intervals(src, start, end)
-    per_entity = {
-        e.key: db.load_observations(src, e.key, start, end)[["ts", "value"]]
-        for e in settings.home_assistant.entities
-    }
+    # "none" is a real text state here (precipitation type: none).
+    missing_text = {"unavailable", "unknown", ""}
+
+    per_entity = {}
+    for e in settings.home_assistant.entities:
+        df = db.load_observations(src, e.key, start, end)
+        if e.kind == "event" and not df.empty:
+            # Text states ("rain", "none", "on"): only unavailable/unknown is missing.
+            st = df["state"].astype(str).str.strip().str.lower()
+            df = df.assign(value=st.map(lambda x: float("nan") if x in missing_text else 0.0))
+        per_entity[e.key] = df[["ts", "value"]]
     return gapmod.build_report(coverage, per_entity, start, end, settings.gaps.max_missing_fraction)
 
 

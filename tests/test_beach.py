@@ -83,3 +83,19 @@ def test_stale_settings_check_does_not_compare_beach_with_nevis_defaults():
     from nevis_forecast.config import missing_sections
 
     assert missing_sections(ROOT / "config" / "beach" / "settings.yaml", ROOT / "config" / "settings.yaml") == []
+
+
+def test_gap_report_treats_text_states_as_present():
+    from nevis_forecast.obs.service import gap_report
+
+    class DB:
+        def coverage_intervals(self, src, a, b):
+            return [(a, b)]
+
+        def load_observations(self, src, key, a, b):
+            if key == "precip_type":
+                return pd.DataFrame({"ts": [a, a + (b - a) / 2], "value": [None, None], "state": ["none", "rain"]})
+            return pd.DataFrame({"ts": [a], "value": [1.0], "state": [None]})
+
+    r = gap_report(BEACH, DB(), 14)
+    assert r.entity_unavailable_fraction["precip_type"] == 0.0 and r.passed
