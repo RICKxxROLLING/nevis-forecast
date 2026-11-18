@@ -12,7 +12,7 @@
   --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --s5: #e87ba4; --s6: #008300;
   --good: #0ca30c; --warning: #fab219; --serious: #ec835a; --critical: #d03b3b; --good-text: #006300;
   --wash: rgba(137,135,129,0.14); --banner: #fff6e0; --banner-border: #f1d58a;
-  --wet: #2a78d6; --dry: #e34948;
+  --wet: #2a78d6; --dry: #e34948; --hero: #eaf2fc; --hero-ring: #c9dcf4;
 }
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme="light"])) {
@@ -21,7 +21,7 @@
     --grid: #2c2c2a; --axis: #383835; --ring: rgba(255,255,255,0.10);
     --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #008300;
     --good-text: #0ca30c; --wash: rgba(137,135,129,0.18); --banner: #2a2414; --banner-border: #5c4a17;
-    --wet: #3987e5; --dry: #e66767;
+    --wet: #3987e5; --dry: #e66767; --hero: #13243a; --hero-ring: #22406a;
   }
 }
 :root[data-theme="dark"] {
@@ -30,7 +30,7 @@
   --grid: #2c2c2a; --axis: #383835; --ring: rgba(255,255,255,0.10);
   --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #008300;
   --good-text: #0ca30c; --wash: rgba(137,135,129,0.18); --banner: #2a2414; --banner-border: #5c4a17;
-  --wet: #3987e5; --dry: #e66767;
+  --wet: #3987e5; --dry: #e66767; --hero: #13243a; --hero-ring: #22406a;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--text);
@@ -108,6 +108,27 @@ footer { color: var(--muted); font-size: 12px; margin-top: 20px; }
 .sat-bar input[type=range] { flex: 1 1 160px; }
 .sat-bar button { background: none; border: 1px solid var(--ring); border-radius: 6px; color: var(--text); padding: 3px 10px; font: inherit; font-size: 12px; cursor: pointer; }
 .ramp { display: inline-block; width: 140px; height: 8px; border-radius: 2px; vertical-align: middle; }
+.hero { background: var(--hero); border: 1px solid var(--hero-ring); border-radius: 14px; padding: 18px 20px; margin-bottom: 16px; }
+.hero h2 { font-size: 26px; font-weight: 600; margin: 2px 0 4px; line-height: 1.2; }
+.hero p { margin: 0 0 12px; color: var(--text-2); font-size: 15px; }
+.kicker { font-size: 12px; font-weight: 600; letter-spacing: 0.02em; color: var(--text-2); text-transform: uppercase; }
+.now-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.now-stat { background: var(--surface); border-radius: 10px; padding: 10px 12px; }
+.now-stat .label { font-size: 13px; color: var(--text-2); }
+.now-stat .value { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.now-stat .detail { font-size: 12px; color: var(--muted); }
+.now-src { font-size: 12px !important; color: var(--muted) !important; margin: 10px 0 0 !important; }
+@media (max-width: 480px) { .hero h2 { font-size: 21px; } .now-stat .value { font-size: 22px; } .now-stat { padding: 8px 10px; } }
+.story > h2 { font-size: 19px; margin: 2px 0 4px; }
+h3 { font-size: 14px; font-weight: 600; margin: 0 0 2px; }
+details.more { margin-top: 12px; border-top: 1px solid var(--grid); }
+details.more > summary { cursor: pointer; padding: 10px 0 2px; font-size: 13px; font-weight: 600; color: var(--s1); list-style: none; }
+details.more > summary::-webkit-details-marker { display: none; }
+details.more > summary::before { content: "▸ "; }
+details.more[open] > summary::before { content: "▾ "; }
+details.more[open] > summary { padding-bottom: 6px; }
+.inner { padding: 12px 0 4px; border-top: 1px solid var(--grid); margin-top: 8px; }
+.inner:first-of-type { border-top: 0; margin-top: 0; }
 .two { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; }
 @media (max-width: 800px) { .two { grid-template-columns: 1fr; } }
 </style>
@@ -117,168 +138,191 @@ footer { color: var(--muted); font-size: 12px; margin-top: 20px; }
   <header>
     <h1 id="title">Nevis forecast</h1>
     <nav class="muted" id="site-links" aria-label="Other sites" style="font-size:13px"></nav>
-    <span class="muted" id="phase"></span>
+    <span class="muted" id="updated" style="font-size:13px"></span>
   </header>
   <div id="banners"></div>
 
-  <section class="tiles" id="tiles" aria-label="System health"></section>
-
-  <section class="card" aria-labelledby="h-radar" id="radar-card">
-    <h2 id="h-radar">Synthetic radar over Nevis, next 3½ hours</h2>
-    <p class="sub" id="radar-sub"></p>
-    <p class="skill" id="radar-status"></p>
-    <div class="two">
-      <div>
-        <div class="chart" id="radar-box"><canvas id="radar" aria-label="Synthetic radar animation over Nevis"></canvas></div>
-        <div class="sat-bar"><button id="radar-play" type="button">Pause</button><input id="radar-pos" type="range" min="0" max="0" value="0" aria-label="Time step"><span id="radar-time"></span></div>
-        <div class="sat-bar"><span>Light</span><span class="ramp" id="radar-ramp"></span><span>Heavy</span><span class="muted">colour: rain rate if it rains (0.2 → 40 mm/h) · faint: unlikely, solid: likely; under 10% not drawn</span></div>
-        <p class="muted" style="font-size:11px;margin:4px 0 0">Coastline © OpenStreetMap contributors · terrain: AWS Terrain Tiles (SRTM).</p>
-      </div>
-      <div>
-        <div class="gate-sub">Chance of rain at the house, by 10 minutes</div>
-        <div class="chart" id="radar-house"></div>
-        <p class="muted" style="font-size:12px;margin:6px 0 0">Hover the map for the chance of rain and the rate if it rains. The rain field is blended from ~1 km squares, so its edges are softer than the forecast's real precision.</p>
-      </div>
+  <section class="hero" aria-labelledby="now-head" id="now">
+    <div class="kicker">Right now</div>
+    <h2 id="now-head">Loading the forecast…</h2>
+    <p id="now-sub"></p>
+    <div class="now-stats">
+      <div class="now-stat"><div class="label">Next hour</div><div class="value" id="now-1h">—</div><div class="detail">chance of rain</div></div>
+      <div class="now-stat"><div class="label">Next 3 hours</div><div class="value" id="now-3h">—</div><div class="detail">chance of rain</div></div>
+      <div class="now-stat"><div class="label">Next 24 hours</div><div class="value" id="now-24h">—</div><div class="detail" id="now-24h-detail">expected rain</div></div>
     </div>
+    <p class="now-src" id="now-src"></p>
   </section>
 
-  <section class="card" aria-labelledby="h-nc" id="nc-card">
-    <h2 id="h-nc">Nowcast, next 3 hours at the house</h2>
-    <p class="sub" id="nc-sub"></p>
-    <p class="skill" id="nc-status"></p>
-    <p class="skill" id="nc-skill"></p>
-    <p class="skill" id="nc-cal"></p>
-    <div class="bars hidden" id="nc-cal-bars"></div>
-    <div class="nc-grid" id="nc-cells"></div>
-    <ul class="reasons" id="nc-layers"></ul>
-    <div class="scroll" id="nc-stations"></div>
-    <div class="two" style="margin-top:14px">
-      <div>
-        <div class="row" style="margin-bottom:2px"><h2 style="font-size:13px;margin:0" id="sat-title">Satellite, last 2 hours</h2>
-          <div class="seg hidden" id="sat-mode" role="group" aria-label="Satellite channel"><button type="button" data-mode="ir" aria-pressed="true">Infrared</button><button type="button" data-mode="vis" aria-pressed="false">Visible</button></div></div>
-        <p class="sub" style="font-size:12px;margin-bottom:6px" id="sat-sub">GOES-19 10.3 µm infrared. Grey: warm cloud or sea, which the proxy treats as dry. Colour: tops cold enough for the proxy to call rain. Arrows: estimated motion over the next hour.</p>
-        <div class="sat"><canvas id="sat" aria-label="Satellite loop over the domain"></canvas></div>
-        <div class="sat-bar"><button id="sat-play" type="button">Pause</button><input id="sat-pos" type="range" min="0" max="0" value="0" aria-label="Frame"><span id="sat-time"></span></div>
-        <div class="sat-bar"><span>Warm</span><span class="ramp" id="sat-ramp"></span><span>Cold</span><span id="sat-thr"></span></div>
-      </div>
-      <div>
-        <h2 style="font-size:13px">Chance of rain in the next hour, as issued</h2>
+  <section class="card story" aria-labelledby="st-soon-h" id="nc-card">
+    <div class="kicker">The next few hours</div>
+    <h2 id="st-soon-h">Where the rain is now</h2>
+    <p class="sub" id="st-soon-sub"></p>
+    <div class="row" style="margin-bottom:2px"><div class="gate-sub" style="margin:0" id="sat-title">Satellite, last 2 hours</div>
+      <div class="seg hidden" id="sat-mode" role="group" aria-label="Satellite channel"><button type="button" data-mode="ir" aria-pressed="true">Infrared</button><button type="button" data-mode="vis" aria-pressed="false">Visible</button></div></div>
+    <p class="sub" style="font-size:12px;margin-bottom:6px" id="sat-sub">GOES-19 10.3 µm infrared. Grey: warm cloud or sea, which the proxy treats as dry. Colour: tops cold enough for the proxy to call rain. Arrows: estimated motion over the next hour.</p>
+    <div class="sat"><canvas id="sat" aria-label="Satellite loop over the domain"></canvas></div>
+    <div class="sat-bar"><button id="sat-play" type="button">Pause</button><input id="sat-pos" type="range" min="0" max="0" value="0" aria-label="Frame"><span id="sat-time"></span></div>
+    <div class="sat-bar"><span>Warm</span><span class="ramp" id="sat-ramp"></span><span>Cold</span><span id="sat-thr"></span></div>
+    <details class="more">
+      <summary>Show the numbers</summary>
+      <div class="inner">
+        <h3 id="h-nc">Nowcast, next 3 hours at the house</h3>
+        <p class="sub" id="nc-sub"></p>
+        <p class="skill" id="nc-status"></p>
+        <p class="skill" id="nc-skill"></p>
+        <p class="skill" id="nc-cal"></p>
+        <div class="bars hidden" id="nc-cal-bars"></div>
+        <div class="nc-grid" id="nc-cells"></div>
+        <ul class="reasons" id="nc-layers"></ul>
+        <div class="scroll" id="nc-stations"></div>
+        <h3 style="margin-top:14px">Chance of rain in the next hour, as issued</h3>
         <p class="sub" style="font-size:12px;margin-bottom:6px" id="nc-hist-sub">At the house, every 10 minutes for the last 24 h. Shaded: no current nowcast (stale or couldn't run).</p>
         <div class="chart" id="chart-nc"></div>
         <p class="muted" style="font-size:12px;margin:8px 0 0" id="nc-bw"></p>
       </div>
-    </div>
+      <div class="inner" aria-labelledby="h-radar" id="radar-card">
+        <h3 id="h-radar">Synthetic radar over Nevis, next 3½ hours</h3>
+        <p class="sub" id="radar-sub"></p>
+        <p class="skill" id="radar-status"></p>
+        <div class="two">
+          <div>
+            <div class="chart" id="radar-box"><canvas id="radar" aria-label="Synthetic radar animation over Nevis"></canvas></div>
+            <div class="sat-bar"><button id="radar-play" type="button">Pause</button><input id="radar-pos" type="range" min="0" max="0" value="0" aria-label="Time step"><span id="radar-time"></span></div>
+            <div class="sat-bar"><span>Light</span><span class="ramp" id="radar-ramp"></span><span>Heavy</span><span class="muted">colour: rain rate if it rains (0.2 → 40 mm/h) · faint: unlikely, solid: likely; under 10% not drawn</span></div>
+            <p class="muted" style="font-size:11px;margin:4px 0 0">Coastline © OpenStreetMap contributors · terrain: AWS Terrain Tiles (SRTM).</p>
+          </div>
+          <div>
+            <div class="gate-sub">Chance of rain at the house, by 10 minutes</div>
+            <div class="chart" id="radar-house"></div>
+            <p class="muted" style="font-size:12px;margin:6px 0 0">Hover the map for the chance of rain and the rate if it rains. The rain field is blended from ~1 km squares, so its edges are softer than the forecast's real precision.</p>
+          </div>
+        </div>
+      </div>
+    </details>
   </section>
 
-  <section class="card" aria-labelledby="h-next">
-    <h2 id="h-next">Rain forecast, next 4 days</h2>
-    <p class="sub" id="next-sub">Raw model output, uncorrected. Line: median of the models. Band: range across them.</p>
-    <p class="skill" id="next-skill"></p>
-    <div class="legend"><span><i class="line" style="background:var(--s1)"></i>Median, mm per hour</span><span><i class="wash"></i>Range across models</span></div>
-    <div class="chart" id="chart-next"></div>
-    <div class="models" id="next-models"></div>
-  </section>
-
-  <section class="card" aria-labelledby="h-days">
+  <section class="card story" aria-labelledby="st-days-h">
+    <div class="kicker">The next few days</div>
+    <h2 id="st-days-h">The forecast</h2>
+    <p class="sub" id="st-days-sub"></p>
     <div class="row">
-      <div><h2 id="h-days">Daily totals by model</h2>
-        <p class="sub" style="margin:0">Local days (<span class="tza">AST</span>); * or "part" marks a day only partly covered. Spread between models is a rough guide to uncertainty, not a probability.</p></div>
+      <div class="sub" style="margin:0">Rain each day, by model. Local days (<span class="tza">AST</span>); * marks a day only partly ahead.</div>
       <div class="seg" role="group" aria-label="View"><button aria-pressed="true" data-view="chart">Chart</button><button aria-pressed="false" data-view="table">Table</button></div>
     </div>
     <div class="legend" id="days-legend"></div>
     <div class="chart" id="chart-days"></div>
     <div class="scroll hidden" id="table-days"></div>
-  </section>
-
-  <section class="card" aria-labelledby="h-mos" id="mos-card">
-    <h2 id="h-mos">Bias correction (Phase 2)</h2>
-    <p class="sub">Learns each model's local errors from the rain actually measured here, and corrects the next-24-hour forecast. Off (pass-through: the raw model median, labelled as such) until there is enough history; a retrained model replaces the current one only if it scores better on days it never saw.</p>
-    <p class="skill" id="mos-status"></p>
-    <div class="bars hidden" id="mos-bars"></div>
-    <div id="mos-now"></div>
-    <div class="scroll" id="mos-scores"></div>
-    <div class="scroll" id="mos-rel"></div>
-  </section>
-
-  <section class="card" aria-labelledby="h-conv">
-    <div class="row">
-      <div><h2 id="h-conv">Run-to-run convergence</h2>
-        <p class="sub" style="margin:0">How each model's total for the chosen day has changed with every hourly fetch, counting down to the day (shaded: the day under way). Flat lines mean the model has settled; swings mean it's still changing its mind.</p></div>
-      <div class="seg" role="group" aria-label="Day" id="conv-days"></div>
-    </div>
-    <p class="skill" id="conv-verdict"></p>
-    <div class="legend" id="conv-legend"></div>
-    <div class="chart" id="chart-conv"></div>
-    <div class="scroll" id="conv-table" style="margin-top:8px"></div>
-    <p class="muted" style="font-size:12px;margin:8px 0 0">Settling says nothing about accuracy: a model can converge on the wrong answer. Accuracy is in the scores below.</p>
-  </section>
-
-  <section class="card" aria-labelledby="h-recent">
-    <h2 id="h-recent">Last 7 days, observed against forecast</h2>
-    <p class="sub" id="recent-sub"></p>
-    <div class="legend"><span><i style="background:var(--s1)"></i>Observed, mm per hour</span><span><i class="line" style="background:var(--s2)"></i>Model median, issued at least 24 h ahead</span><span><i class="wash"></i>Not fully observed</span></div>
-    <div class="chart" id="chart-recent"></div>
-  </section>
-
-  <section class="card" aria-labelledby="h-scores">
-    <div class="row">
-      <div><h2 id="h-scores">Scores against baselines</h2>
-        <p class="sub" style="margin:0" id="scores-sub"></p></div>
-      <div class="seg" role="group" aria-label="Window" id="score-windows"></div>
-    </div>
-    <div class="scroll" id="scores-table"></div>
-    <p class="muted" style="font-size:12px;margin:10px 0 0">CSI: how many rain events were caught, net of false alarms (1 is perfect). A forecast beats persistence when its CSI is above the persistence column on the same cases. BSS above 0 beats climatology.</p>
-  </section>
-
-  <section class="card" aria-labelledby="h-clim" id="clim-card">
-    <h2 id="h-clim">Climate: how this year compares</h2>
-    <p class="sub" id="clim-sub">Rain over days, months and years against the 1991–2020 normal: is this a normal year, a wet one, or a drought?</p>
-    <p class="skill" id="clim-verdict"></p>
-    <div class="clim-tiles" id="clim-tiles"></div>
-    <div class="two">
-      <div>
-        <div class="gate-sub">Rain so far this year</div>
-        <div class="legend" id="clim-ytd-legend"></div>
-        <div class="chart" id="clim-ytd"></div>
+    <details class="more">
+      <summary>Show the numbers</summary>
+      <div class="inner">
+        <h3 id="h-next">Hour by hour, next 4 days</h3>
+        <p class="sub" id="next-sub">Raw model output, uncorrected. Line: median of the models. Band: range across them.</p>
+        <p class="skill" id="next-skill"></p>
+        <div class="legend"><span><i class="line" style="background:var(--s1)"></i>Median, mm per hour</span><span><i class="wash"></i>Range across models</span></div>
+        <div class="chart" id="chart-next"></div>
+        <div class="models" id="next-models"></div>
       </div>
-      <div>
+      <div class="inner" aria-labelledby="h-mos" id="mos-card">
+        <h3 id="h-mos">Bias correction (Phase 2)</h3>
+        <p class="sub">Learns each model's local errors from the rain actually measured here, and corrects the next-24-hour forecast. Off (pass-through: the raw model median, labelled as such) until there is enough history; a retrained model replaces the current one only if it scores better on days it never saw.</p>
+        <p class="skill" id="mos-status"></p>
+        <div class="bars hidden" id="mos-bars"></div>
+        <div id="mos-now"></div>
+        <div class="scroll" id="mos-scores"></div>
+        <div class="scroll" id="mos-rel"></div>
+      </div>
+      <div class="inner" aria-labelledby="h-conv">
+        <div class="row">
+          <div><h3 id="h-conv">Are the models settling?</h3>
+            <p class="sub" style="margin:0">How each model's total for the chosen day has changed with every hourly fetch, counting down to the day (shaded: the day under way). Flat lines mean the model has settled; swings mean it's still changing its mind.</p></div>
+          <div class="seg" role="group" aria-label="Day" id="conv-days"></div>
+        </div>
+        <p class="skill" id="conv-verdict"></p>
+        <div class="legend" id="conv-legend"></div>
+        <div class="chart" id="chart-conv"></div>
+        <div class="scroll" id="conv-table" style="margin-top:8px"></div>
+        <p class="muted" style="font-size:12px;margin:8px 0 0">Settling says nothing about accuracy: a model can converge on the wrong answer. Accuracy is in the section below.</p>
+      </div>
+    </details>
+  </section>
+
+  <section class="card story" aria-labelledby="st-clim-h" id="clim-card">
+    <div class="kicker">Is this a normal year?</div>
+    <h2 id="st-clim-h">Rain this year against the long-term normal</h2>
+    <p class="sub" id="clim-sub">Rain over days, months and years against the 1991–2020 normal.</p>
+    <div class="legend" id="clim-ytd-legend"></div>
+    <div class="chart" id="clim-ytd"></div>
+    <details class="more">
+      <summary>Show the numbers</summary>
+      <div class="inner">
+        <p class="skill" id="clim-verdict"></p>
+        <div class="clim-tiles" id="clim-tiles"></div>
         <div class="gate-sub">Drought index (SPI, 3 months), last 10 years</div>
         <div class="legend"><span><i style="background:var(--wet)"></i>wetter than normal</span><span><i style="background:var(--dry)"></i>drier than normal</span></div>
         <div class="chart" id="clim-spi"></div>
+        <div class="gate-sub">Every year since 1991</div>
+        <div class="chart" id="clim-annual"></div>
+        <ul class="facts" id="clim-facts"></ul>
+        <p class="muted" style="font-size:12px;margin:8px 0 0" id="clim-caveat"></p>
       </div>
-    </div>
-    <div class="gate-sub">Every year since 1991</div>
-    <div class="chart" id="clim-annual"></div>
-    <ul class="facts" id="clim-facts"></ul>
-    <p class="muted" style="font-size:12px;margin:8px 0 0" id="clim-caveat"></p>
+    </details>
   </section>
 
-  <section class="card" aria-labelledby="h-gate" id="gate-card">
-    <h2 id="h-gate">Phase 3 gate: is a 1 km model needed?</h2>
-    <p class="sub">The plan opens Phase 3 only after six months of data across both seasons, and only if the reports show a gap that terrain detail could fill. This tracks both: how much data there is, and which way the evidence leans. Recomputed every 6 hours.</p>
-    <p class="skill" id="gate-verdict"></p>
-    <ul class="reasons" id="gate-reasons"></ul>
-    <div class="bars" id="gate-bars"></div>
-    <div class="gate-sub">Does higher resolution help here? AROME-Antilles (2.5 km) against the best global model</div>
-    <p class="muted" style="font-size:12px;margin:0 0 6px">Day-ahead 24 h rain, one case per day issued at 08:00 <span class="tza">AST</span>, on days both models have. Each bar is the 95% range of the difference in average error; left of zero means AROME is better.</p>
-    <div class="chart" id="gate-ci"></div>
-    <p class="skill" id="gate-res"></p>
-    <div class="gate-sub">Day-ahead totals by model</div>
-    <div class="scroll" id="gate-models"></div>
-    <p class="muted" style="font-size:12px;margin:6px 0 0">Forecast ÷ observed below 100% means the model under-forecasts. A large, steady under-forecast is the kind of bias Phase 2 corrects cheaply.</p>
-    <div class="gate-sub">How differently rain falls a few km apart</div>
-    <p class="skill" id="gate-contrast"></p>
+  <section class="card story" aria-labelledby="st-acc-h">
+    <div class="kicker">How good have the forecasts been?</div>
+    <h2 id="st-acc-h">Forecast against what actually fell</h2>
+    <p class="sub" id="recent-sub"></p>
+    <div class="legend"><span><i style="background:var(--s1)"></i>Rain measured, mm per hour</span><span><i class="line" style="background:var(--s2)"></i>What the models said a day ahead</span><span><i class="wash"></i>Not fully measured</span></div>
+    <div class="chart" id="chart-recent"></div>
+    <details class="more">
+      <summary>Show the numbers</summary>
+      <div class="inner" aria-labelledby="h-scores">
+        <div class="row">
+          <div><h3 id="h-scores">Scores against simple rules of thumb</h3>
+            <p class="sub" style="margin:0" id="scores-sub"></p></div>
+          <div class="seg" role="group" aria-label="Window" id="score-windows"></div>
+        </div>
+        <div class="scroll" id="scores-table"></div>
+        <p class="muted" style="font-size:12px;margin:10px 0 0">CSI: how many rain events were caught, net of false alarms (1 is perfect). A forecast beats persistence ("what just happened will happen again") when its CSI is above the persistence column on the same cases. BSS above 0 beats climatology (the usual chance for that month and hour).</p>
+      </div>
+      <div class="inner" aria-labelledby="h-gate" id="gate-card">
+        <h3 id="h-gate">Is a 1 km model needed? (Phase 3)</h3>
+        <p class="sub">The plan opens Phase 3 only after six months of data across both seasons, and only if the reports show a gap that terrain detail could fill. This tracks both: how much data there is, and which way the evidence leans. Recomputed every 6 hours.</p>
+        <p class="skill" id="gate-verdict"></p>
+        <ul class="reasons" id="gate-reasons"></ul>
+        <div class="bars" id="gate-bars"></div>
+        <div class="gate-sub">Does higher resolution help here? AROME-Antilles (2.5 km) against the best global model</div>
+        <p class="muted" style="font-size:12px;margin:0 0 6px">Day-ahead 24 h rain, one case per day issued at 08:00 <span class="tza">AST</span>, on days both models have. Each bar is the 95% range of the difference in average error; left of zero means AROME is better.</p>
+        <div class="chart" id="gate-ci"></div>
+        <p class="skill" id="gate-res"></p>
+        <div class="gate-sub">Day-ahead totals by model</div>
+        <div class="scroll" id="gate-models"></div>
+        <p class="muted" style="font-size:12px;margin:6px 0 0">Forecast ÷ observed below 100% means the model under-forecasts. A large, steady under-forecast is the kind of bias Phase 2 corrects cheaply.</p>
+        <div class="gate-sub">How differently rain falls a few km apart</div>
+        <p class="skill" id="gate-contrast"></p>
+      </div>
+      <div class="inner" aria-labelledby="h-reports">
+        <h3 id="h-reports">Weekly reports</h3>
+        <div id="reports"></div>
+      </div>
+    </details>
   </section>
 
-  <section class="card" aria-labelledby="h-reports">
-    <h2 id="h-reports">Weekly verification reports</h2>
-    <div id="reports"></div>
+  <section class="card story" aria-labelledby="st-sys-h">
+    <div class="kicker">Behind the scenes</div>
+    <h2 id="st-sys-h">Checking the system…</h2>
+    <details class="more">
+      <summary>Show the numbers</summary>
+      <div class="inner">
+        <section class="tiles" id="tiles" aria-label="System health"></section>
+        <p class="muted" style="font-size:12px;margin:4px 0 0"><span id="phase"></span></p>
+      </div>
+    </details>
   </section>
 
   <footer>
-    Not built yet: bias-corrected day-ahead forecasts (Phase 2).
-    · <a href="/health">/health</a> · <a href="/api/docs">API</a>
-    · <span id="updated"></span>
+    <a href="/health">/health</a> · <a href="/api/docs">API</a>
   </footer>
 </main>
 <div class="tip" id="tip"></div>
@@ -651,6 +695,7 @@ function fmtDate(d) { const [y, m, dd] = d.split("-"); return `${Number(dd)} ${M
 function drawClimate(c) {
   if (c) CLIM = c;
   c = CLIM; if (!c) return;
+  drawClimHead(c);
   const card = $("#clim-card");
   if (c.status === "disabled") { card.classList.add("hidden"); return; }
   card.classList.remove("hidden");
@@ -1038,6 +1083,109 @@ function drawMos(m) {
       return `<tr><td>${Math.round(lo * 100)}–${Math.round(hi * 100)}%</td><td>${a ? `${pct(a.forecast)} → ${pct(a.observed)} (${a.n})` : "—"}</td><td>${b ? `${pct(b.forecast)} → ${pct(b.observed)} (${b.n})` : "—"}</td></tr>`; }).join("")}</tbody></table>` : "";
 }
 
+
+/* ---------- plain-language headlines ---------- */
+function median(a) { const v = a.filter(x => x != null && isFinite(x)).sort((x, y) => x - y); if (!v.length) return null; const m = Math.floor(v.length / 2); return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; }
+function next24(fc) {
+  // Median across models of each model's next-24-hour total (only models covering all 24 hours).
+  if (!fc || !fc.hours || fc.hours.length < 24) return null;
+  const hrs = fc.hours.slice(0, 24);
+  const totals = (fc.models || []).map(m => { let t = 0; for (const h of hrs) { const v = h.by_model[m.model]; if (v == null) return null; t += v; } return t; });
+  return median(totals);
+}
+function rainWords(mm) { return mm == null ? "—" : mm < 0.2 ? "dry" : `${fmt(mm, mm < 10 ? 1 : 0)} mm`; }
+function drawNow() {
+  const nc = LAST.nc, fc = LAST.fc, L = nc && nc.latest;
+  const ws = L && L.current ? ((L.windows || {}).house || []) : [];
+  const p = (h) => { const w = ws.find(x => x.hours === h); return w ? w.prob : null; };
+  const p1 = p(1), p3 = p(3), mm24 = next24(fc);
+  $("#now-1h").textContent = pct(p1); $("#now-3h").textContent = pct(p3);
+  $("#now-24h").textContent = mm24 == null ? "—" : rainWords(mm24);
+  $("#now-24h-detail").textContent = mm24 != null && mm24 < 0.2 ? "little or none" : "expected rain";
+  let head, sub = "";
+  if (p3 != null) {
+    head = p1 >= 0.6 ? "Rain likely within the hour" : p3 >= 0.6 ? "Rain likely in the next few hours"
+      : p3 >= 0.3 ? "Showers possible in the next few hours" : p3 >= 0.1 ? "A small chance of a shower soon" : "No rain expected in the next few hours";
+    const wetSoon = p3 >= 0.3;
+    sub = mm24 == null ? "" : mm24 < 0.2 ? (wetSoon ? "Brief, though: little else in the next 24 hours." : "And the next 24 hours look dry.")
+      : wetSoon ? `The models expect about ${rainWords(mm24)} over the next 24 hours.`
+      : mm24 < 2 ? `Later, a little rain is possible: about ${rainWords(mm24)} over the next 24 hours.` : `But about ${rainWords(mm24)} is expected over the next 24 hours.`;
+  } else if (mm24 != null) {
+    head = mm24 < 0.2 ? "Dry for the next 24 hours" : mm24 < 2 ? "A little rain possible in the next 24 hours" : `About ${rainWords(mm24)} of rain in the next 24 hours`;
+    sub = nc && nc.enabled ? "The live short-range forecast isn't available right now, so this is from the weather models." : "From the weather models.";
+  } else head = "Waiting for the first forecasts";
+  $("#now-head").textContent = head; $("#now-sub").textContent = sub;
+  const src = [];
+  if (L) src.push(`${nc.source === "radar" ? "Radar" : "Satellite"} picture ${ago(L.frame_age_min)}${L.current ? "" : " (out of date)"}`);
+  if (fc && fc.models && fc.models.length) src.push(`models updated ${ago(Math.min(...fc.models.map(m => m.age_min ?? 1e9)))}`);
+  $("#now-src").textContent = src.join(" · ");
+}
+function drawSoonHead() {
+  const nc = LAST.nc, L = nc && nc.latest, radar = nc && nc.source === "radar";
+  let h = "Where the rain is now", sub = "";
+  if (!nc || !nc.enabled) return;
+  if (!L) h = "The live forecast is starting up";
+  else if (!L.current) h = `The live forecast is paused: the newest ${radar ? "radar" : "satellite"} picture is ${ago(L.frame_age_min)}`;
+  else if (L.status === "dry") h = radar ? "No rain on radar anywhere nearby" : "No rain clouds near the island";
+  else {
+    const m = L.motion || {};
+    h = m.reliable !== false && m.speed_kmh ? `Rain nearby, moving from the ${(COMPASS_WORD[compass(m.from_deg)] || compass(m.from_deg))} at about ${Math.round(m.speed_kmh)} km/h` : "Rain nearby";
+  }
+  if (L) sub = `${radar ? "Measured rain from weather radar" : "Cloud tops seen by satellite"}, the last 2 hours. The chances in the banner above come from moving this forward.`;
+  $("#st-soon-h").textContent = h; $("#st-soon-sub").textContent = sub;
+}
+function drawDaysHead() {
+  const fc = LAST.fc; if (!fc || !fc.days) return;
+  const days = fc.days.filter(d => d.complete_day).slice(0, 4);
+  if (!days.length) return;
+  const med = days.map(d => ({ d, mm: median(Object.values(d.by_model)), spread: (() => { const v = Object.values(d.by_model).filter(x => x != null); return v.length ? Math.max(...v) - Math.min(...v) : null; })() }));
+  const total = med.reduce((a, x) => a + (x.mm || 0), 0);
+  const wettest = med.reduce((a, x) => ((x.mm || 0) > (a.mm || 0) ? x : a), med[0]);
+  const dayName = (x) => fmtDay(x.d.date + "T16:00:00Z").split(",")[0];
+  let h;
+  if (total < 1) h = `Mostly dry for the next ${days.length} days`;
+  else if ((wettest.mm || 0) >= 5) h = `Wettest on ${dayName(wettest)}: about ${rainWords(wettest.mm)}`;
+  else h = `Light rain at times: about ${rainWords(total)} over ${days.length} days`;
+  $("#st-days-h").textContent = h;
+  $("#st-days-sub").textContent = wettest.spread != null && wettest.spread >= 2
+    ? `The models don't agree yet: for ${dayName(wettest)} they range over ${fmt(wettest.spread, 0)} mm.`
+    : "The models broadly agree.";
+}
+function drawClimHead(c) {
+  if (!c || c.status !== "ok") return;
+  const w = (c.windows || []).find(x => x.days === 90), s3 = c.spi && c.spi.spi3;
+  if (!w || w.pct_of_normal == null) return;
+  const lvl = s3 && s3.level || "normal";
+  const h = lvl.startsWith("dry") ? `Drier than normal: the last 3 months had ${w.pct_of_normal}% of the usual rain`
+    : lvl.startsWith("wet") ? `Wetter than normal: the last 3 months had ${w.pct_of_normal}% of the usual rain`
+    : `About a normal year so far: ${w.pct_of_normal}% of the usual rain over 3 months`;
+  $("#st-clim-h").textContent = h;
+  const d = c.dry_spell, e = c.enso;
+  $("#clim-sub").textContent = [d && d.current_days >= 7 ? `${d.current_days} days in a row without real rain.` : "",
+    e ? `${e.label[0].toUpperCase()}${e.label.slice(1)} in the Pacific, which ${e.oni > 0.5 ? "tends to dry out" : e.oni < -0.5 ? "tends to wet" : "has little pull on"} the season here.` : ""].filter(Boolean).join(" ") || "Compared with 1991–2020.";
+}
+function drawAccHead() {
+  const sc = STATE.scores; if (!sc) return;
+  const w = sc.windows.find(x => x.name === "day1_24h");
+  const rows = w ? w.rows.filter(r => r.kind === "raw model") : [];
+  const n = rows.length ? Math.max(...rows.map(r => r.n || 0)) : 0;
+  let h;
+  if (n < MIN_CASES) h = `Too early to judge: ${n} of ${MIN_CASES} days scored so far`;
+  else {
+    const best = rows.filter(r => r.n >= MIN_CASES).reduce((a, b) => ((b.bss_vs_climatology ?? -9) > (a.bss_vs_climatology ?? -9) ? b : a));
+    const beats = (best.bss_vs_climatology ?? -1) > 0 && best.csi > (best.persistence_csi ?? 1);
+    const name = modelName(best.forecast.replace(/^(open-meteo|meteo-france) /, ""));
+    h = beats ? `${name} has been the most useful a day ahead` : "No model has beaten simple rules of thumb yet";
+  }
+  $("#st-acc-h").textContent = h;
+}
+function drawSysHead(s) {
+  if (!s) return;
+  const bad = Object.entries(s.health.checks || {}).filter(([, v]) => v && v.ok === false).map(([k]) => ({ database: "the database", forecasts: "the model forecasts", ha_ingest: "the Home Assistant feed", nowcast: "the live forecast" }[k] || k));
+  $("#st-sys-h").textContent = bad.length ? `Needs attention: ${bad.join(", ")}` : "Everything is running normally";
+}
+document.querySelectorAll("details.more").forEach(d => d.addEventListener("toggle", () => { if (d.open) redraw(); }));
+
 /* ---------- recent ---------- */
 function drawRecent(rc) {
   const c = $("#chart-recent");
@@ -1418,7 +1566,7 @@ function drawSummary(s) {
   const nav = $("#site-links");
   if (nav) nav.innerHTML = (s.links || []).map(l => `<a href="${esc(l.url)}">${esc(l.name)}</a>`).join(" · ");
   document.title = `${s.title || "Nevis forecast"} · ${s.site.name}`;
-  $("#phase").textContent = `Phase ${s.phase}`;
+  $("#phase").textContent = `Project phase ${s.phase}.`;
   const banners = [];
   if (document.body.dataset.demo) banners.push("<strong>Demo data.</strong> Everything on this page is synthetic, for developing the page. None of it is a real forecast or observation.");
   if (s.rain_source.interim_station) banners.push(`<strong>Observations come from a nearby weather station</strong> (${esc(s.rain_source.entity_id)}), not the house. Scores here mean "rain near ${esc(s.site.name)}" until a gauge at the house is paired.`);
@@ -1455,6 +1603,7 @@ async function getJSON(url) { const r = await fetch(url); if (!r.ok && r.status 
 
 let LAST = {};
 function redraw() {
+  drawNow(); drawSoonHead(); drawDaysHead(); drawSysHead(STATE.summary);
   if (LAST.fc) { drawNext(LAST.fc); drawDays(LAST.fc); }
   if (LAST.nc) drawNowcast(LAST.nc);
   drawConvergence();
@@ -1467,7 +1616,7 @@ function redraw() {
 async function load() {
   try {
     const [s, fc, rc, nc] = await Promise.all([getJSON("/api/summary"), getJSON("/api/forecast"), getJSON("/api/recent"), getJSON("/api/nowcast")]);
-    drawSummary(s); LAST = { fc, rc, nc }; redraw();
+    STATE.summary = s; drawSummary(s); LAST = { fc, rc, nc }; redraw();
     if (nc.enabled) getJSON("/api/satellite").then(drawSatellite).catch(() => {});
     if (nc.enabled) getJSON("/api/calibration").then(drawCalibration).catch(() => {});
     if (nc.enabled) Promise.all([RADAR.geo ? RADAR.geo : getJSON("/api/geo").catch(() => null), getJSON("/api/radar")]).then(([g, r]) => { RADAR.geo = g; drawRadar(r); }).catch(e => { $("#radar-status").innerHTML = `<span class="muted">Synthetic radar unavailable: ${esc(e.message)}</span>`; });
@@ -1477,7 +1626,7 @@ async function load() {
     getJSON("/api/gate").then(drawGate).catch(e => { $("#gate-verdict").innerHTML = `<span class="muted">Gate tracker unavailable: ${esc(e.message)}</span>`; });
     getJSON("/api/convergence").then(drawConvergence).catch(e => { $("#chart-conv").innerHTML = `<div class="empty">Unavailable: ${esc(e.message)}</div>`; });
     reportsList();
-    getJSON("/api/scores").then(sc => { STATE.scores = sc; STATE.thr = sc.threshold_mm; drawScores(); skillLine(); ncSkill(); }).catch(e => { $("#scores-table").innerHTML = `<div class="empty">Scores unavailable: ${esc(e.message)}</div>`; });
+    getJSON("/api/scores").then(sc => { STATE.scores = sc; STATE.thr = sc.threshold_mm; drawScores(); skillLine(); ncSkill(); drawAccHead(); }).catch(e => { $("#scores-table").innerHTML = `<div class="empty">Scores unavailable: ${esc(e.message)}</div>`; });
   } catch (e) {
     $("#banners").innerHTML = `<div class="banner"><strong>Could not load data:</strong> ${esc(e.message)}</div>`;
   }
