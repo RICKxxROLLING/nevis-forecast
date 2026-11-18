@@ -53,7 +53,7 @@ def test_beach_settings_turn_off_what_beach_does_not_have():
 
 def test_beach_publishes_only_what_it_has_under_its_own_names():
     ids = sorted(c["default_entity_id"] for c in discovery_payloads(BEACH).values())
-    assert len(ids) == 10 and all(i.split(".")[1].startswith("beach_") for i in ids)
+    assert len(ids) == 13 and all(i.split(".")[1].startswith("beach_") for i in ids)
     assert "sensor.beach_rain_prob_1h" in ids and "sensor.beach_nowcast_status" in ids
     assert not any("catch" in i for i in ids)                         # no cistern at Beach
     topics = list(discovery_payloads(BEACH))
@@ -65,7 +65,7 @@ def test_beach_publishes_only_what_it_has_under_its_own_names():
 def test_nevis_entities_are_unchanged_by_the_per_site_naming():
     d = discovery_payloads(NEVIS)
     ids = {c["default_entity_id"] for c in d.values()}
-    assert len(ids) == 12 and "sensor.nevis_rain_prob_1h" in ids and "sensor.nevis_catchment_ratio" in ids
+    assert len(ids) == 15 and "binary_sensor.nevis_rain_soon" in ids and "sensor.nevis_rain_prob_1h" in ids and "sensor.nevis_catchment_ratio" in ids
     c = next(c for c in d.values() if c["default_entity_id"] == "sensor.nevis_rain_prob_1h")
     assert c["unique_id"] == "nevis_rain_prob_1h" and c["device"]["identifiers"] == ["nevis_forecast"]
     assert c["device"]["name"] == "Nevis forecast"

@@ -504,6 +504,31 @@ class Database:
             cur.execute("SELECT * FROM mos_model ORDER BY trained_at DESC LIMIT 1")
             return cur.fetchone()
 
+    # -- rain soon ------------------------------------------------------------
+
+    def insert_soon(self, row: dict) -> None:
+        cols = list(row)
+        with self.conn() as c:
+            c.execute(f"INSERT INTO soon_check ({', '.join(cols)}) VALUES ({', '.join('%s' for _ in cols)}) "
+                      "ON CONFLICT (issued_at) DO NOTHING",
+                      [Jsonb(row[k]) if k == "layers" and row[k] is not None else row[k] for k in cols])
+            c.commit()
+
+    def load_soon(self, start: datetime, end: datetime) -> pd.DataFrame:
+        cols = ["issued_at", "status", "prob", "minutes_until", "raining_now", "alert"]
+        with self.conn() as c, c.cursor() as cur:
+            cur.execute(f"SELECT {', '.join(cols)} FROM soon_check WHERE issued_at >= %s AND issued_at <= %s "
+                        "ORDER BY issued_at", (start, end))
+            df = pd.DataFrame(cur.fetchall(), columns=cols)
+        if not df.empty:
+            df["issued_at"] = pd.to_datetime(df["issued_at"], utc=True)
+        return df
+
+    def latest_soon(self) -> dict | None:
+        with self.conn() as c, c.cursor(row_factory=dict_row) as cur:
+            cur.execute("SELECT * FROM soon_check ORDER BY issued_at DESC LIMIT 1")
+            return cur.fetchone()
+
     # -- calibration ----------------------------------------------------------
 
     def insert_calibration(self, row: dict) -> None:

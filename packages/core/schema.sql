@@ -238,6 +238,17 @@ CREATE TABLE IF NOT EXISTS mos_model (
 );
 CREATE INDEX IF NOT EXISTS mos_model_recent ON mos_model (trained_at DESC);
 
+-- Rain in the next few minutes (2026-11-18): every check, for alert scores.
+CREATE TABLE IF NOT EXISTS soon_check (
+    issued_at     timestamptz PRIMARY KEY,
+    status        text NOT NULL,
+    prob          double precision,
+    minutes_until double precision,
+    raining_now   boolean NOT NULL DEFAULT false,
+    alert         boolean NOT NULL DEFAULT false,
+    layers        jsonb
+);
+
 -- Auto-calibration fits (2026-11-13), adopted or not, for the record.
 CREATE TABLE IF NOT EXISTS calibration_fit (
     fit_id        bigserial PRIMARY KEY,

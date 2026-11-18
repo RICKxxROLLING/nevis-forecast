@@ -10,6 +10,11 @@ than none (plan §8):
   nevis/catch/availability     "offline" until a catchment ratio exists
   nevis/skill/availability     "offline" until the 1 h nowcast has enough
                                scored hours for a skill score
+  nevis/soon/availability      "offline" while the rain-in-the-next-few-
+                               minutes check has nothing current to go on
+
+The rain-soon entities have their own state topic (nevis/soon/state),
+re-published every couple of minutes, and expire in HA if it stops.
 
 Every entity also refers to nevis/status, so a dead service takes them all
 `unavailable` within ~45 s (keepalive 30 s). nowcast_age is re-published
@@ -51,6 +56,9 @@ class Entity:
     # Decimals HA shows (in the native unit; HA adds digits when it converts,
     # e.g. mm → in).
     precision: int | None = None
+    # State topic under the base: "state" for the 10-minute nowcast, "soon"
+    # for the every-couple-of-minutes rain-soon check.
+    topic: str = "state"
 
 
 ENTITIES = (
@@ -63,6 +71,13 @@ ENTITIES = (
     Entity("sensor", "expected_rain_3h", "Expected rain next 3 h", "expected_rain_3h", ("nowcast",), "mm", None, "measurement", "mdi:weather-pouring", precision=1),
     Entity("sensor", "expected_catch_3h", "Expected cistern catch next 3 h", "expected_catch_3h", ("nowcast", "catch"), "gal", None, "measurement", "mdi:water-plus", precision=0),
     Entity("binary_sensor", "rain_imminent", "Rain imminent", "rain_imminent", ("nowcast",), None, "moisture"),
+    # Rain within the next 10 minutes: the one for phone alerts.
+    Entity("binary_sensor", "rain_soon", "Rain in the next 10 min", "rain_soon", ("soon",), None, "moisture",
+           icon="mdi:umbrella-alert", topic="soon"),
+    Entity("sensor", "rain_prob_10min", "Rain probability next 10 min", "rain_prob_10min", ("soon",), "%", None,
+           "measurement", "mdi:weather-rainy", precision=0, topic="soon"),
+    Entity("sensor", "minutes_until_rain", "Minutes until rain", "minutes_until_rain", ("soon",), "min", None,
+           "measurement", "mdi:timer-outline", precision=0, topic="soon"),
     Entity("sensor", "forecast_rain_24h", "Forecast rain next 24 h", "forecast_rain_24h", ("models",), "mm", None, "measurement", "mdi:weather-pouring", precision=1),
     Entity("sensor", "nowcast_age", "Nowcast age", "nowcast_age", (), "min", "duration", "measurement", "mdi:timer-sand", True, precision=0),
     Entity("sensor", "catchment_ratio", "Catchment ratio", "catchment_ratio", ("catch",), "gal/in", None, "measurement", "mdi:home-roof", True, precision=0),
@@ -157,6 +172,33 @@ def build_state(res: NowcastResult | None, settings: Settings, catch_gal_per_in:
     return {"state": st, "attributes": attrs, "layers": layers}
 
 
+def soon_state(r, now: datetime | None = None) -> dict:
+    """State, attributes and availability for the rain-soon entities.
+    minutes_until_rain is null (HA: unknown) when rain within the horizon is
+    not more likely than not: there is no time to give, not a zero."""
+    now = now or utcnow()
+    ok = r is not None and r.available
+    st = {"updated_at": now.isoformat()}
+    if ok:
+        st["rain_soon"] = "ON" if r.alert else "OFF"
+        st["rain_prob_10min"] = round(100 * r.prob)
+        st["minutes_until_rain"] = None if r.minutes_until is None else round(r.minutes_until)
+    ly = (r.layers if r is not None else None) or {}
+    attrs = {
+        "status": r.status if r is not None else "starting",
+        "reason": r.reason if r is not None else "",
+        "raining_now": r.raining_now if r is not None else None,
+        "window_minutes": r.window_minutes if r is not None else None,
+        "checked_at": r.issued_at.isoformat() if r is not None else None,
+        "detail": r.detail if r is not None else "",
+        "sources": {k: v.get("status", "ok") if isinstance(v, dict) and "status" in v else "ok" for k, v in ly.items()},
+        "chance_by_source": {k: round(100 * v["prob"]) for k, v in ly.items() if isinstance(v, dict) and v.get("prob") is not None},
+        "motion": (ly.get("radar") or {}).get("motion") or (ly.get("stations") or {}).get("steering"),
+        "skill": "unverified: the page counts alerts followed by rain once there is history",
+    }
+    return {"state": st, "attributes": attrs, "layers": {"soon": ok}}
+
+
 def discovery_payloads(settings: Settings) -> dict[str, dict]:
     base = settings.mqtt.base_topic
     pre = settings.mqtt.discovery_prefix
@@ -168,16 +210,18 @@ def discovery_payloads(settings: Settings) -> dict[str, dict]:
     for e in ENTITIES:
         if "catch" in e.layers and not settings.catchment.enabled:
             continue                      # no cistern at this site
-        if not nowcast_on and ("nowcast" in e.layers or e.object_id.startswith("nowcast_")):
+        if not nowcast_on and ("nowcast" in e.layers or "soon" in e.layers or e.object_id.startswith("nowcast_")):
             continue                      # no nowcast at this site
+        if "soon" in e.layers and not settings.nowcast.imminent.enabled:
+            continue
         avail = [{"topic": f"{base}/status"}] + [{"topic": f"{base}/{layer}/availability"} for layer in e.layers]
         cfg = {
             # default_entity_id replaced object_id in HA 2025.10 (Figtree runs 2026.11).
             "name": e.name, "unique_id": f"{prefix}_{e.object_id}",
             "default_entity_id": f"{e.component}.{prefix}_{e.object_id}",
-            "state_topic": f"{base}/state",
+            "state_topic": f"{base}/state" if e.topic == "state" else f"{base}/{e.topic}/state",
             "value_template": "{{ value_json.%s }}" % e.field,
-            "json_attributes_topic": f"{base}/attributes",
+            "json_attributes_topic": f"{base}/attributes" if e.topic == "state" else f"{base}/{e.topic}/attributes",
             "availability": avail, "availability_mode": "all", "device": device,
         }
         for k, v in (("unit_of_measurement", e.unit), ("device_class", e.device_class),
@@ -186,6 +230,10 @@ def discovery_payloads(settings: Settings) -> dict[str, dict]:
                 cfg[k] = v
         if e.precision is not None:
             cfg["suggested_display_precision"] = e.precision
+        if e.topic == "soon":
+            # Re-published every couple of minutes; if that stops, HA shows
+            # unavailable rather than an old "no rain coming".
+            cfg["expire_after"] = max(600, settings.nowcast.imminent.every_minutes * 60 * 4)
         if e.diagnostic:
             cfg["entity_category"] = "diagnostic"
         if e.component == "binary_sensor":
@@ -218,6 +266,7 @@ class MqttPublisher:
             client.loop_start()
         self.c = client
         self._last_payload: dict | None = None
+        self._last_soon: dict | None = None
         self._frame_time = None
 
     def _on_connect(self, client, userdata, flags, reason_code, properties=None):
@@ -228,6 +277,8 @@ class MqttPublisher:
         self.announce()
         if self._last_payload is not None:
             self._send(self._last_payload)
+        if getattr(self, "_last_soon", None) is not None:
+            self._send(self._last_soon, "soon")
 
     def announce(self) -> None:
         for topic, cfg in discovery_payloads(self.s).items():
@@ -243,6 +294,12 @@ class MqttPublisher:
         self._frame_time = res.frame_time if res is not None else None
         self._last_payload = payload
         self._send(payload)
+        return payload
+
+    def publish_soon(self, r) -> dict:
+        payload = soon_state(r)
+        self._last_soon = payload
+        self._send(payload, "soon")
         return payload
 
     def tick(self, now: datetime | None = None) -> None:
@@ -264,11 +321,12 @@ class MqttPublisher:
         self._last_payload = p
         self._send(p)
 
-    def _send(self, payload: dict) -> None:
+    def _send(self, payload: dict, topic: str = "state") -> None:
         for layer, ok in payload["layers"].items():
             self.c.publish(f"{self.base}/{layer}/availability", "online" if ok else "offline", qos=1, retain=True)
-        self.c.publish(f"{self.base}/attributes", json.dumps(payload["attributes"]), qos=1, retain=True)
-        self.c.publish(f"{self.base}/state", json.dumps(payload["state"]), qos=1, retain=True)
+        pre = self.base if topic == "state" else f"{self.base}/{topic}"
+        self.c.publish(f"{pre}/attributes", json.dumps(payload["attributes"]), qos=1, retain=True)
+        self.c.publish(f"{pre}/state", json.dumps(payload["state"]), qos=1, retain=True)
 
     def close(self) -> None:
         try:

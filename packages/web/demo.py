@@ -222,6 +222,19 @@ class DemoDatabase:
     def active_mos_model(self):
         return None
 
+    def latest_soon(self):
+        from nevis_forecast.timeutil import utcnow
+
+        return {"issued_at": utcnow() - pd.Timedelta(minutes=1), "status": "ok", "prob": 0.2,
+                "minutes_until": None, "raining_now": False, "alert": False,
+                "layers": {"satellite": {"status": "ok", "prob": 0.3, "frame_age_min": 18},
+                           "stations": {"status": "ok", "prob": 0.25, "steering": "station wind",
+                                        "raining": ["ISAINT9262"],
+                                        "arrivals": [{"station": "ISAINT9262", "minutes": 7, "chance": 0.4}]}}}
+
+    def load_soon(self, start, end):
+        return pd.DataFrame(columns=["issued_at", "status", "prob", "minutes_until", "raining_now", "alert"])
+
     def latest_calibrations(self):
         gate = {"open": False, "scored_key": "pws_rain_today", "items": [
             {"name": "house gauge (rain_today) is the scored gauge", "have": 0, "need": 1},

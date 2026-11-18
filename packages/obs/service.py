@@ -188,6 +188,15 @@ class Service:
                           max_instances=1, coalesce=True)
             sched.add_job(self._job, args=["nowcast", nowcast.run_once], id="nowcast_now")
             sched.add_job(self._job, "cron", hour=3, minute=40, args=["goes_prune", nowcast.prune], id="goes_prune")
+            im = self.s.nowcast.imminent
+            if im.enabled:
+                from nevis_forecast.nowcast.imminent import SoonJob
+
+                soon = SoonJob(nowcast, publisher)
+                # Odd minutes: MRMS frames are stamped on even minutes and
+                # land about a minute later.
+                sched.add_job(self._job, "cron", minute=f"1-59/{im.every_minutes}", args=["soon", soon.run_once],
+                              id="soon", max_instances=1, coalesce=True)
         sched.start()
 
         live = asyncio.create_task(self.supervise_live(ingestor)) if ingestor is not None else None

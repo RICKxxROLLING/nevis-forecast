@@ -355,6 +355,40 @@ class Radar(BaseModel):
     wet_mm_per_step: float = 0.05
 
 
+class Imminent(BaseModel):
+    """Rain in the next few minutes at the house, re-checked every couple of
+    minutes, for phone alerts (binary_sensor.<prefix>_rain_soon). Built from
+    the newest radar frame carried along the motion (radar sites), the last
+    satellite nowcast (Nevis), showers on the nearby stations carried
+    downwind, and the house's own rain sensor."""
+
+    enabled: bool = True
+    version: str = "soon-v1"
+    every_minutes: int = 2
+    window_minutes: int = 10           # "rain within the next N minutes"
+    horizon_minutes: int = 30          # how far "minutes until rain" looks
+    members: int = 40
+    # What counts as rain at the house: a rate at least this.
+    rain_rate_mm_h: float = 0.5
+    # Radar frame older than this → the radar layer is left out.
+    max_radar_age_minutes: float = 10
+    # Last satellite nowcast older than this (issue time) → left out.
+    max_nowcast_age_minutes: float = 25
+    # Position error of the carried rain: this much at the start, growing
+    # by `position_growth_km_per_min` with each minute carried.
+    position_sigma_km: float = 1.5
+    position_growth_km_per_min: float = 0.12
+    speed_spread: float = 0.2          # s.d. of speed, fraction of it
+    direction_spread_deg: float = 12.0
+    # A wet reading from the house's own rain-rate sensor counts as "raining now" while newer than this.
+    rain_now_max_age_minutes: float = 15
+    # Alert: on at this chance of rain within the window; off again only
+    # below (alert − hysteresis) and after it has been on min_on_minutes.
+    alert_probability: float = 0.6
+    alert_hysteresis: float = 0.2
+    min_on_minutes: float = 15
+
+
 class NowcastParams(BaseModel):
     step_minutes: int = 10
     horizon_minutes: int = 210
@@ -382,6 +416,7 @@ class NowcastParams(BaseModel):
     nearcast: Nearcast = Field(default_factory=Nearcast)
     radar: Radar = Field(default_factory=Radar)
     terrain: Terrain = Field(default_factory=Terrain)
+    imminent: Imminent = Field(default_factory=Imminent)
 
 
 class Mos(BaseModel):

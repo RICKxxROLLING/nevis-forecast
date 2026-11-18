@@ -112,7 +112,12 @@ footer { color: var(--muted); font-size: 12px; margin-top: 20px; }
 .hero h2 { font-size: 26px; font-weight: 600; margin: 2px 0 4px; line-height: 1.2; }
 .hero p { margin: 0 0 12px; color: var(--text-2); font-size: 15px; }
 .kicker { font-size: 12px; font-weight: 600; letter-spacing: 0.02em; color: var(--text-2); text-transform: uppercase; }
+.radar-main { margin: 4px 0 16px; }
+.radar-main h3 { margin-top: 0; }
 .now-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.now-stats.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 640px) { .now-stats.four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.now-stat.alert { box-shadow: inset 0 0 0 2px var(--s1); }
 .now-stat { background: var(--surface); border-radius: 10px; padding: 10px 12px; }
 .now-stat .label { font-size: 13px; color: var(--text-2); }
 .now-stat .value { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -146,7 +151,8 @@ details.more[open] > summary { padding-bottom: 6px; }
     <div class="kicker">Right now</div>
     <h2 id="now-head">Loading the forecast…</h2>
     <p id="now-sub"></p>
-    <div class="now-stats">
+    <div class="now-stats" id="now-stats">
+      <div class="now-stat hidden" id="now-10m-tile"><div class="label">Next 10 min</div><div class="value" id="now-10m">—</div><div class="detail" id="now-10m-detail">chance of rain</div></div>
       <div class="now-stat"><div class="label">Next hour</div><div class="value" id="now-1h">—</div><div class="detail">chance of rain</div></div>
       <div class="now-stat"><div class="label">Next 3 hours</div><div class="value" id="now-3h">—</div><div class="detail">chance of rain</div></div>
       <div class="now-stat"><div class="label">Next 24 hours</div><div class="value" id="now-24h">—</div><div class="detail" id="now-24h-detail">expected rain</div></div>
@@ -158,6 +164,24 @@ details.more[open] > summary { padding-bottom: 6px; }
     <div class="kicker">The next few hours</div>
     <h2 id="st-soon-h">Where the rain is now</h2>
     <p class="sub" id="st-soon-sub"></p>
+    <div class="radar-main" aria-labelledby="h-radar" id="radar-card">
+      <h3 id="h-radar">Synthetic radar over Nevis, next 3½ hours</h3>
+      <p class="sub" id="radar-sub"></p>
+      <p class="skill" id="radar-status"></p>
+      <div class="two">
+        <div>
+          <div class="chart" id="radar-box"><canvas id="radar" aria-label="Synthetic radar animation over Nevis"></canvas></div>
+          <div class="sat-bar"><button id="radar-play" type="button">Pause</button><input id="radar-pos" type="range" min="0" max="0" value="0" aria-label="Time step"><span id="radar-time"></span></div>
+          <div class="sat-bar"><span>Light</span><span class="ramp" id="radar-ramp"></span><span>Heavy</span><span class="muted">colour: rain rate if it rains (0.2 → 40 mm/h) · faint: unlikely, solid: likely; under 10% not drawn</span></div>
+          <p class="muted" style="font-size:11px;margin:4px 0 0">Coastline © OpenStreetMap contributors · terrain: AWS Terrain Tiles (SRTM).</p>
+        </div>
+        <div>
+          <div class="gate-sub">Chance of rain at the house, by 10 minutes</div>
+          <div class="chart" id="radar-house"></div>
+          <p class="muted" style="font-size:12px;margin:6px 0 0">Hover the map for the chance of rain and the rate if it rains. The rain field is blended from ~1 km squares, so its edges are softer than the forecast's real precision.</p>
+        </div>
+      </div>
+    </div>
     <div class="row" style="margin-bottom:2px"><div class="gate-sub" style="margin:0" id="sat-title">Satellite, last 2 hours</div>
       <div class="seg hidden" id="sat-mode" role="group" aria-label="Satellite channel"><button type="button" data-mode="ir" aria-pressed="true">Infrared</button><button type="button" data-mode="vis" aria-pressed="false">Visible</button></div></div>
     <p class="sub" style="font-size:12px;margin-bottom:6px" id="sat-sub">GOES-19 10.3 µm infrared. Grey: warm cloud or sea, which the proxy treats as dry. Colour: tops cold enough for the proxy to call rain. Arrows: estimated motion over the next hour.</p>
@@ -166,6 +190,13 @@ details.more[open] > summary { padding-bottom: 6px; }
     <div class="sat-bar"><span>Warm</span><span class="ramp" id="sat-ramp"></span><span>Cold</span><span id="sat-thr"></span></div>
     <details class="more">
       <summary>Show the numbers</summary>
+      <div class="inner hidden" aria-labelledby="h-soon" id="soon-card">
+        <h3 id="h-soon">Rain alert, next 10 minutes</h3>
+        <p class="sub" id="soon-sub"></p>
+        <p class="skill" id="soon-status"></p>
+        <ul class="reasons" id="soon-layers"></ul>
+        <p class="skill" id="soon-record"></p>
+      </div>
       <div class="inner">
         <h3 id="h-nc">Nowcast, next 3 hours at the house</h3>
         <p class="sub" id="nc-sub"></p>
@@ -180,24 +211,6 @@ details.more[open] > summary { padding-bottom: 6px; }
         <p class="sub" style="font-size:12px;margin-bottom:6px" id="nc-hist-sub">At the house, every 10 minutes for the last 24 h. Shaded: no current nowcast (stale or couldn't run).</p>
         <div class="chart" id="chart-nc"></div>
         <p class="muted" style="font-size:12px;margin:8px 0 0" id="nc-bw"></p>
-      </div>
-      <div class="inner" aria-labelledby="h-radar" id="radar-card">
-        <h3 id="h-radar">Synthetic radar over Nevis, next 3½ hours</h3>
-        <p class="sub" id="radar-sub"></p>
-        <p class="skill" id="radar-status"></p>
-        <div class="two">
-          <div>
-            <div class="chart" id="radar-box"><canvas id="radar" aria-label="Synthetic radar animation over Nevis"></canvas></div>
-            <div class="sat-bar"><button id="radar-play" type="button">Pause</button><input id="radar-pos" type="range" min="0" max="0" value="0" aria-label="Time step"><span id="radar-time"></span></div>
-            <div class="sat-bar"><span>Light</span><span class="ramp" id="radar-ramp"></span><span>Heavy</span><span class="muted">colour: rain rate if it rains (0.2 → 40 mm/h) · faint: unlikely, solid: likely; under 10% not drawn</span></div>
-            <p class="muted" style="font-size:11px;margin:4px 0 0">Coastline © OpenStreetMap contributors · terrain: AWS Terrain Tiles (SRTM).</p>
-          </div>
-          <div>
-            <div class="gate-sub">Chance of rain at the house, by 10 minutes</div>
-            <div class="chart" id="radar-house"></div>
-            <p class="muted" style="font-size:12px;margin:6px 0 0">Hover the map for the chance of rain and the rate if it rains. The rain field is blended from ~1 km squares, so its edges are softer than the forecast's real precision.</p>
-          </div>
-        </div>
       </div>
     </details>
   </section>
@@ -1114,11 +1127,46 @@ function drawNow() {
     head = mm24 < 0.2 ? "Dry for the next 24 hours" : mm24 < 2 ? "A little rain possible in the next 24 hours" : `About ${rainWords(mm24)} of rain in the next 24 hours`;
     sub = nc && nc.enabled ? "The live short-range forecast isn't available right now, so this is from the weather models." : "From the weather models.";
   } else head = "Waiting for the first forecasts";
+  const S = SOON && SOON.enabled ? SOON : null, sOk = S && S.status !== "none" && S.status !== "stale" && S.status !== "unavailable" && S.prob != null;
+  $("#now-10m-tile").classList.toggle("hidden", !S);
+  $("#now-stats").classList.toggle("four", !!S);
+  if (S) {
+    $("#now-10m").textContent = sOk ? (S.raining_now ? "Now" : pct(S.prob)) : "—";
+    $("#now-10m-detail").textContent = !sOk ? "not available" : S.raining_now ? "raining at the house"
+      : S.minutes_until != null ? `rain in ~${Math.round(S.minutes_until)} min` : "chance of rain";
+    $("#now-10m-tile").classList.toggle("alert", sOk && !!S.alert);
+    if (sOk && S.raining_now) head = "Raining now";
+    else if (sOk && S.alert) head = S.minutes_until != null && S.minutes_until >= 1 ? `Rain expected in about ${Math.round(S.minutes_until)} minutes` : "Rain expected within 10 minutes";
+  }
   $("#now-head").textContent = head; $("#now-sub").textContent = sub;
   const src = [];
   if (L) src.push(`${nc.source === "radar" ? "Radar" : "Satellite"} picture ${ago(L.frame_age_min)}${L.current ? "" : " (out of date)"}`);
   if (fc && fc.models && fc.models.length) src.push(`models updated ${ago(Math.min(...fc.models.map(m => m.age_min ?? 1e9)))}`);
   $("#now-src").textContent = src.join(" · ");
+}
+let SOON = null;
+const SOON_LAYER = { radar: "Radar, carried along its motion", satellite: "Satellite nowcast", stations: "Showers on nearby stations, carried downwind", house: "The house's own rain sensor" };
+function drawSoon(S) {
+  if (S) SOON = S;
+  S = SOON; const card = $("#soon-card");
+  if (!S || !S.enabled) { card.classList.add("hidden"); return; }
+  card.classList.remove("hidden");
+  $("#soon-sub").textContent = `Checked every ${S.every_minutes} minutes. The alert (binary_sensor …_rain_soon in Home Assistant) turns on at a ${pct(S.alert_probability)} chance of rain within ${S.window_minutes} minutes, or when rain starts at the house, and stays on at least 15 minutes.`;
+  if (S.status === "none") $("#soon-status").innerHTML = statusBadge("none", "No check yet") + ' <span class="muted">— the first runs within 2 minutes of the service starting.</span>';
+  else if (S.status === "stale" || S.status === "unavailable") $("#soon-status").innerHTML = statusBadge("critical", S.status === "stale" ? "Stale" : "Nothing to go on") + ` <span class="muted">— last check ${esc(ago(S.age_min))}. The alert is off and shows unavailable in Home Assistant.</span>`;
+  else $("#soon-status").innerHTML = (S.alert ? statusBadge("warning", "Alert on") : statusBadge("good", "No alert")) + ` <span class="muted">— ${S.raining_now ? "raining at the house now" : `${pct(S.prob)} chance of rain in the next ${S.window_minutes} minutes${S.minutes_until != null ? `, most likely in about ${Math.round(S.minutes_until)} min` : ""}`}; checked ${esc(ago(S.age_min))}.</span>`;
+  const ly = S.layers || {};
+  $("#soon-layers").innerHTML = Object.entries(ly).map(([k, v]) => {
+    const name = SOON_LAYER[k] || k;
+    if (k === "house") return `<li><strong>${esc(name)}:</strong> ${v.raining ? "raining" : "dry"}</li>`;
+    if (v.status !== "ok") return `<li><strong>${esc(name)}:</strong> <span class="muted">${esc(v.status)}${v.age_min != null ? `, ${esc(ago(v.age_min))}` : ""}${v.detail ? ` (${esc(v.detail)})` : ""}</span></li>`;
+    const extra = k === "radar" ? ` · frame ${esc(ago(v.age_min))} · ${esc(v.motion || "")}` : k === "satellite" ? ` · picture ${esc(ago(v.frame_age_min))}`
+      : k === "stations" ? ` · ${v.raining && v.raining.length ? `raining at ${esc(v.raining.join(", "))}` : "no station raining"}${(v.arrivals || []).length ? ` · ${v.arrivals.map(a => `${esc(a.station)} → here in ~${Math.max(a.minutes, 0)} min (${pct(a.chance)})`).join(", ")}` : ""}` : "";
+    return `<li><strong>${esc(name)}:</strong> ${pct(v.prob)}${extra}</li>`;
+  }).join("");
+  const r = S.record || {};
+  $("#soon-record").innerHTML = !r.checks ? '<span class="muted">No alert history yet: the page will count how many alerts were followed by rain, and how much warning there was, once checks build up.</span>'
+    : `Last ${r.days} days at the scored gauge${r.gauge ? ` (${esc(r.gauge)})` : ""}: ${r.alerts ?? 0} alerts, ${r.alerts_followed_by_rain ?? 0} followed by rain within ${S.window_minutes + 10} min. ${r.rain_starts ?? 0} times rain started, ${r.rain_starts_warned ?? 0} warned ahead${r.median_lead_min != null ? ` (typically ${Math.round(r.median_lead_min)} min notice)` : ""}.`;
 }
 function drawSoonHead() {
   const nc = LAST.nc, L = nc && nc.latest, radar = nc && nc.source === "radar";
@@ -1621,6 +1669,7 @@ async function load() {
     if (nc.enabled) getJSON("/api/calibration").then(drawCalibration).catch(() => {});
     if (nc.enabled) Promise.all([RADAR.geo ? RADAR.geo : getJSON("/api/geo").catch(() => null), getJSON("/api/radar")]).then(([g, r]) => { RADAR.geo = g; drawRadar(r); }).catch(e => { $("#radar-status").innerHTML = `<span class="muted">Synthetic radar unavailable: ${esc(e.message)}</span>`; });
     else $("#radar-card").classList.add("hidden");
+    if (nc.enabled) getJSON("/api/soon").then(x => { drawSoon(x); drawNow(); }).catch(() => {});
     getJSON("/api/mos").then(drawMos).catch(() => $("#mos-card").classList.add("hidden"));
     getJSON("/api/climate").then(drawClimate).catch(e => { $("#clim-verdict").innerHTML = `<span class="muted">Climate unavailable: ${esc(e.message)}</span>`; });
     getJSON("/api/gate").then(drawGate).catch(e => { $("#gate-verdict").innerHTML = `<span class="muted">Gate tracker unavailable: ${esc(e.message)}</span>`; });
@@ -1646,6 +1695,8 @@ document.querySelectorAll("[data-view]").forEach(b => b.addEventListener("click"
 let rt; window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(redraw, 150); });
 load();
 setInterval(load, 5 * 60 * 1000);
+// The 10-minute rain check runs every 2 minutes: refresh it between full reloads.
+setInterval(() => { if (LAST.nc && LAST.nc.enabled) getJSON("/api/soon").then(x => { drawSoon(x); drawNow(); }).catch(() => {}); }, 2 * 60 * 1000);
 </script>
 </body>
 </html>

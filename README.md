@@ -249,6 +249,37 @@ The service publishes via MQTT discovery when `MQTT_HOST` is set in `.env`. With
   Then set `MQTT_HOST=mosquitto` and the same password in `.env`.
 - **In Figtree HA**, add the MQTT integration pointing at `<unraid-ip>:1883` over the VPN, with the same user. The *Nevis forecast* device appears with these entities: `sensor.nevis_rain_prob_1h`/`_2h`/`_3h`, `sensor.nevis_expected_rain_3h`, `sensor.nevis_expected_catch_3h` (unavailable until a catchment ratio exists), `binary_sensor.nevis_rain_imminent`, `sensor.nevis_forecast_rain_24h` (raw model median, *uncorrected*), and the diagnostics `sensor.nevis_nowcast_age` and `sensor.nevis_catchment_ratio`. A last-will makes all of them `unavailable` when the service or the link dies. Don't drive an automation from `rain_imminent` until the weekly report shows the nowcast beating persistence at 1 h.
 
+### Rain in the next 10 minutes (phone alerts)
+
+Every 2 minutes the service checks for rain at the house in the next 10 minutes and publishes `binary_sensor.<prefix>_rain_soon` (the alert), `sensor.<prefix>_rain_prob_10min` and `sensor.<prefix>_minutes_until_rain`. The minutes sensor is unknown when no rain is expected, not 0. The alert turns on at a 60% chance (`nowcast.imminent.alert_probability`) or when rain starts at the house. It stays on for at least 15 minutes and turns off only once the chance falls below 40%, so one shower rings the phone once. If the checks stop, the entities expire to `unavailable` within 10 minutes.
+
+- **Beach**: the newest MRMS radar frame (one every 2 minutes, ~2–4 minutes late), carried along the tracked motion, plus the Tempest's own rain rate. This is a real radar nowcast.
+- **Nevis**: no radar. It relies on showers falling on the nearby stations (Pond Hill, ISAINT9262, ISAINTTH45), carried downwind at the trade-wind speed, plus the last satellite nowcast. That gives a few to ~15 minutes' warning when a shower crosses a station first, and nothing when it doesn't, so expect misses.
+
+The page shows the current chance in the *Right now* banner. Under *The next few hours → Show the numbers* it says which sources are in play and, once there is history, how many alerts were followed by rain and how much notice there was.
+
+A phone alert in Home Assistant (Settings → Automations → ⋮ → Edit in YAML). Replace the notify service with your phone's:
+
+```yaml
+alias: Rain in the next 10 minutes
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.beach_rain_soon      # or binary_sensor.nevis_rain_soon
+    from: "off"
+    to: "on"
+conditions: []
+actions:
+  - action: notify.mobile_app_your_phone
+    data:
+      title: >-
+        {{ 'Raining now' if state_attr('binary_sensor.beach_rain_soon', 'reason') == 'raining now'
+           else 'Rain in the next 10 minutes' }}
+      message: >-
+        {% set m = states('sensor.beach_minutes_until_rain') %}
+        {{ states('sensor.beach_rain_prob_10min') }}% chance{{ ', in about ' ~ m ~ ' min' if m not in ['unknown', 'unavailable'] else '' }}.
+mode: single
+```
+
 ### Home Assistant side (Figtree)
 
 - Create a **long-lived access token** for a non-admin user.

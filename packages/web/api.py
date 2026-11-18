@@ -524,6 +524,32 @@ class WebData:
             "motion": {"frame_time": _iso(mo["frame_time"]) if mo else None, "arrows_kmh": arrows},
         }
 
+    # -- rain in the next few minutes ------------------------------------------------------
+
+    def soon(self) -> dict:
+        im = self.s.nowcast.imminent
+        if not (self.nowcast_enabled and im.enabled):
+            return {"enabled": False}
+        out = {"enabled": True, "window_minutes": im.window_minutes, "alert_probability": im.alert_probability,
+               "every_minutes": im.every_minutes, "status": "none"}
+        if not hasattr(self.db, "latest_soon"):
+            return out
+        now = utcnow()
+        row = self.db.latest_soon()
+        if row:
+            age = _age_min(row["issued_at"], now)
+            out.update({"status": row["status"] if age is not None and age <= 3 * im.every_minutes + 2 else "stale",
+                        "issued_at": _iso(row["issued_at"]), "age_min": age, "prob": _num(row["prob"]),
+                        "minutes_until": _num(row["minutes_until"], 0), "raining_now": row["raining_now"],
+                        "alert": row["alert"], "layers": row.get("layers")})
+        try:
+            from nevis_forecast.nowcast.imminent import verify
+
+            out["record"] = verify(self.s, self.db, now)
+        except Exception as e:
+            log.warning("rain-soon record failed: %s", e)
+        return out
+
     # -- Phase 2 MOS ---------------------------------------------------------------------
 
     def mos(self) -> dict:

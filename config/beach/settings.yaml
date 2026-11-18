@@ -170,6 +170,17 @@ nowcast:
   terrain: {enabled: false}
   # The radar card (the nowcast drawn as a map) is off at Beach: the page
   # shows the real radar loop instead.
+  # Rain in the next 10 minutes at the house, re-checked every 2 minutes, for
+  # phone alerts (binary_sensor.beach_rain_soon): the newest MRMS frame (every
+  # 2 min) carried along the tracked motion, plus the Tempest's own rain rate.
+  imminent:
+    enabled: true
+    every_minutes: 2
+    window_minutes: 10
+    alert_probability: 0.6
+    alert_hysteresis: 0.2
+    min_on_minutes: 15
+    rain_rate_mm_h: 0.5
   radar:
     enabled: false
     domain: {lat_min: 35.9, lat_max: 36.86, lon_min: -76.36, lon_max: -75.3, step_deg: 0.02}

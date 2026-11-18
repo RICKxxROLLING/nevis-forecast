@@ -315,6 +315,19 @@ nowcast:
   # Synthetic radar: the nowcast's chance of rain on a ~1 km grid over Nevis,
   # every 10 min for 3.5 h (all three layers). A map of the forecast, not a
   # measurement.
+  # Rain in the next 10 minutes at the house, re-checked every 2 minutes, for
+  # phone alerts (binary_sensor.nevis_rain_soon). Nevis has no radar: this
+  # leans on showers falling on the nearby stations, carried downwind (a few
+  # to ~15 min of warning when a shower crosses a station first), plus the
+  # last satellite nowcast, whose pictures are already ~15-25 min old.
+  imminent:
+    enabled: true
+    every_minutes: 2
+    window_minutes: 10
+    alert_probability: 0.6
+    alert_hysteresis: 0.2
+    min_on_minutes: 15
+    rain_rate_mm_h: 0.5
   radar:
     enabled: true
     domain: {lat_min: 17.08, lat_max: 17.23, lon_min: -62.67, lon_max: -62.52, step_deg: 0.01}
