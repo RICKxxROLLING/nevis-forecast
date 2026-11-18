@@ -113,6 +113,9 @@ footer { color: var(--muted); font-size: 12px; margin-top: 20px; }
 .hero p { margin: 0 0 12px; color: var(--text-2); font-size: 15px; }
 .kicker { font-size: 12px; font-weight: 600; letter-spacing: 0.02em; color: var(--text-2); text-transform: uppercase; }
 .radar-main { margin: 4px 0 16px; }
+.view-tabs { margin: 0 0 12px; }
+.view-tabs button { font-size: 13px; padding: 6px 14px; }
+.tab-off { display: none !important; }
 .radar-main h3 { margin-top: 0; }
 .now-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .now-stats.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -164,7 +167,10 @@ details.more[open] > summary { padding-bottom: 6px; }
     <div class="kicker">The next few hours</div>
     <h2 id="st-soon-h">Where the rain is now</h2>
     <p class="sub" id="st-soon-sub"></p>
-    <div class="radar-main" aria-labelledby="h-radar" id="radar-card">
+    <div class="seg view-tabs hidden" id="soon-view" role="tablist" aria-label="Picture">
+      <button type="button" role="tab" data-view="radar" aria-pressed="true" aria-selected="true">Synthetic radar</button><button type="button" role="tab" data-view="sat" aria-pressed="false" aria-selected="false">Satellite</button>
+    </div>
+    <div class="radar-main hidden" aria-labelledby="h-radar" id="radar-card">
       <h3 id="h-radar">Synthetic radar over Nevis, next 3½ hours</h3>
       <p class="sub" id="radar-sub"></p>
       <p class="skill" id="radar-status"></p>
@@ -182,12 +188,14 @@ details.more[open] > summary { padding-bottom: 6px; }
         </div>
       </div>
     </div>
+    <div id="sat-block">
     <div class="row" style="margin-bottom:2px"><div class="gate-sub" style="margin:0" id="sat-title">Satellite, last 2 hours</div>
       <div class="seg hidden" id="sat-mode" role="group" aria-label="Satellite channel"><button type="button" data-mode="ir" aria-pressed="true">Infrared</button><button type="button" data-mode="vis" aria-pressed="false">Visible</button></div></div>
     <p class="sub" style="font-size:12px;margin-bottom:6px" id="sat-sub">GOES-19 10.3 µm infrared. Grey: warm cloud or sea, which the proxy treats as dry. Colour: tops cold enough for the proxy to call rain. Arrows: estimated motion over the next hour.</p>
     <div class="sat"><canvas id="sat" aria-label="Satellite loop over the domain"></canvas></div>
     <div class="sat-bar"><button id="sat-play" type="button">Pause</button><input id="sat-pos" type="range" min="0" max="0" value="0" aria-label="Frame"><span id="sat-time"></span></div>
     <div class="sat-bar"><span>Warm</span><span class="ramp" id="sat-ramp"></span><span>Cold</span><span id="sat-thr"></span></div>
+    </div>
     <details class="more">
       <summary>Show the numbers</summary>
       <div class="inner hidden" aria-labelledby="h-soon" id="soon-card">
@@ -963,12 +971,31 @@ function radarLayer(r, st) {
   const cv = document.createElement("canvas"); cv.width = W; cv.height = H; cv.getContext("2d").putImageData(img, 0, 0);
   return cv;
 }
+/* ---------- synthetic radar / satellite tabs ---------- */
+let VIEW = "radar";
+try { VIEW = localStorage.getItem("soonView") || "radar"; } catch (e) {}
+function applyView() {
+  const rc = $("#radar-card"), tabs = $("#soon-view");
+  const both = !rc.classList.contains("hidden");          // no synthetic radar (Beach): satellite/radar loop only
+  tabs.classList.toggle("hidden", !both);
+  const v = both ? VIEW : "sat";
+  rc.classList.toggle("tab-off", v !== "radar");
+  $("#sat-block").classList.toggle("tab-off", v !== "sat");
+  tabs.querySelectorAll("button").forEach(b => { const on = b.dataset.view === v; b.setAttribute("aria-pressed", String(on)); b.setAttribute("aria-selected", String(on)); });
+  // A canvas drawn while hidden has no width: redraw the one now shown.
+  if (v === "radar" && RADAR.data && RADAR.data.steps) radarFrame(RADAR.i);
+  if (v === "sat" && typeof SAT !== "undefined" && SAT.imgs && SAT.imgs.length) satFrame(SAT.i);
+}
+document.querySelectorAll("#soon-view button").forEach(b => b.addEventListener("click", () => {
+  VIEW = b.dataset.view; try { localStorage.setItem("soonView", VIEW); } catch (e) {}
+  applyView();
+}));
 function drawRadar(r) {
   if (r) RADAR.data = r;
   r = RADAR.data; if (!r) return;
   const card = $("#radar-card");
-  if (!r.enabled) { card.classList.add("hidden"); return; }
-  card.classList.remove("hidden");
+  if (!r.enabled) { card.classList.add("hidden"); applyView(); return; }
+  card.classList.remove("hidden"); applyView();
   $("#radar-sub").textContent = r.label || "";
   if (r.source === "radar") $("#h-radar").textContent = `Radar nowcast around ${STATE.siteName || "the house"}, next 3½ hours`;
   if (r.status === "none" || !r.steps) {
@@ -1179,7 +1206,8 @@ function drawSoonHead() {
     const m = L.motion || {};
     h = m.reliable !== false && m.speed_kmh ? `Rain nearby, moving from the ${(COMPASS_WORD[compass(m.from_deg)] || compass(m.from_deg))} at about ${Math.round(m.speed_kmh)} km/h` : "Rain nearby";
   }
-  if (L) sub = `${radar ? "Measured rain from weather radar" : "Cloud tops seen by satellite"}, the last 2 hours. The chances in the banner above come from moving this forward.`;
+  if (L) sub = radar ? "Measured rain from weather radar, the last 2 hours. The chances in the banner above come from moving this forward."
+    : "Synthetic radar: the forecast for the next 3½ hours drawn as a map. Satellite: the cloud tops of the last 2 hours, which the forecast starts from.";
   $("#st-soon-h").textContent = h; $("#st-soon-sub").textContent = sub;
 }
 function drawDaysHead() {
@@ -1668,7 +1696,7 @@ async function load() {
     if (nc.enabled) getJSON("/api/satellite").then(drawSatellite).catch(() => {});
     if (nc.enabled) getJSON("/api/calibration").then(drawCalibration).catch(() => {});
     if (nc.enabled) Promise.all([RADAR.geo ? RADAR.geo : getJSON("/api/geo").catch(() => null), getJSON("/api/radar")]).then(([g, r]) => { RADAR.geo = g; drawRadar(r); }).catch(e => { $("#radar-status").innerHTML = `<span class="muted">Synthetic radar unavailable: ${esc(e.message)}</span>`; });
-    else $("#radar-card").classList.add("hidden");
+    else { $("#radar-card").classList.add("hidden"); applyView(); }
     if (nc.enabled) getJSON("/api/soon").then(x => { drawSoon(x); drawNow(); }).catch(() => {});
     getJSON("/api/mos").then(drawMos).catch(() => $("#mos-card").classList.add("hidden"));
     getJSON("/api/climate").then(drawClimate).catch(e => { $("#clim-verdict").innerHTML = `<span class="muted">Climate unavailable: ${esc(e.message)}</span>`; });
