@@ -200,7 +200,9 @@ def test_verify_counts_hits_and_lead_time():
         alert = 30 <= m < 50 or 80 <= m < 96               # two alerts
         rows.append({"issued_at": t, "status": "ok", "prob": 0.7 if alert else 0.1, "minutes_until": None,
                      "raining_now": False, "alert": alert})
-    rain = [(NOW - timedelta(minutes=120 - 38), 3.0, "3"), (NOW - timedelta(minutes=120 - 45), 0.0, "0")]
+    rain = [(NOW - timedelta(minutes=120 - 38), 3.0, "3"), (NOW - timedelta(minutes=120 - 45), 0.0, "0"),
+            # Before the check existed: not scored.
+            (NOW - timedelta(hours=5), 3.0, "3")]
 
     class DB(FakeDB):
         def load_soon(self, start, end):

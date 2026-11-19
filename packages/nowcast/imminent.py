@@ -414,6 +414,12 @@ def verify(settings: Settings, db, now: datetime, days: int = 30) -> dict:
     forecast_alerts = starts[~starts["raining_now"].fillna(False).astype(bool)]
     win = timedelta(minutes=settings.nowcast.imminent.window_minutes + 10)
     on = pd.DatetimeIndex(onsets) if onsets else pd.DatetimeIndex([], tz="UTC")
+    # Only score rain starts while the check was running (a usable check in
+    # the 10 minutes before), not ones from before it existed or during gaps.
+    ok_t = pd.DatetimeIndex(pd.to_datetime(rows.loc[rows["status"] != "unavailable", "issued_at"], utc=True))
+    if len(on):
+        on = pd.DatetimeIndex([o for o in on if ((ok_t <= o) & (ok_t >= o - timedelta(minutes=10))).any()],
+                              tz="UTC")
     hits = 0
     for t in pd.to_datetime(forecast_alerts["issued_at"], utc=True):
         if len(on) and ((on >= t) & (on <= t + win)).any():
