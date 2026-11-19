@@ -200,6 +200,7 @@ def test_day_total_is_blank_for_a_model_missing_hours(demo_db, tmp_path):
     db = Short(S.forecast_models(), days=10)
     c = TestClient(create_app(S, db, status_path=tmp_path / "status.json", reports_dir=tmp_path))
     f = c.get("/api/forecast?hours=96").json()
-    last = [d for d in f["days"] if d["complete_day"]][-1]
+    # The last full local day GFS covers (late in the local evening the
+    # demo's own horizon blanks the 4th day for every model).
+    last = [d for d in f["days"] if d["complete_day"] and d["by_model"]["gfs_seamless"] is not None][-1]
     assert last["by_model"]["arome_antilles"] is None
-    assert last["by_model"]["gfs_seamless"] is not None
