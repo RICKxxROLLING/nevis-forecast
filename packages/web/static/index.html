@@ -781,6 +781,11 @@ function drawClimate(c) {
   }
   const t = c.annual && c.annual.trend;
   if (t) facts.push(`<strong>Long-term trend</strong> ${t.years[0]}–${t.years[1]}: ${t.mm_per_decade > 0 ? "+" : ""}${fmt(t.mm_per_decade, 0)} mm per decade (${t.pct_per_decade > 0 ? "+" : ""}${fmt(t.pct_per_decade, 1)}%), ${t.significant ? "statistically significant" : "not statistically significant: year-to-year swings are bigger than any trend"}.`);
+  const gyr = c.gauge_year;
+  if (gyr) facts.push(`<strong>${esc(gyr.label)} this year:</strong> ${fmt(gyr.total_mm, 0)} mm (${fmt(gyr.total_mm / 25.4, 1)} in) from ${fmtDate(gyr.since)} to ${fmtDate(gyr.through)}` +
+    `${gyr.era5_mm != null ? `, where ERA5 had ${fmt(gyr.era5_mm, 0)} mm` : ""}.` +
+    `${gyr.from_statistics_days ? ` ${gyr.from_statistics_days} of the ${gyr.days} days are from Home Assistant's hourly averages, before this site's own record began.` : ""}` +
+    `${gyr.missing_days ? ` <span class="muted">${gyr.missing_days} day${gyr.missing_days === 1 ? "" : "s"} with no reading counted as dry.</span>` : ""}`);
   const g = c.gauge;
   if (g) facts.push(`<strong>Your gauge vs ERA5:</strong> on ${g.days} complete days since ${fmtDate(g.since)}, ${esc(g.key)} measured ${fmt(g.gauge_mm, 0)} mm where ERA5 had ${fmt(g.era5_mm, 0)} mm${g.ratio != null ? ` (×${fmt(g.ratio, 1)})` : ""}. The gauges take over as their record grows.`);
   const sp = ["spi1", "spi3", "spi6", "spi12"].filter(k => c.spi[k]).map(k => `${k.slice(3)} mo ${c.spi[k].value > 0 ? "+" : ""}${fmt(c.spi[k].value, 2)}`);
@@ -790,11 +795,16 @@ function drawClimate(c) {
 function drawClimYear(c) {
   const box = $("#clim-ytd"), y = c.year;
   if (!y || !y.p50.length) { box.innerHTML = '<div class="empty">Not enough history.</div>'; return; }
-  $("#clim-ytd-legend").innerHTML = `<span><i class="line" style="background:var(--s1)"></i>${y.year}</span><span><i class="line" style="background:var(--axis)"></i>median 1991–2020</span><span><i class="wash"></i>10–90% of years</span>`;
+  // The house gauge's own total this year (Beach: the Tempest), from its first day on record.
+  const gy = c.gauge_year && c.gauge_year.this_year && c.gauge_year.this_year.length ? c.gauge_year : null;
+  const gyName = gy ? `${esc(gy.label)}${gy.since > `${y.year}-01-01` ? ` (since ${esc(fmtDate(gy.since))})` : ""}` : "";
+  $("#clim-ytd-legend").innerHTML = `<span><i class="line" style="background:var(--s1)"></i>${y.year} (ERA5)</span>` +
+    (gy ? `<span><i class="line" style="background:var(--s2)"></i>${gyName}</span>` : "") +
+    `<span><i class="line" style="background:var(--axis)"></i>median 1991–2020</span><span><i class="wash"></i>10–90% of years</span>`;
   box.innerHTML = "";
   const W = box.clientWidth || 500, H = 200, m = { l: 40, r: 8, t: 8, b: 24 };
   const iw = W - m.l - m.r, ih = H - m.t - m.b;
-  const yMax = niceMax(Math.max(y.p90[364], ...(y.this_year.filter(v => v != null))));
+  const yMax = niceMax(Math.max(y.p90[364], ...(y.this_year.filter(v => v != null)), ...(gy ? gy.this_year.filter(v => v != null) : [])));
   const X = (i) => m.l + i / 364 * iw, Y = (v) => m.t + ih - v / yMax * ih;
   const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": `Cumulative rain in ${y.year} against 1991–2020` }, box);
   const g = el("g", { class: "grid" }, svg);
@@ -805,11 +815,19 @@ function drawClimYear(c) {
   el("path", { d: "M" + band.map(p => p.map(v => v.toFixed(1)).join(",")).join("L") + "Z", fill: "var(--wash)" }, svg);
   el("path", { d: linePath(y.p50.map((v, i) => [X(i), Y(v)])), fill: "none", stroke: "var(--axis)", "stroke-width": 2, "stroke-dasharray": "4 3" }, svg);
   el("path", { d: linePath(y.this_year.map((v, i) => [X(i), v == null ? null : Y(v)])), fill: "none", stroke: "var(--s1)", "stroke-width": 2, "stroke-linejoin": "round" }, svg);
+  if (gy) el("path", { d: linePath(gy.this_year.map((v, i) => [X(i), v == null ? null : Y(v)])), fill: "none", stroke: "var(--s2)", "stroke-width": 2, "stroke-linejoin": "round" }, svg);
   el("line", { class: "baseline", x1: m.l, x2: W - m.r, y1: Y(0), y2: Y(0) }, svg);
   const n = y.this_year.length, last = y.this_year[n - 1];
+  const gn = gy ? gy.this_year.length : 0, glast = gy ? gy.this_year[gn - 1] : null;
+  // End labels: the higher line's label above it, the lower one's below, so they never overlap.
+  const gAbove = glast != null && (last == null || glast > last);
   if (last != null) {
     el("circle", { cx: X(n - 1), cy: Y(last), r: 4, fill: "var(--s1)", stroke: "var(--surface)", "stroke-width": 2 }, svg);
-    el("text", { x: X(n - 1) - 6, y: Y(last) - 8, "text-anchor": "end", style: "fill:var(--text-2)" }, svg).textContent = `${Math.round(last)} mm`;
+    el("text", { x: X(n - 1) - 6, y: Y(last) + (glast != null && gAbove ? 16 : -8), "text-anchor": "end", style: "fill:var(--text-2)" }, svg).textContent = `${Math.round(last)} mm`;
+  }
+  if (glast != null) {
+    el("circle", { cx: X(gn - 1), cy: Y(glast), r: 4, fill: "var(--s2)", stroke: "var(--surface)", "stroke-width": 2 }, svg);
+    el("text", { x: X(gn - 1) - 6, y: Y(glast) + (gAbove ? -8 : 16), "text-anchor": "end", style: "fill:var(--text-2)" }, svg).textContent = `${Math.round(glast)} mm`;
   }
   const cross = el("line", { y1: m.t, y2: m.t + ih, stroke: "var(--axis)", visibility: "hidden" }, svg);
   const hit = el("rect", { x: m.l, y: 0, width: iw, height: H, fill: "transparent" }, svg);
@@ -820,7 +838,8 @@ function drawClimYear(c) {
     const k = starts.filter(d0 => d0 <= i).length - 1;
     const v = y.this_year[i];
     showTip(box, X(i) * (r.width / W), ev.clientY - r.top, `<div style="font-weight:600">${i - starts[k] + 1} ${MONTHS[k]}</div><table>
-      <tr><td><span class="k" style="background:var(--s1)"></span>${y.year}</td><td class="n">${v == null ? "—" : Math.round(v) + " mm"}</td></tr>
+      <tr><td><span class="k" style="background:var(--s1)"></span>${y.year} (ERA5)</td><td class="n">${v == null ? "—" : Math.round(v) + " mm"}</td></tr>
+      ${gy ? `<tr><td><span class="k" style="background:var(--s2)"></span>${esc(gy.label)}</td><td class="n">${gy.this_year[i] == null ? "—" : Math.round(gy.this_year[i]) + " mm"}</td></tr>` : ""}
       <tr><td><span class="k" style="background:var(--axis)"></span>Median</td><td class="n">${Math.round(y.p50[i])} mm</td></tr>
       <tr><td class="muted">10–90%</td><td class="n">${Math.round(y.p10[i])}–${Math.round(y.p90[i])} mm</td></tr></table>`);
   });

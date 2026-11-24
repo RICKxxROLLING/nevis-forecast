@@ -7,7 +7,7 @@ import json
 import asyncio
 import logging
 import sys
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from .config import Secrets, load_settings
 from .timeutil import parse_ts, utcnow
@@ -46,6 +46,10 @@ def _main(argv: list[str] | None = None) -> int:
     b.add_argument("--days", type=float, default=10)
     b.add_argument("--start", help="ISO-8601 UTC start (overrides --days)")
     b.add_argument("--end", help="ISO-8601 UTC end (default now)")
+    gh = sub.add_parser("gauge-history", help="import the scored gauge's hourly rain from HA's long-term statistics "
+                                              "(for the climate card's gauge line; not used in scores)")
+    gh.add_argument("--start", help="ISO-8601 UTC start (default 1 January of last year)")
+    gh.add_argument("--end", help="ISO-8601 UTC end (default now)")
     sub.add_parser("log-forecasts", help="fetch and store one round of Open-Meteo forecasts")
     sub.add_parser("log-arome", help="store the newest complete AROME-Antilles run, if not stored yet")
     r = sub.add_parser("rollup", help="recompute hourly observations")
@@ -233,6 +237,12 @@ def _main(argv: list[str] | None = None) -> int:
         n = ing.backfill(start, end)
         ing.rollup(start, end)
         print(f"{n} new observation rows")
+        return 0
+    if a.cmd == "gauge-history":
+        end = parse_ts(a.end) if a.end else utcnow()
+        start = parse_ts(a.start) if a.start else datetime(end.year - 1, 1, 1, tzinfo=timezone.utc)
+        key, n = ing.gauge_history(start, end)
+        print(f"{n} hourly rows stored as {key}")
         return 0
     if a.cmd == "rollup":
         print(f"{ing.rollup(utcnow() - timedelta(days=a.days), utcnow())} hourly rows")

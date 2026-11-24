@@ -195,3 +195,74 @@ def test_climate_endpoint_on_the_demo(tmp_path):
     assert r["status"] == "ok" and r["enso"]["oni"] == 2.46
     pub = c.get("/api/climate", headers={"Cf-Connecting-Ip": "203.0.113.9"}).json()
     assert pub["status"] == "ok"
+
+
+class GaugeDB:
+    """Hourly gauge rain per key, filtered by the asked window."""
+
+    def __init__(self, series: dict[str, pd.DataFrame]):
+        self.series = series
+
+    def load_obs_hourly(self, key, start, end):
+        h = self.series.get(key)
+        if h is None:
+            return pd.DataFrame(columns=["hour_end", "value", "complete"])
+        return h[(h["hour_end"] > start) & (h["hour_end"] <= end)]
+
+
+def _hours(first: str, last: str, mm_per_hour: float, tz: str) -> pd.DataFrame:
+    """Every hour of the local days first..last, each with the same rain."""
+    t0 = pd.Timestamp(first, tz=tz).tz_convert("UTC") + pd.Timedelta(hours=1)
+    t1 = (pd.Timestamp(last, tz=tz) + pd.Timedelta(days=1)).tz_convert("UTC")
+    ends = pd.date_range(t0, t1, freq="h")
+    return pd.DataFrame({"hour_end": ends, "value": mm_per_hour, "complete": True})
+
+
+def test_gauge_year_joins_imported_statistics_and_the_raw_record():
+    s = S.model_copy(deep=True)
+    s.climate.gauge_label = "Tempest at the house"
+    tz = s.site.timezone
+    key = s.pairing["precipitation"]
+    db = GaugeDB({
+        f"{key}_ltstats": _hours("2026-08-01", "2026-11-05", 0.05, tz),   # 1.2 mm a day
+        key: _hours("2026-11-03", "2026-11-09", 0.1, tz),                  # 2.4 mm a day; wins on overlap
+    })
+    era = pd.Series(1.0, index=pd.date_range("2026-01-01", "2026-11-12"))
+    gy = job.gauge_year(s, db, 2026, date(2026, 11, 12), era)
+    assert gy["since"] == "2026-08-01" and gy["through"] == "2026-11-12"
+    # Aug 1 – Nov 2 from statistics (94 days), Nov 3–9 raw (7), Nov 10–12 missing (3).
+    assert gy["from_statistics_days"] == 94 and gy["missing_days"] == 3 and gy["days"] == 104
+    assert gy["total_mm"] == pytest.approx(94 * 1.2 + 7 * 2.4, abs=0.5)
+    assert gy["era5_mm"] == pytest.approx(104)
+    cum = gy["this_year"]
+    doy_aug1 = (date(2026, 8, 1) - date(2026, 1, 1)).days
+    assert cum[doy_aug1 - 1] is None and cum[doy_aug1] == pytest.approx(1.2, abs=0.05)
+    assert len(cum) == (date(2026, 11, 12) - date(2026, 1, 1)).days + 1 and cum[-1] == gy["total_mm"]
+
+
+def test_gauge_year_is_off_without_a_label():
+    s = S.model_copy(deep=True)
+    s.climate.gauge_label = None
+    assert job.gauge_year(s, GaugeDB({}), 2026, date(2026, 11, 12), pd.Series(dtype="float64")) is None
+
+
+def test_gauge_history_imports_hourly_means_in_mm(monkeypatch):
+    from nevis_forecast.obs import ingest
+
+    s = load_settings(Path(__file__).resolve().parents[1] / "config" / "beach" / "settings.yaml")
+    stored = []
+
+    class DB:
+        def upsert_obs_hourly(self, rows):
+            stored.extend(rows)
+            return len(rows)
+
+    async def fake_stats(base_url, token, statistic_id, start, end):
+        assert statistic_id == "sensor.weather_station_precipitation_intensity"
+        return "in/h", [(datetime(2026, 8, 1, 4, tzinfo=UTC), 0.1), (datetime(2026, 8, 1, 5, tzinfo=UTC), 0.0)]
+
+    monkeypatch.setattr(ingest, "hourly_statistics", fake_stats)
+    ing = ingest.Ingestor(s, DB(), client=None, base_url="http://ha", token="t")
+    key, n = ing.gauge_history(datetime(2026, 8, 1, tzinfo=UTC), datetime(2026, 8, 2, tzinfo=UTC))
+    assert key == "rain_rate_ltstats" and n == 2
+    assert stored[0][:3] == ("rain_rate_ltstats", datetime(2026, 8, 1, 5, tzinfo=UTC), 2.54)   # hour end, mm

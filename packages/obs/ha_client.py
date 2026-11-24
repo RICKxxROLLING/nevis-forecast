@@ -10,7 +10,7 @@ import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator, Iterator, Sequence
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 
 import httpx
@@ -196,6 +196,49 @@ async def live_states(base_url: str, token: str, entity_ids: Sequence[str],
                 parse_ts(to_state.get("last_changed") or to_state["last_updated"]),
                 to_state.get("state"),
             )
+
+
+async def hourly_statistics(base_url: str, token: str, statistic_id: str, start: datetime,
+                            end: datetime) -> tuple[str | None, list[tuple[datetime, float]]]:
+    """HA's long-term statistics for one sensor: (unit, [(hour start, mean)]).
+
+    The recorder keeps hourly means of measurement sensors for good, unlike
+    the ~10 days of raw history, so this reaches back to when the sensor was
+    added. Only over the WebSocket API.
+    """
+    async with websockets.connect(ws_url(base_url), max_size=64 * 2**20) as ws:
+        hello = json.loads(await ws.recv())
+        if hello.get("type") != "auth_required":
+            raise HAError(f"unexpected WebSocket greeting: {hello}")
+        await ws.send(json.dumps({"type": "auth", "access_token": token}))
+        auth = json.loads(await ws.recv())
+        if auth.get("type") == "auth_invalid":
+            raise HATokenError(auth.get("message", "auth_invalid"))
+        if auth.get("type") != "auth_ok":
+            raise HAError(f"unexpected auth reply: {auth}")
+
+        async def call(i: int, msg: dict):
+            await ws.send(json.dumps({"id": i, **msg}))
+            while True:
+                r = json.loads(await ws.recv())
+                if r.get("id") == i:
+                    if not r.get("success"):
+                        raise HAError(f"{msg['type']} failed: {r.get('error')}")
+                    return r.get("result")
+
+        meta = await call(1, {"type": "recorder/get_statistics_metadata", "statistic_ids": [statistic_id]})
+        unit = meta[0].get("statistics_unit_of_measurement") if meta else None
+        res = await call(2, {"type": "recorder/statistics_during_period", "statistic_ids": [statistic_id],
+                             "start_time": start.isoformat(), "end_time": end.isoformat(),
+                             "period": "hour", "types": ["mean"]})
+    rows = []
+    for r in (res or {}).get(statistic_id, []):
+        t, v = r.get("start"), r.get("mean")
+        if v is None:
+            continue
+        ts = datetime.fromtimestamp(t / 1000, tz=timezone.utc) if isinstance(t, (int, float)) else parse_ts(t)
+        rows.append((ts, float(v)))
+    return unit, rows
 
 
 async def sleep_backoff(attempt: int, cap: float = 300) -> None:

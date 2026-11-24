@@ -493,6 +493,10 @@ class Climate(BaseModel):
     # ERA5 is revised for a few days after first release: refetch this many.
     refresh_days: int = 21
     oni_url: str = "https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt"
+    # A line for the scored gauge's own total this year on the year chart,
+    # named this (e.g. "Tempest at the house"); none when unset. Days before
+    # the raw record come from HA's long-term statistics (`nevis gauge-history`).
+    gauge_label: str | None = None
     dry_day_mm: float = 1.0
     history_years: int = 10
     update_hour: int = 6

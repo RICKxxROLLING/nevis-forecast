@@ -15,7 +15,7 @@ from nevis_forecast.timeutil import utcnow
 from nevis_forecast.units import CANONICAL, mm_to_in, to_canonical
 
 from . import catchment as catch
-from .ha_client import HAClient, HAEntityMissing, HATokenError, live_states, sleep_backoff
+from .ha_client import HAClient, HAEntityMissing, HATokenError, hourly_statistics, live_states, sleep_backoff
 from .series import backfill_window, hourly_rollup, increments, parse_state
 
 log = logging.getLogger(__name__)
@@ -33,7 +33,12 @@ def history_to_rows(history: dict[str, list[tuple[datetime, str]]], series_ids: 
     return rows
 
 
-CATCHMENT_KEYS = ("rain_today", "cistern_caught_today", "cistern_volume")
+def gauge_history_key(key: str) -> str:
+    """Where HA's long-term hourly statistics of a gauge are stored."""
+    return f"{key}_ltstats"
+
+
+CATCHMENT_KEYS =("rain_today", "cistern_caught_today", "cistern_volume")
 
 
 def catchment_missing_keys(ha) -> list[str]:
@@ -100,6 +105,22 @@ class Ingestor:
             log.info("backfill %s → %s: %d new rows", c0.isoformat(), c1.isoformat(), n)
             total += n
         return total
+
+    def gauge_history(self, start: datetime, end: datetime) -> tuple[str, int]:
+        """Hourly rain before the raw record began, from HA's long-term
+        statistics of the scored gauge's rain-rate sensor (hourly mean rate x
+        1 h = the hour's rain). Stored under its own key (`<key>_ltstats`), so
+        scores never see it; the climate card's gauge line uses it for days
+        the raw record doesn't cover. Idempotent."""
+        key = self.s.pairing.get("precipitation")
+        spec = next((e for e in self.ha.entities if e.key == key), None)
+        if spec is None or spec.kind != "rate":
+            raise ValueError(f"the scored gauge {key!r} is not a rain-rate sensor; nothing to import")
+        unit, stats = asyncio.run(hourly_statistics(self._base_url, self._token, spec.entity_id, start, end))
+        out_key = gauge_history_key(key)
+        rows = [(out_key, t + timedelta(hours=1), round(to_canonical("rain_rate", unit, v), 3), "mm", 1, True)
+                for t, v in stats]
+        return out_key, self.db.upsert_obs_hourly(rows)
 
     async def run_live(self, stop: asyncio.Event, initial_lookback: timedelta = timedelta(days=10)) -> None:
         """Live ingest forever. On every (re)connect: subscribe first, then

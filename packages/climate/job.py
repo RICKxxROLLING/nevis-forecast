@@ -14,8 +14,10 @@ sets their totals beside ERA5's on the same days.
 
 from __future__ import annotations
 
+import calendar
 import logging
-from datetime import date, datetime, timedelta  # noqa: F401
+from datetime import date, datetime, time, timedelta, timezone  # noqa: F401
+from zoneinfo import ZoneInfo
 
 import httpx
 import numpy as np
@@ -103,9 +105,10 @@ def update(s: Settings, db, client: httpx.Client | None = None, now: datetime | 
     return out
 
 
-def _gauge_daily(s: Settings, db, start: datetime, end: datetime) -> pd.Series:
-    """The scored gauge's complete local days (mm)."""
-    key = s.pairing.get("precipitation")
+def _gauge_daily(s: Settings, db, start: datetime, end: datetime, key: str | None = None) -> pd.Series:
+    """The scored gauge's complete local days (mm); `key` reads another
+    hourly series (e.g. its imported long-term statistics) the same way."""
+    key = key or s.pairing.get("precipitation")
     if not key:
         return pd.Series(dtype="float64")
     h = db.load_obs_hourly(key, start, end)
@@ -115,6 +118,41 @@ def _gauge_daily(s: Settings, db, start: datetime, end: datetime) -> pd.Series:
     h["day"] = (h["hour_end"] - pd.Timedelta(seconds=1)).dt.tz_convert(s.site.timezone).dt.date
     g = h.groupby("day").agg(total=("value", "sum"), n=("value", "count"), ok=("complete", "all"))
     return g.loc[(g["n"] == 24) & g["ok"], "total"]
+
+
+def gauge_year(s: Settings, db, year: int, end_day: date, daily_era5: pd.Series) -> dict | None:
+    """The scored gauge's own rain this calendar year, as a cumulative curve on
+    the year chart's day axis (29 Feb dropped, like year_curve). Days from the
+    raw record; before it, from HA's long-term statistics; days in neither
+    count as 0 and are reported."""
+    from nevis_forecast.obs.ingest import gauge_history_key
+
+    key = s.pairing.get("precipitation")
+    if not key or not s.climate.gauge_label:
+        return None
+    tz = ZoneInfo(s.site.timezone)
+    t0 = datetime(year, 1, 1, tzinfo=tz).astimezone(timezone.utc)
+    t1 = datetime.combine(end_day + timedelta(days=1), time(), tzinfo=tz).astimezone(timezone.utc)
+    raw = _gauge_daily(s, db, t0, t1)
+    hist = _gauge_daily(s, db, t0, t1, key=gauge_history_key(key))
+    days = {**{d: float(v) for d, v in hist.items()}, **{d: float(v) for d, v in raw.items()}}
+    days = {d: v for d, v in days.items() if d.year == year and d <= end_day}
+    if not days:
+        return None
+    first = min(days)
+    cal = [first + timedelta(days=k) for k in range((end_day - first).days + 1)]
+    cal = [d for d in cal if not (d.month == 2 and d.day == 29)]
+    missing = sum(d not in days for d in cal)
+    doy = lambda d: (d - date(year, 1, 1)).days - (1 if d.month > 2 and calendar.isleap(year) else 0)
+    cum, tot = [None] * (doy(end_day) + 1), 0.0
+    for d in cal:
+        tot += days.get(d, 0.0)
+        cum[doy(d)] = round(tot, 1)
+    era = daily_era5[(daily_era5.index >= pd.Timestamp(first)) & (daily_era5.index <= pd.Timestamp(end_day))]
+    return {"label": s.climate.gauge_label, "key": key, "since": str(first), "through": str(end_day),
+            "total_mm": round(tot, 1), "days": len(cal), "missing_days": missing,
+            "from_statistics_days": sum(d in hist.index and d not in raw.index for d in cal),
+            "era5_mm": round(float(era.sum()), 1) if len(era) else None, "this_year": cum}
 
 
 def summarize(s: Settings, db, now: datetime | None = None) -> dict:
@@ -211,4 +249,12 @@ def summarize(s: Settings, db, now: datetime | None = None) -> dict:
                             "since": str(min(common))}
     except Exception as e:
         log.warning("gauge comparison failed: %s", e)
+    # The gauge's own total this year, through yesterday (local).
+    try:
+        today = now.astimezone(ZoneInfo(s.site.timezone)).date()
+        gy = gauge_year(s, db, year, min(today - timedelta(days=1), date(year, 12, 31)), daily)
+        if gy:
+            out["gauge_year"] = gy
+    except Exception as e:
+        log.warning("gauge year failed: %s", e)
     return out
