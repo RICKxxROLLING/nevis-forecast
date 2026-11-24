@@ -9,6 +9,8 @@ Every couple of minutes, independent of the 10-minute nowcast:
   satellite  (Nevis) the last satellite nowcast's members at the house. Its
              frames are ~15–25 min old by the time they are used and it
              cannot see most warm showers, so on its own it is weak here.
+             Its model background ("a showery hour") counts only when a
+             station is wet or the cloud tops themselves show a shower.
   stations   showers falling on a nearby gauge now, carried downwind (the
              station nearcast, re-run on the newest readings at 1-minute steps).
   house      the house's own rain-rate sensor: raining now → certain.
@@ -254,6 +256,8 @@ class SoonJob:
         layers: dict = {}
         arrivals: list[np.ndarray] = []
         primary = False
+        pending_sat: dict | None = None
+        station_wet = False
 
         try:
             raining, rkey = self._raining_now(now)
@@ -289,12 +293,15 @@ class SoonJob:
                 layers["satellite"] = {"status": "stale" if last is not None else "unavailable"}
             elif "house" in last.points:
                 thr = p.rain_rate_mm_h * last.step_minutes / 60
-                a = member_arrivals(last.valid_end, last.points["house"], last.step_minutes, now, thr, rng)
-                a = resample(a, p.members, rng)
-                pr, mins = summarise(a, p.window_minutes, p.horizon_minutes)
-                layers["satellite"] = {"status": "ok", "prob": round(pr, 3),
-                                       "frame_age_min": round((now - last.frame_time).total_seconds() / 60)}
-                arrivals.append(a)
+                a = resample(member_arrivals(last.valid_end, last.points["house"], last.step_minutes, now, thr, rng),
+                             p.members, rng)
+                sat_pts = getattr(last, "sat_points", None) or {}
+                a_sat = None
+                if "house" in sat_pts:
+                    a_sat = resample(member_arrivals(last.valid_end, sat_pts["house"], last.step_minutes, now, thr,
+                                                     rng), p.members, rng)
+                pending_sat = {"full": a, "sat": a_sat,
+                               "frame_age_min": round((now - last.frame_time).total_seconds() / 60)}
                 primary = True
 
         nc = self.s.nowcast.nearcast
@@ -309,6 +316,7 @@ class SoonJob:
                     wet = m > 0
                     a = np.where(wet.any(axis=1), wet.argmax(axis=1) + rng.uniform(0, 1, len(m)), np.inf)
                     pr, _ = summarise(a, p.window_minutes, p.horizon_minutes)
+                    station_wet = bool(raining_st) or pr > 0
                     layers["stations"] = {"status": "ok", "prob": round(pr, 3), "steering": steer[1],
                                           "raining": [r.name for r in raining_st],
                                           "arrivals": [{"station": d["station"], "minutes": d["minutes_from_now"],
@@ -317,6 +325,21 @@ class SoonJob:
             except Exception as e:
                 log.warning("station layer failed: %s", e)
                 layers["stations"] = {"status": "unavailable", "detail": str(e)}
+
+        if pending_sat is not None:
+            a_full, a_sat = pending_sat["full"], pending_sat["sat"]
+            p_full, _ = summarise(a_full, p.window_minutes, p.horizon_minutes)
+            p_sat = summarise(a_sat, p.window_minutes, p.horizon_minutes)[0] if a_sat is not None else None
+            # The model background counts only with evidence of a shower now.
+            evidence = station_wet or bool(raining) or (p_sat is not None and p_sat >= p.evidence_probability)
+            use_full = not p.model_needs_evidence or a_sat is None or evidence
+            a = a_full if use_full else a_sat
+            pr, _ = summarise(a, p.window_minutes, p.horizon_minutes)
+            layers["satellite"] = {"status": "ok", "prob": round(pr, 3), "frame_age_min": pending_sat["frame_age_min"],
+                                   "with_model": round(p_full, 3),
+                                   "cloud_tops_only": None if p_sat is None else round(p_sat, 3),
+                                   "model_counted": use_full}
+            arrivals.append(a)
 
         if raining:
             arrivals.append(np.zeros(p.members))

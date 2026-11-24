@@ -387,6 +387,13 @@ class Imminent(BaseModel):
     alert_probability: float = 0.6
     alert_hysteresis: float = 0.2
     min_on_minutes: float = 15
+    # Satellite sites: the nowcast's model background (hourly model rain
+    # scaled by low cloud) says "showery hour", not "shower in minutes".
+    # It counts only when there is evidence of a shower now: a nearby
+    # station wet, or the satellite part itself at least this likely.
+    # Without it, Nevis rang 31 times in 5 days for 2 rains.
+    model_needs_evidence: bool = True
+    evidence_probability: float = 0.1
 
 
 class NowcastParams(BaseModel):

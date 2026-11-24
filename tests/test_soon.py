@@ -211,3 +211,43 @@ def test_verify_counts_hits_and_lead_time():
     v = im.verify(s, DB(rain), NOW, days=1)
     assert v["alerts"] == 2 and v["alerts_followed_by_rain"] == 1
     assert v["rain_starts"] == 1 and v["rain_starts_warned"] == 1 and v["median_lead_min"] == 8
+
+
+def nevis_job(tmp_path, full_mm, sat_mm, raining_stations=()):
+    s = NEVIS.model_copy(deep=True)
+    s.site.latitude, s.site.longitude = 17.15, -62.6
+    s.goes.tiles_dir = str(tmp_path)
+    ve = [NOW + timedelta(minutes=10 * (i + 1) - 5) for i in range(3)]
+    last = SimpleNamespace(current=True, issued_at=NOW - timedelta(minutes=5), frame_time=NOW - timedelta(minutes=15),
+                           step_minutes=10, valid_end=ve, layers={},
+                           points={"house": np.array(full_mm, dtype=float)},
+                           sat_points={"house": np.array(sat_mm, dtype=float)})
+    nj = SimpleNamespace(s=s, db=FakeDB(), grid=GRID, source=None, radar_frames=False, last=last,
+                         _station_wind=lambda now: [], _model_values=lambda now: (None, {}),
+                         _station_rain=lambda now: list(raining_stations),
+                         _units=lambda: (s.home_assistant.source_name, {}, {}))
+    return im.SoonJob(nj, clock=lambda: NOW)
+
+
+def test_model_background_alone_does_not_ring_at_nevis(tmp_path):
+    """A showery-hour background with dry cloud tops and dry stations: no
+    alert (this rang 31 times in 5 days for 2 rains)."""
+    wet = [[0.3, 0.3, 0.3]] * 7 + [[0, 0, 0]] * 3
+    dry = [[0, 0, 0]] * 10
+    r = nevis_job(tmp_path, wet, dry).assess(NOW)
+    sat = r.layers["satellite"]
+    assert sat["with_model"] >= 0.6 and sat["model_counted"] is False and r.prob < 0.6
+
+
+def test_model_background_counts_with_cloud_top_evidence(tmp_path):
+    wet = [[0.3, 0.3, 0.3]] * 7 + [[0, 0, 0]] * 3
+    some = [[0.3, 0, 0]] * 2 + [[0, 0, 0]] * 8
+    r = nevis_job(tmp_path, wet, some).assess(NOW)
+    assert r.layers["satellite"]["model_counted"] is True and r.prob >= 0.6
+
+
+def test_model_gate_can_be_turned_off(tmp_path):
+    wet = [[0.3, 0.3, 0.3]] * 7 + [[0, 0, 0]] * 3
+    job = nevis_job(tmp_path, wet, [[0, 0, 0]] * 10)
+    job.p = job.p.model_copy(update={"model_needs_evidence": False})
+    assert job.assess(NOW).prob >= 0.6

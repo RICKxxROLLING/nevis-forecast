@@ -328,6 +328,11 @@ nowcast:
     alert_hysteresis: 0.2
     min_on_minutes: 15
     rain_rate_mm_h: 0.5
+    # The model background ("a showery hour") counts only when a station is
+    # wet or the cloud tops show a shower (≥ evidence_probability). Replaying
+    # 18–23 Nov: 31 alerts → 11, about the same rain starts warned.
+    model_needs_evidence: true
+    evidence_probability: 0.1
   radar:
     enabled: true
     domain: {lat_min: 17.08, lat_max: 17.23, lon_min: -62.67, lon_max: -62.52, step_deg: 0.01}
