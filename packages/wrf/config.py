@@ -67,6 +67,11 @@ class Run(BaseModel):
     e_vert: int = 45
     p_top_pa: int = 5000
     time_step_per_km: float = 5.0     # outer time step = this × dx (s); < 6 is the usual safe range
+    # Disk: after a good run only the 1 km output is kept (~2 GB), and old
+    # run folders are removed so the work dir stays flat (~35 GB of setup
+    # plus at most max_runs_gb of runs).
+    keep_runs: int = Field(default=7, ge=1)
+    max_runs_gb: float = Field(default=15, gt=0)
 
 
 class Store(BaseModel):

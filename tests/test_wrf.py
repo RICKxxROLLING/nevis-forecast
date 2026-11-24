@@ -185,3 +185,42 @@ def test_prune_keeps_the_1km_output(tmp_path):
         (tmp_path / n).write_bytes(b"x" * 10)
     assert runner.prune(tmp_path) == 30
     assert sorted(p.name for p in tmp_path.iterdir()) == ["namelist.input", "run_log.json", "wrfout_d03_x"]
+
+
+def make_runs(runs: Path, names, mb: int = 1):
+    for n in names:
+        (runs / n).mkdir(parents=True)
+        (runs / n / "wrfout_d03_x").write_bytes(b"x" * mb * 1_000_000)
+
+
+def test_retain_keeps_the_newest_runs(tmp_path):
+    make_runs(tmp_path, [f"202611{d:02d}00" for d in range(10, 20)])
+    removed = runner.retain(tmp_path, 7, 100)
+    assert removed == ["2026111000", "2026111100", "2026111200"]
+    assert sorted(p.name for p in tmp_path.iterdir())[0] == "2026111300"
+
+
+def test_retain_size_cap_and_never_the_current_run(tmp_path):
+    make_runs(tmp_path, ["2026111000", "2026111100", "2026111200"], mb=4)
+    cur = tmp_path / "2026111000"
+    removed = runner.retain(tmp_path, 7, 0.009, keep=cur)        # 9 MB cap, 12 MB present
+    assert removed == ["2026111100"] and cur.is_dir()
+
+
+def test_good_post_prunes_and_old_runs_go(cfg, tmp_path):
+    runs = Path(cfg.work_dir) / "runs"
+    make_runs(runs, [f"202611{d:02d}00" for d in range(10, 22)])
+    r = runner.Runner(cfg, CYCLE, clock=lambda: CYCLE + timedelta(hours=4))
+    r.run_dir.mkdir(parents=True)
+    write_wrfout(r.run_dir)
+    (r.run_dir / "met_em.d01.x.nc").write_bytes(b"x" * 1000)
+    rec = r.run(*ISLAND, steps=["post"])
+    assert rec["status"] == "ok" and (r.run_dir / "forecast.json").is_file()
+    assert not (r.run_dir / "met_em.d01.x.nc").exists() and rec["pruned_mb"] >= 0
+    left = sorted(p.name for p in runs.iterdir())
+    assert len(left) == 7 and "2026112300" in left                # this run + the 6 newest before it
+
+
+def test_outer_domains_save_every_three_hours(cfg):
+    i = namelist.wrf_input(cfg, place(cfg), CYCLE, 34, 4)
+    assert "history_interval             = 180, 180, 60," in i

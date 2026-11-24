@@ -27,6 +27,23 @@ points.
 48 h run on the 3800X is 2–5 h; the benchmark (milestone 3) replaces the
 guess with a measurement.
 
+## Disk: about 50 GB, flat
+
+| | Size | |
+|---|---|---|
+| WPS static geography | ~29 GB | once (delete the 2.6 GB tarball after unpacking) |
+| WRF image | ~4 GB | once |
+| One run while it runs | ~5 GB | 9 km and 3 km saved every 3 h, 1 km hourly |
+| One run after a good finish | ~2 GB | only the 1 km output, log and namelists kept |
+| Database, per run | ~10–20 KB | |
+
+Every run clears old run folders before it starts and again when it ends
+(failed ones too): at most `keep_runs` (7) folders including the current
+one, and fewer if they pass `max_runs_gb` (15 GB). The oldest go first. So
+the work dir stays at about 33 GB of setup + 15 GB of runs ≈ 48 GB, plus
+the run in progress. Estimates until a real run measures them; the log
+records `pruned_mb` and `removed_runs` for each cycle.
+
 ## Kill criteria (PLAN §7, unchanged)
 
 - A 48 h cycle must finish in under 24 h of compute (`run_log.json` records
@@ -86,5 +103,3 @@ guess with a measurement.
 - `wrf_1km` in `Settings.forecast_models()`, so the reports score it.
 - Rain at the three stations as well as the house (the 1 km grid has them
   all; storing them needs one forecast run per point, like Open-Meteo).
-- Keeping old runs in check: `runner.prune` drops re-makeable files after a
-  good post, but nothing deletes old run folders yet.

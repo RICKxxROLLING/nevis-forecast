@@ -16,11 +16,13 @@ executor: docker
 domains:
   # 9 km parent, ~1080 × 900 km: the synoptic flow and the trade-wind
   # inversion upstream. Cumulus scheme on (too coarse to resolve showers).
-  - {name: parent-9km, dx_km: 9, e_we: 121, e_sn: 101, center: [17.0, -62.0], cumulus: true}
+  - {name: parent-9km, dx_km: 9, e_we: 121, e_sn: 101, center: [17.0, -62.0], cumulus: true,
+     history_minutes: 180}
   # 3 km, ~450 km: the northern Leewards and the sea upwind of them.
-  - {name: leewards-3km, dx_km: 3, e_we: 151, e_sn: 151, center: [17.1, -62.3]}
+  - {name: leewards-3km, dx_km: 3, e_we: 151, e_sn: 151, center: [17.1, -62.3], history_minutes: 180}
   # 1 km, ~120 × 90 km: St Kitts, Nevis and ~30 km of open sea upwind (east),
-  # so showers form and organise before they reach the islands.
+  # so showers form and organise before they reach the islands. Hourly
+  # output here only: it is the forecast. The outer two save every 3 h.
   - {name: nevis-1km, dx_km: 1, e_we: 121, e_sn: 91, center: [17.2, -62.5]}
 
 physics:
@@ -45,6 +47,11 @@ run:
   e_vert: 45
   p_top_pa: 5000
   time_step_per_km: 5.0  # 45 s outer step → 15 s at 3 km, 5 s at 1 km
+  # Disk stays flat: after a good run only the 1 km output is kept
+  # (~2 GB); then the oldest run folders go, keeping at most keep_runs
+  # runs and at most max_runs_gb. Setup (~33 GB) + 15 GB ≈ 48 GB total.
+  keep_runs: 7
+  max_runs_gb: 15
 
 store:
   provider: wrf-home

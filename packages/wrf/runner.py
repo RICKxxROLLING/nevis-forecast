@@ -160,6 +160,8 @@ class Runner:
         `nevis wrf store`. Returns the run log."""
         steps = steps or [s for s in STEPS if s != "store" or store is not None]
         if not self.dry_run:
+            # Room for this run before it starts (it counts as one of keep_runs).
+            before = retain(self.work / "runs", self.cfg.run.keep_runs, self.cfg.run.max_runs_gb, keep=self.run_dir)
             self.run_dir.mkdir(parents=True, exist_ok=True)
         rec = {"cycle": self.cycle.isoformat(), "layout": layout_id(self.cfg), "steps": [], "status": "running",
                "started_at": self.clock().isoformat()}
@@ -168,6 +170,8 @@ class Runner:
                 t0 = time.monotonic()
                 if s == "post":
                     self.step_post(lat, lon)
+                    if not self.dry_run:
+                        rec["pruned_mb"] = round(prune(self.run_dir) / 1e6, 1)
                 elif s == "store":
                     if not self.dry_run:
                         store(self.run_dir)
@@ -183,6 +187,10 @@ class Runner:
         finally:
             rec["finished_at"] = self.clock().isoformat()
             rec.update(self.verdict(rec))
+            if not self.dry_run:
+                # Failed runs too: their leftovers count toward the cap.
+                rec["removed_runs"] = before + retain(self.work / "runs", self.cfg.run.keep_runs,
+                                                      self.cfg.run.max_runs_gb, keep=self.run_dir)
             self._save(rec)
         return rec
 
@@ -211,3 +219,39 @@ def prune(run_dir: Path) -> int:
                 freed += p.stat().st_size
                 p.unlink()
     return freed
+
+
+def dir_bytes(p: Path) -> int:
+    return sum(f.stat().st_size for f in p.rglob("*") if f.is_file())
+
+
+def retain(runs_dir: Path, keep_runs: int, max_gb: float, keep: Path | None = None) -> list[str]:
+    """Keep disk use flat: at most `keep_runs` run folders counting the run
+    in progress (`keep`, whether its folder exists yet or not), and fewer if
+    they add up to more than `max_gb`. Oldest go first; `keep` is never
+    removed. Returns the folders removed."""
+    import shutil
+
+    if not runs_dir.is_dir():
+        return []
+    runs = sorted((p for p in runs_dir.iterdir() if p.is_dir()), key=lambda p: p.name)
+    sizes = {p: dir_bytes(p) for p in runs}
+    removed = []
+
+    def drop(p: Path) -> None:
+        shutil.rmtree(p, ignore_errors=True)
+        removed.append(p.name)
+        sizes.pop(p, None)
+
+    others = [p for p in runs if p != keep]
+    n_others = max(keep_runs - 1, 0) if keep is not None else keep_runs
+    for p in others[:len(others) - n_others]:
+        drop(p)
+    for p in sorted(sizes, key=lambda p: p.name):
+        if sum(sizes.values()) <= max_gb * 1e9:
+            break
+        if p != keep:
+            drop(p)
+    if removed:
+        log.info("removed old WRF runs: %s", ", ".join(removed))
+    return removed
