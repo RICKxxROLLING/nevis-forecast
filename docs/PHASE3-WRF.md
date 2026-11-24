@@ -175,6 +175,53 @@ First live cycle: house x1.48 (1 km x1.33, formula x1.65).
 6. Add `wrf_1km` to the verification reports and run three months against
    the kill criteria.
 
+## Choosing the parent model (later)
+
+WRF takes its start and edges from a global model, now GFS 00 UTC. Plan
+(decided 2026-11-24): keep GFS until `wrf_1km` has about a month of scores,
+then try one other parent for a block of weeks and compare. Pick from the
+"Which models do best here?" table as it stands then (24 h totals, rain day
+= 1 mm). Do not switch nightly to whichever leads: the scores would mix
+setups and say nothing.
+
+What WRF needs from a parent: wind, temperature, humidity and height on
+pressure levels; surface pressure, 2 m temperature and humidity, 10 m wind,
+skin/sea temperature, land mask and ground height; and soil temperature and
+moisture on layers. All in GRIB that ungrib reads, with a Vtable.
+
+The timing limit: the run must be stored before 12 UTC (day-ahead scoring),
+and 54 h takes ~7.2 h plus ~30 min of preparation, so the parent's data must
+be online by ~04:00 UTC. A parent whose 00 UTC run is published later can
+use its previous 18 UTC run instead (6 h older; lead 60 h to still cover
+tomorrow, ~8 h of computing).
+
+| Parent | Score so far (12 days: miss / CSI ≥ 1 mm) | Free data | Format and grid | Soil fields | WRF support | Work to use it | Notes |
+|---|---|---|---|---|---|---|---|
+| **GFS** (now) | 2.27 mm / 0.33 | NOMADS, AWS | GRIB2, 0.25°, 30+ levels | Yes | Standard (`Vtable.GFS`) | none | 00 UTC online ~03:30 UTC |
+| **ECMWF IFS** | 2.03 / 0.57 | ECMWF open data (keeps only ~4 days) | GRIB2, 0.25°, 13 pressure levels | Yes, but as one variable on 4 layers | ECMWF's patched `rd_grib2.F` and `Vtable.ECMWF_GRIB2_opendata` (a separate ungrib.exe); reported to match the full IFS data on all soil levels | 1–2 days: fetcher, rebuild ungrib with the patch in the Docker image, Vtable | Easiest second parent. Check when 00 UTC is online; may need 18 UTC |
+| **Météo-France ARPEGE** | 0.98 / 0.60 | data.gouv.fr, no key | GRIB2 0.25° (also 0.1°), packets by lead (00–24, 25–48, 49–72 h) | To check in the packet description | None known | 2–4 days: confirm levels and soil, write a Vtable, test | Best so far. 00/06/12/18 UTC runs |
+| **ICON** | 1.23 / 0.50 | DWD open data, no key | GRIB2 on ICON's triangle mesh, not a lat-lon grid | Yes | ungrib can't read the mesh | 3–5 days: regrid with CDO or DWD's tool (needs DWD's grid files), Vtable | ICON-EU is lat-lon but doesn't reach the Caribbean |
+| **UK Met Office** | 1.78 / 0.14 | AWS (2-year archive, "research and evaluation"); DataHub serves GRIB2 | NetCDF on AWS, one file per variable per step; ~0.09° | Not confirmed | None | 4–6 days: convert NetCDF to WPS intermediate files in Python, confirm soil, possibly use GFS soil | Best at "any rain in 24 h" (CSI 0.59 at 0.2 mm), worst at 1 mm days |
+| **AROME-Antilles** | 1.89 / 0.17 | Météo-France API (key) | ~2.5 km regional | — | — | Not a candidate | Regional: it can't feed the 9 km outer domain; a rival to our 1 km, not a parent |
+
+Build notes for whichever is chosen:
+
+- Store it as its own model name (e.g. `wrf_1km_ifs`) so its scores stay
+  apart from the GFS runs; add the name to `TRIAL_MODELS`.
+- `packages/wrf/gfs.py` becomes one fetcher among several, chosen in
+  `config/wrf.yaml`, with the Vtable, cycle hour and lead per parent.
+- Soil fields are the usual trouble: if a parent's are missing or don't
+  read, WRF can take soil from GFS and the atmosphere from the parent
+  (works, but mixing is a compromise).
+- One parent a night: the PC has no time for two runs.
+
+Sources: ECMWF, "How to download ECMWF Open Data forecast required to
+initialise WRF model" (confluence.ecmwf.int/x/QOoHIQ); WRF forum thread
+"Change in soil variables from ECMWF Cycle 49r1"; data.gouv.fr "Paquets
+Arpège – Résolution 0,25°"; AWS registry "Met Office Global Deterministic
+10km"; WRF forum "ungrib does not understand projections of ICON model
+data". Checked 2026-11-24; check again before building.
+
 ## Not built yet
 
 - `wrf_1km` in `Settings.forecast_models()`, so the reports score it.
