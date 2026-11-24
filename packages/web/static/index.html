@@ -1669,7 +1669,9 @@ function layerLines(ly) {
   const tr = ly.terrain && ly.terrain.house;
   const tw = ly.terrain && ly.terrain.wrf;
   if (tr && tw && tw.status === "ok" && tr.wrf != null) {
-    out.push(`<strong>Terrain (our 1 km model):</strong> its rain over the next few hours puts the house at ×${fmt(tr.factor, 2)} the open sea around; the map's squares are shaped the same way (the slope formula alone would say ×${fmt(tr.formula, 2)}). <span class="muted">Run from ${esc(fmtHour(tw.cycle))} ${TZA()}; the 1 km model says where, the satellite and models say when.</span>`);
+    const n = (tw.runs || []).length, wt = tw.weight == null ? 0.5 : tw.weight;
+    const share = wt === 0.5 ? ["half", "half"] : [`${Math.round(wt * 100)}%`, `${Math.round((1 - wt) * 100)}%`];
+    out.push(`<strong>Terrain:</strong> warm showers are ×${fmt(tr.factor, 2)} as likely at the house as over the open sea: ${share[0]} from our 1 km model (×${fmt(tr.wrf, 2)}, its rain over the last ${n === 1 ? "run" : `${n} nightly runs`}), ${share[1]} from the slope formula (×${fmt(tr.formula, 2)}). The map's squares are shaped the same way. <span class="muted">The 1 km model says where; the satellite and models say when.</span>`);
   } else if (tr && tr.height_m != null) {
     const side = tr.uplift_ms > 0.15 ? "on the windward side" : tr.uplift_ms < -0.15 ? "in the lee" : "on fairly level ground for this wind";
     const why = tw && tw.status === "dry" ? " (the 1 km model is dry for these hours, so the slope formula is used)" : "";

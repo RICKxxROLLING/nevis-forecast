@@ -62,7 +62,7 @@ def test_pattern_is_rain_against_the_open_sea():
     assert p.factor(*latlon(22, 27)) == pytest.approx(expect(0.3))                  # island
     assert p.factor(*latlon(*WINDWARD)) == pytest.approx(expect(0.4))               # windward slope
     assert p.factor(18.0, -62.6) is None                                            # off the map
-    assert info["hours"][0] == (CYCLE + timedelta(hours=20)).isoformat()            # (now−1 h, now+4 h]
+    assert info["runs"] == [CYCLE.isoformat()] and info["hours"] == 54 - 6          # past spin-up only
 
 
 def test_factor_is_clipped_like_the_formula():
@@ -70,31 +70,40 @@ def test_factor_is_clipped_like_the_formula():
     assert p.factor(*latlon(*WINDWARD)) == T.factor_max
 
 
-def test_dry_hours_fall_back_to_the_formula():
+def test_dry_runs_fall_back_to_the_formula():
     p, info = wrf_pattern.build([row(field(sea=0.0, land=0.0, windward=0.0))], CYCLE + timedelta(hours=20), T)
     assert p is None and info["status"] == "dry"
 
 
-def test_spin_up_and_coverage():
-    # The run is still in its spin-up for (now−1 h, now+4 h] at +2 h: nothing to use.
-    p, info = wrf_pattern.build([row(field())], CYCLE + timedelta(hours=2), T)
+def test_spin_up_hours_are_left_out():
+    r = field()
+    r[:6, WINDWARD[0], WINDWARD[1]] = 50.0                     # a downpour inside the spin-up: ignored
+    p, _ = wrf_pattern.build([row(r)], CYCLE + timedelta(hours=20), T)
+    assert p.factor(*latlon(*WINDWARD)) == pytest.approx(expect(0.4))
+
+
+def test_recent_runs_are_averaged_and_old_ones_dropped():
+    now = CYCLE + timedelta(days=1, hours=12)
+    newer = row(field(windward=0.5), cycle=CYCLE + timedelta(days=1))
+    p, info = wrf_pattern.build([newer, row(field(windward=0.3))], now, T)
+    assert info["runs"] == [(CYCLE + timedelta(days=1)).isoformat(), CYCLE.isoformat()]
+    both = (q(0.5) + q(0.3)) / 2
+    assert p.factor(*latlon(*WINDWARD)) == pytest.approx((both + T.wrf_eps_mm) / (q(0.2) + T.wrf_eps_mm))
+    # Runs older than wrf_days, or not started yet, are not used.
+    p, info = wrf_pattern.build([row(field())], CYCLE + timedelta(days=4), T)
     assert p is None and info["status"] == "unavailable"
-    # Past the end of the newest run, an older one is not consulted beyond its own end either.
-    p, info = wrf_pattern.build([row(field())], CYCLE + timedelta(hours=60), T)
+    p, info = wrf_pattern.build([row(field())], CYCLE - timedelta(hours=1), T)
     assert p is None
-    # The newest run does not cover yet (stored late): the night before's does.
-    newer = row(field(), cycle=CYCLE + timedelta(days=1))
-    p, info = wrf_pattern.build([newer, row(field())], CYCLE + timedelta(hours=26), T)
-    assert p is not None and info["cycle"] == CYCLE.isoformat()
 
 
 def test_blend_weights():
     p, _ = wrf_pattern.build([row(field())], CYCLE + timedelta(hours=20), T)
     lat, lon = latlon(*WINDWARD)
     w = p.factor(lat, lon)
+    assert p.weight == 0.5                                             # half and half by default
+    assert p.blend(1.3, lat, lon) == pytest.approx((1.3 * w) ** 0.5)
+    p.weight = 1.0
     assert p.blend(1.3, lat, lon) == pytest.approx(w)                 # weight 1: the 1 km map
     p.weight = 0.0
     assert p.blend(1.3, lat, lon) == pytest.approx(1.3)               # weight 0: the formula
-    p.weight = 0.5
-    assert p.blend(1.3, lat, lon) == pytest.approx((1.3 * w) ** 0.5)
     assert p.blend(1.3, 18.0, -62.6) == 1.3                           # off the map: the formula

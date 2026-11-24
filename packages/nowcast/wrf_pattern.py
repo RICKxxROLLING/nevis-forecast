@@ -1,20 +1,22 @@
 """Terrain pattern from our own 1 km model (WRF), for the warm-shower layers.
 
 The hand formula in terrain.py guesses how Nevis's slopes change trade-wind
-showers. The 1 km model works the same thing out from the physics, for the
-day's actual wind and moisture. Here its rain over the next few hours
-(averaged, and smoothed by ~1.5 km, because exactly where a single shower
-falls a day ahead is luck) becomes a factor per square:
+showers. The 1 km model works the same thing out from the physics. Exactly
+where a single shower falls in one run is luck, so a few hours of one run
+are mostly noise (checked on the first run: hour-to-hour the house swung
+from x0.4 to x2.5). The pattern is therefore the mean rain of every run
+stored in the last few days, over all its hours past spin-up, smoothed by
+~1.5 km, against the open sea around:
 
-    f = (rain here + eps) / (rain over the open sea around + eps),   clipped
+    f = (rain here + eps) / (rain over the open sea + eps),   clipped
 
-The same yardstick as the formula: 1 over open sea, more on windward slopes
-and peaks, less in the rain shadow. The models' hourly shower chance, which
-behaves like an open-sea chance, is multiplied by it. Timing stays with the
-satellite, the low cloud and the models: the 1 km map says where, not when.
+The same yardstick as the formula: 1 over open sea, more where the islands
+make more rain. It firms up as runs accumulate and follows the current
+regime. It is blended with the formula (geometric mean, `wrf_weight`) until
+the scores say which is right. Timing stays with the satellite, the low
+cloud and the models: the 1 km map only says where.
 
-When no run covers the window past its spin-up, or the window is dry in the
-1 km model (nothing to learn a pattern from), the formula is used alone.
+No recent run, or too little rain in them to show a pattern: the formula.
 """
 
 from __future__ import annotations
@@ -56,32 +58,40 @@ class Pattern:
 
 
 def build(rows: list[dict], now: datetime, t: Terrain, spinup_hours: float = 6.0) -> tuple[Pattern | None, dict]:
-    """The pattern from the newest run that covers the window, or (None, why)."""
+    """The pattern from the runs of the last `t.wrf_days`, or (None, why)."""
     from scipy.ndimage import gaussian_filter
 
     from nevis_forecast.wrf.post import decode_rain
 
-    lo, hi = t.wrf_window_hours
-    start, end = now + timedelta(hours=lo), now + timedelta(hours=hi)
-    for r in rows:
+    recent = [r for r in rows if timedelta(0) <= now - r["cycle"] <= timedelta(days=t.wrf_days)]
+    if not recent:
+        return None, {"status": "unavailable", "detail": f"no 1 km run in the last {t.wrf_days:g} days"}
+    ref = recent[0]
+    n, m = ref["shape"]
+    total, hours, used = np.zeros((n, m)), 0, []
+    for r in recent:
+        if list(r["shape"]) != [n, m] or r["bounds"] != ref["bounds"] or r["step_deg"] != ref["step_deg"]:
+            continue                                            # another map layout: not comparable
         spin = r["cycle"] + timedelta(hours=spinup_hours)
-        ks = [k for k, ve in enumerate(r["valid_end"]) if start < ve <= end and ve - timedelta(hours=1) >= spin]
-        if len(ks) < 2:
+        ks = [k for k, ve in enumerate(r["valid_end"]) if ve - timedelta(hours=1) >= spin]
+        if not ks:
             continue
-        n, m = r["shape"]
         u8 = np.frombuffer(gzip.decompress(r["rain_u8"]), dtype="uint8").reshape(len(r["valid_end"]), n, m)
-        land = np.unpackbits(np.frombuffer(gzip.decompress(r["land_gz"]), dtype="uint8"))[: n * m].reshape(n, m).astype(bool)
-        mean = decode_rain(u8[ks]).astype("float64").mean(axis=0)          # mm per hour
-        sigma = t.wrf_smooth_km / (r["step_deg"] * 111.32)
-        rain = gaussian_filter(mean, sigma, mode="nearest") if sigma > 0 else mean
-        sea = float(rain[~land].mean()) if (~land).any() else float(rain.mean())
-        area = float(rain.mean())
-        info = {"status": "ok", "model": r.get("model", "wrf_1km"), "cycle": r["cycle"].isoformat(),
-                "hours": [r["valid_end"][k].isoformat() for k in (ks[0], ks[-1])],
-                "sea_mm_per_h": round(sea, 3), "land_mm_per_h": round(float(rain[land].mean()) if land.any() else 0.0, 3)}
-        if max(sea, area) < t.wrf_min_mm:
-            return None, {**info, "status": "dry", "detail": "the 1 km model is dry here then: formula used"}
-        f = np.clip((rain + t.wrf_eps_mm) / (sea + t.wrf_eps_mm), t.factor_min, t.factor_max)
-        b = r["bounds"]
-        return Pattern(f, float(b["lat_max"]), float(b["lon_min"]), float(r["step_deg"]), t.wrf_weight, info), info
-    return None, {"status": "unavailable", "detail": "no 1 km run covers the next hours past its spin-up"}
+        total += decode_rain(u8[ks]).astype("float64").sum(axis=0)
+        hours += len(ks)
+        used.append(r["cycle"].isoformat())
+    if not hours:
+        return None, {"status": "unavailable", "detail": "no hours past spin-up"}
+    land = np.unpackbits(np.frombuffer(gzip.decompress(ref["land_gz"]), dtype="uint8"))[: n * m].reshape(n, m).astype(bool)
+    mean = total / hours                                         # mm per hour
+    sigma = t.wrf_smooth_km / (ref["step_deg"] * 111.32)
+    rain = gaussian_filter(mean, sigma, mode="nearest") if sigma > 0 else mean
+    sea = float(rain[~land].mean()) if (~land).any() else float(rain.mean())
+    info = {"status": "ok", "model": ref.get("model", "wrf_1km"), "cycle": used[0], "runs": used, "hours": hours,
+            "weight": t.wrf_weight, "sea_mm_per_h": round(sea, 3),
+            "land_mm_per_h": round(float(rain[land].mean()) if land.any() else 0.0, 3)}
+    if max(sea, float(rain.mean())) < t.wrf_min_mm:
+        return None, {**info, "status": "dry", "detail": "too little rain in the recent 1 km runs to show a pattern"}
+    f = np.clip((rain + t.wrf_eps_mm) / (sea + t.wrf_eps_mm), t.factor_min, t.factor_max)
+    b = ref["bounds"]
+    return Pattern(f, float(b["lat_max"]), float(b["lon_min"]), float(ref["step_deg"]), t.wrf_weight, info), info

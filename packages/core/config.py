@@ -343,16 +343,17 @@ class Terrain(BaseModel):
     smooth_km: float = 1.0
     factor_min: float = 0.4
     factor_max: float = 2.5
-    # Our own 1 km model's rain pattern in place of (weight 1) or blended with
-    # the formula above (nowcast/wrf_pattern.py). Hours from now it averages,
-    # smoothing, the area-mean rain below which it is too dry to say anything,
-    # and the mm per hour added top and bottom so dry squares stay sane.
+    # Our own 1 km model's rain pattern (nowcast/wrf_pattern.py), blended with
+    # the formula above: weight 1 is the 1 km pattern alone, 0 the formula.
+    # The pattern is the mean of the runs of the last `wrf_days`, smoothed;
+    # below `wrf_min_mm` per hour there is too little rain to show one, and
+    # `wrf_eps_mm` keeps nearly dry squares from swinging the ratio.
     wrf_pattern: bool = True
-    wrf_weight: float = 1.0
-    wrf_window_hours: tuple[float, float] = (-1.0, 4.0)
+    wrf_weight: float = 0.5
+    wrf_days: float = 3.0
     wrf_smooth_km: float = 1.5
-    wrf_min_mm: float = 0.05
-    wrf_eps_mm: float = 0.05
+    wrf_min_mm: float = 0.01
+    wrf_eps_mm: float = 0.02
 
 
 class Radar(BaseModel):

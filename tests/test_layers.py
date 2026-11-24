@@ -423,5 +423,6 @@ def test_terrain_uses_the_1km_model_when_a_run_covers_the_hours(tmp_path, ir):
     t = layers["terrain"]
     assert t["wrf"]["status"] == "ok" and t["version"].endswith("+wrf") and layers["version"].endswith("+wrf")
     h = t["points"]["house"]
-    assert h["wrf"] is not None and h["factor"] == pytest.approx(h["wrf"], abs=0.01)   # weight 1: the map
-    assert "formula" in h and 1.5 < h["factor"] <= S.nowcast.terrain.factor_max
+    assert h["wrf"] is not None and 1.5 < h["wrf"] <= S.nowcast.terrain.factor_max
+    # Half and half with the slope formula (geometric mean).
+    assert h["factor"] == pytest.approx((h["wrf"] * h["formula"]) ** 0.5, abs=0.01)
