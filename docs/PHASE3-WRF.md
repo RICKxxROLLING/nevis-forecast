@@ -94,6 +94,15 @@ after the first full run: 32 GB. The log records `pruned_mb` and
    was off at 00:15, and wakes the PC from sleep only if wake timers are
    allowed in the power plan. Logs: `~/nevis-wrf/logs/<cycle>.log`.
 
+   **Left unattended.** The PC's power plan never sleeps or hibernates on
+   mains and allows wake timers (checked 2026-11-24), so it is ready every
+   night. The one gap is a restart (Windows Update, a power cut): the task
+   needs you signed in. Windows Update restarts are covered by Settings →
+   Accounts → Sign-in options → "Use my sign-in info to automatically finish
+   setting up after an update"; a power cut is not, unless Windows signs in
+   automatically. Running the task while signed out ("S4U") needs an admin
+   PowerShell to register and has not been tested with WSL.
+
 ## The nightly run
 
 `scripts/wrf-nightly.sh` picks the newest 00 UTC cycle (the day before's
@@ -101,8 +110,9 @@ before 04 UTC), pulls `main`, loads `.env`, and runs every step through
 `store`. It skips a cycle that is already stored, and it never runs twice
 at once. It finishes around 06:45 local time. Each night stores a
 `forecast_run` (`wrf-home` / `wrf_1km`, the house point) and a `wrf_field`
-row (the map). The page shows the map card once the first row exists; the
-card says "stale" after 36 h without a new run.
+row (the map). The page (an image from 2026-11-24 or later) shows the map
+card once the first row exists; the card says "stale" after 36 h without
+a new run.
 
 ## Milestones
 
