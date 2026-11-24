@@ -1161,20 +1161,32 @@ function wrfBase(w, v) {
   const ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const sea = ctx.createLinearGradient(0, 0, 0, v.H); sea.addColorStop(0, "#121211"); sea.addColorStop(1, "#171716");
   ctx.fillStyle = sea; ctx.fillRect(0, 0, v.W, v.H);
-  const [n, m] = w.shape, E = w.terrain, L = w.land, img = new ImageData(m, n);
-  const cell = w.step_deg * 111320, az = 315 * Math.PI / 180, alt = 45 * Math.PI / 180, zf = 2.0;
-  const e = (a, c) => E[Math.max(0, Math.min(n - 1, a))][Math.max(0, Math.min(m - 1, c))];
-  for (let a = 0; a < n; a++) for (let c = 0; c < m; c++) {
-    if (!L[a][c]) continue;
-    const dzdx = (e(a, c + 1) - e(a, c - 1)) / (2 * cell) * zf, dzdy = (e(a - 1, c) - e(a + 1, c)) / (2 * cell) * zf;
+  // The model's 1 km heights, interpolated to the screen's pixels so the hills
+  // are smooth, not squares. With the real coastline they are clipped to it
+  // (the model's own coast is 1 km squares); without it, its land mask.
+  const [n, m] = w.shape, E = w.terrain, L = w.land, outlines = RADAR.geo ? Object.values(RADAR.geo.land || {}) : [];
+  const PW = Math.round(v.W * Math.min(dpr, 2)), PH = Math.round(v.H * Math.min(dpr, 2)), img = new ImageData(PW, PH);
+  const az = 315 * Math.PI / 180, alt = 45 * Math.PI / 180, zf = 2.0;
+  const elev = (y, x) => {   // bilinear, in grid units (cell centres at integers)
+    const y0 = Math.max(0, Math.min(n - 1, Math.floor(y))), x0 = Math.max(0, Math.min(m - 1, Math.floor(x)));
+    const y1 = Math.min(n - 1, y0 + 1), x1 = Math.min(m - 1, x0 + 1), fy = Math.max(0, Math.min(1, y - y0)), fx = Math.max(0, Math.min(1, x - x0));
+    return (E[y0][x0] * (1 - fx) + E[y0][x1] * fx) * (1 - fy) + (E[y1][x0] * (1 - fx) + E[y1][x1] * fx) * fy;
+  };
+  const gy = n / PH, gx = m / PW, d = 0.5, cell = w.step_deg * 111320 * d;
+  for (let a = 0; a < PH; a++) for (let c = 0; c < PW; c++) {
+    const y = (a + 0.5) * gy - 0.5, x = (c + 0.5) * gx - 0.5;
+    if (!outlines.length && !L[Math.round(Math.max(0, Math.min(n - 1, y)))][Math.round(Math.max(0, Math.min(m - 1, x)))]) continue;
+    const dzdx = (elev(y, x + d) - elev(y, x - d)) / (2 * cell) * zf, dzdy = (elev(y - d, x) - elev(y + d, x)) / (2 * cell) * zf;
     const slope = Math.atan(Math.hypot(dzdx, dzdy)), aspect = Math.atan2(dzdy, -dzdx);
     const shade = Math.max(0, Math.cos(alt) * Math.cos(slope) + Math.sin(alt) * Math.sin(slope) * Math.cos(az - Math.PI / 2 - aspect));
-    const col = terrainColor(E[a][c]), k = 4 * (a * m + c), f = 0.55 + 0.7 * shade;
+    const col = terrainColor(elev(y, x)), k = 4 * (a * PW + c), f = 0.55 + 0.7 * shade;
     img.data[k] = Math.min(255, col[0] * f); img.data[k + 1] = Math.min(255, col[1] * f); img.data[k + 2] = Math.min(255, col[2] * f); img.data[k + 3] = 255;
   }
-  const tc = document.createElement("canvas"); tc.width = m; tc.height = n; tc.getContext("2d").putImageData(img, 0, 0);
-  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+  const tc = document.createElement("canvas"); tc.width = PW; tc.height = PH; tc.getContext("2d").putImageData(img, 0, 0);
+  ctx.save();
+  if (outlines.length) { landPath(ctx, v, outlines); ctx.clip(); }
   ctx.drawImage(tc, 0, 0, v.W, v.H);
+  ctx.restore();
   WRF.base = { key, cv };
   return cv;
 }
