@@ -200,10 +200,13 @@ def verdict(prog: dict, resolution: dict, stats: list[dict], globals_: list[str]
 
 def evaluate(hourly: pd.DataFrame, fc_by_model: dict[str, pd.DataFrame], globals_: list[str], regional: str | None,
              tz: str, second_station: tuple[str, pd.DataFrame] | None = None, primary_name: str = "",
-             c: GateCriteria = GateCriteria(), phase2_built: bool = False) -> dict:
+             c: GateCriteria = GateCriteria(), phase2_built: bool = False,
+             trial: list[str] | None = None) -> dict:
+    """`trial` models (our own WRF) get a row in the model table only; the
+    verdict and the resolution test use the operational models."""
     prog = progress(hourly, tz, c)
     cases = day_ahead_cases(hourly, fc_by_model, c)
-    models = list(globals_) + ([regional] if regional else [])
+    models = list(globals_) + ([regional] if regional else []) + list(trial or [])
     stats = model_stats(cases, models, c) if not cases.empty else []
     res = (paired_resolution_test(cases, regional, globals_, c) if regional and not cases.empty
            else {"state": "unknown", "n": 0, "text": "no day-ahead cases yet"})

@@ -144,6 +144,22 @@ class DemoDatabase:
                 runs.append({"run_id": run_id, "model": m, "fetched_at": it, "model_init_time": it.floor("6h"),
                              "grid_elevation": 763.0})
                 rows.append(pd.DataFrame({"run_id": run_id, "variable": "precipitation", "valid_time": vt, "value": val}))
+        if "arome_antilles" in models:
+            # Nevis's own 1 km trial: one 00 UTC run a night, ready ~11:45 UTC,
+            # sharper in time than the global models and less dry.
+            sharp = self.truth.rolling(2, center=True, min_periods=1).mean()
+            for day in pd.date_range((now - pd.Timedelta(days=days)).floor("D"), now.floor("D"), freq="D", tz="UTC"):
+                it = day + pd.Timedelta(hours=11, minutes=45)
+                if it > pd.Timestamp(utcnow()):
+                    continue
+                run_id += 1
+                vt = pd.date_range(day + pd.Timedelta(hours=1), periods=54, freq="h", tz="UTC")
+                crng = np.random.default_rng(int(day.value // 10**9) % 2**32)
+                val = np.clip(sharp.reindex(vt).fillna(0).to_numpy() * 0.85 * np.clip(1 + crng.normal(0, 0.3, 54), 0, None), 0, None)
+                runs.append({"run_id": run_id, "model": "wrf_1km", "fetched_at": it, "model_init_time": day,
+                             "grid_elevation": 563.0})
+                rows.append(pd.DataFrame({"run_id": run_id, "variable": "precipitation", "valid_time": vt,
+                                          "value": val.round(2)}))
         self.runs = pd.DataFrame(runs)
         self.values = pd.concat(rows, ignore_index=True)
         self.values = self.values.merge(self.runs[["run_id", "model", "fetched_at"]], on="run_id")
@@ -282,7 +298,7 @@ class DemoDatabase:
         mine = [(clat + err.normal(0, 0.03 * j), clon, r, peak, born + err.normal(0, 1.2 * j))
                 for clat, clon, r, peak, born in cells if err.random() > 0.15 * j]
         cycle = latest - pd.Timedelta(days=j)
-        times = [cycle + pd.Timedelta(hours=h) for h in range(1, 49)]
+        times = [cycle + pd.Timedelta(hours=h) for h in range(1, 55)]
         rain = np.zeros((len(times), len(lats), len(lons)), dtype="float32")
         for k, tt in enumerate(times):
             h = (tt - latest).total_seconds() / 3600

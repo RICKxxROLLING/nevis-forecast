@@ -31,6 +31,8 @@ from nevis_forecast.verify.scores import brier_skill
 log = logging.getLogger(__name__)
 
 PRECIP = "precipitation"
+# Models on trial: shown and scored beside the others, never in the consensus.
+TRIAL_MODELS = ["wrf_1km"]
 
 
 def _iso(ts) -> str | None:
@@ -227,6 +229,12 @@ class WebData:
         runs = self.db.latest_runs(self.s.forecast_models())
         order = {m: i for i, m in enumerate(self.s.forecast_models())}
         runs = sorted(runs, key=lambda r: order.get(r["model"], 99))
+        # Trial models (our own 1 km WRF): shown beside the others, never in the
+        # median or range, and only while their newest run is fresh.
+        trial = [r for r in self.db.latest_runs(TRIAL_MODELS)
+                 if (now - r["fetched_at"]).total_seconds() <= self.WRF_STALE_HOURS * 3600]
+        consensus = [r["model"] for r in runs]
+        runs = runs + trial
         start = pd.Timestamp(now).floor("h")
         hrs = pd.date_range(start + pd.Timedelta(hours=1), periods=hours, freq="h", tz="UTC")
         if not runs:
@@ -242,7 +250,7 @@ class WebData:
         hours_out = []
         for t in hrs:
             row = p.loc[t] if t in p.index else pd.Series(dtype=float)
-            xs = [row.get(m) for m in models]
+            xs = [row.get(m) for m in consensus]
             xs_ok = [x for x in xs if x is not None and not np.isnan(x)]
             pr = prob.loc[t] if t in prob.index else pd.Series(dtype=float)
             hours_out.append({
@@ -272,6 +280,7 @@ class WebData:
             "models": [{
                 "model": r["model"], "fetched_at": _iso(r["fetched_at"]), "age_min": _age_min(r["fetched_at"], now),
                 "model_init_time": _iso(r["model_init_time"]), "grid_elevation_m": _num(r["grid_elevation"], 0),
+                "trial": r["model"] in TRIAL_MODELS,
             } for r in runs],
             "hours": hours_out,
             "days": days,
@@ -777,13 +786,13 @@ class WebData:
         regional = self.s.arome.model if self.s.arome is not None and self.s.arome.enabled else None
         globals_ = list(self.s.open_meteo.models)
         fc = {m: self.db.load_forecast_values_near(m, PRECIP, start, now, c.issue_hour_utc)
-              for m in globals_ + ([regional] if regional else [])}
+              for m in globals_ + ([regional] if regional else []) + TRIAL_MODELS}
         primary = next((st.name for st in self.s.stations if st.rain_key == self.rain_key), self.rain_key)
         second = next(((st.name, st.rain_key) for st in self.s.stations
                        if st.rain_key and st.rain_key != self.rain_key), None)
         second_data = (second[0], self.db.load_obs_hourly(second[1], start, now)) if second else None
         out = g.evaluate(hourly, fc, globals_, regional, self.s.site.timezone, second_data, primary, c,
-                         phase2_built=False)
+                         phase2_built=False, trial=[m for m in TRIAL_MODELS if not fc[m].empty])
         out["generated_at"] = now.isoformat()
         out["rain_source"] = self.rain_key
         out["interim_station"] = self.interim_station

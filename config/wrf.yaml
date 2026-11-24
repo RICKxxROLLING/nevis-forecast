@@ -41,8 +41,10 @@ gfs:
 
 run:
   cycle_hour: 0          # 00 UTC GFS, ready ~04 UTC, run overnight
-  lead_hours: 48
-  max_wall_fraction: 0.5 # kill criterion: finish in under 24 h of compute
+  # 54 h: the 00 UTC run then covers all of tomorrow in local time (to 04 UTC
+  # the day after), so it has a full day total beside the other models.
+  lead_hours: 54
+  max_wall_fraction: 0.5 # kill criterion: compute under half the lead
   mpi_ranks: 8           # Ryzen 7 3800X: 8 physical cores
   e_vert: 45
   p_top_pa: 5000

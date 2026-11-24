@@ -332,18 +332,16 @@ details.more[open] > summary { padding-bottom: 6px; }
         <p class="muted" style="font-size:12px;margin:10px 0 0">CSI: how many rain events were caught, net of false alarms (1 is perfect). A forecast beats persistence ("what just happened will happen again") when its CSI is above the persistence column on the same cases. BSS above 0 beats climatology (the usual chance for that month and hour).</p>
       </div>
       <div class="inner" aria-labelledby="h-gate" id="gate-card">
-        <h3 id="h-gate">Is a 1 km model needed? (Phase 3)</h3>
-        <p class="sub">The plan opens Phase 3 only after six months of data across both seasons, and only if the reports show a gap that terrain detail could fill. This tracks both: how much data there is, and which way the evidence leans. Recomputed every 6 hours.</p>
-        <p class="skill" id="gate-verdict"></p>
-        <ul class="reasons" id="gate-reasons"></ul>
-        <div class="bars" id="gate-bars"></div>
-        <div class="gate-sub">Does higher resolution help here? AROME-Antilles (2.5 km) against the best global model</div>
-        <p class="muted" style="font-size:12px;margin:0 0 6px">Day-ahead 24 h rain, one case per day issued at 08:00 <span class="tza">AST</span>, on days both models have. Each bar is the 95% range of the difference in average error; left of zero means AROME is better.</p>
-        <div class="chart" id="gate-ci"></div>
-        <p class="skill" id="gate-res"></p>
+        <h3 id="h-gate">Which models do best here?</h3>
+        <p class="sub">Day-ahead 24 h rain, one case per day issued at 08:00 <span class="tza">AST</span>, against what was measured. Recomputed every 6 hours.</p>
+        <p class="skill hidden" id="gate-note"></p>
         <div class="gate-sub">Day-ahead totals by model</div>
         <div class="scroll" id="gate-models"></div>
-        <p class="muted" style="font-size:12px;margin:6px 0 0">Forecast ÷ observed below 100% means the model under-forecasts. A large, steady under-forecast is the kind of bias Phase 2 corrects cheaply.</p>
+        <p class="muted" style="font-size:12px;margin:6px 0 0">Forecast ÷ observed below 100% means the model under-forecasts; a large, steady under-forecast is the kind of bias the correction above removes. Our own 1 km model (trial) gains a day each night its run is ready by 08:00; it is not in the forecast median.</p>
+        <div class="gate-sub">Does higher resolution help here? AROME-Antilles (2.5 km) against the best global model</div>
+        <p class="muted" style="font-size:12px;margin:0 0 6px">On days both models have. Each bar is the 95% range of the difference in average error; left of zero means AROME is better.</p>
+        <div class="chart" id="gate-ci"></div>
+        <p class="skill" id="gate-res"></p>
         <div class="gate-sub">How differently rain falls a few km apart</div>
         <p class="skill" id="gate-contrast"></p>
       </div>
@@ -408,7 +406,12 @@ const fmtHour = (iso) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, weekda
 const fmtDay = (iso) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, weekday: "short", day: "numeric", month: "short" }).format(new Date(iso));
 const fmtDayShort = (iso) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, weekday: "short", day: "numeric" }).format(new Date(iso));
 const localHour = (iso) => Number(new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", hourCycle: "h23" }).format(new Date(iso)));
-const modelName = (m) => m.replace("_seamless", "").replace("ecmwf_ifs025", "ECMWF IFS").replace(/^gfs$/, "GFS").replace(/^icon$/, "ICON").replace(/^ukmo$/, "UKMO").replace(/^meteofrance$/, "Météo-France").replace(/^arome_antilles$/, "AROME Antilles").replace(/^ncep_hrrr_conus$/, "HRRR").replace(/^ncep_nbm_conus$/, "NBM").replace(/^gem$/, "GEM");
+const modelName = (m) => m.replace("_seamless", "").replace("ecmwf_ifs025", "ECMWF IFS").replace(/^gfs$/, "GFS").replace(/^icon$/, "ICON").replace(/^ukmo$/, "UKMO").replace(/^meteofrance$/, "Météo-France").replace(/^arome_antilles$/, "AROME Antilles").replace(/^ncep_hrrr_conus$/, "HRRR").replace(/^ncep_nbm_conus$/, "NBM").replace(/^gem$/, "GEM").replace(/^wrf_1km$/, "Our 1 km (trial)");
+// Models on trial (our own WRF): outlined in the text colour rather than a
+// seventh series colour, and never in the median or the headline.
+const TRIAL_MODELS = new Set(["wrf_1km"]);
+const isTrial = (m) => TRIAL_MODELS.has(m);
+const swatch = (m, i) => isTrial(m) ? "background:transparent;box-shadow:inset 0 0 0 1.5px var(--text)" : `background:${color(i)}`;
 
 function statusBadge(level, text) {
   const c = { good: "var(--good)", warning: "var(--warning)", serious: "var(--serious)", critical: "var(--critical)", none: "var(--muted)" }[level];
@@ -531,12 +534,12 @@ function drawNext(fc) {
     rows += `<tr><td class="muted">Range</td><td class="n">${fmt(x.min, 2)}–${fmt(x.max, 2)}</td></tr>`;
     fc.models.forEach((m, mi) => {
       const p = x.prob_by_model[m.model];
-      rows += `<tr><td><span class="sw" style="background:${color(mi)}"></span>${esc(modelName(m.model))}</td><td class="n">${fmt(x.by_model[m.model], 2)}${p != null ? ` · ${p}%` : ""}</td></tr>`;
+      rows += `<tr><td><span class="sw" style="${swatch(m.model, mi)}"></span>${esc(modelName(m.model))}</td><td class="n">${fmt(x.by_model[m.model], 2)}${p != null ? ` · ${p}%` : ""}</td></tr>`;
     });
     return `<div style="font-weight:600;margin-bottom:4px">${esc(fmtHour(x.t))} ${TZA()}</div><table>${rows}</table>`;
   });
   $("#next-models").innerHTML = fc.models.map((m, mi) =>
-    `<span><span class="chip" style="background:${color(mi)}"></span>${esc(modelName(m.model))}: fetched ${esc(ago(m.age_min))}${m.model_init_time ? `, run ${esc(m.model_init_time.slice(11, 13))}Z` : ""}</span>`).join("");
+    `<span><span class="chip" style="${swatch(m.model, mi)}"></span>${esc(modelName(m.model))}: ${m.trial ? "ready" : "fetched"} ${esc(ago(m.age_min))}${m.model_init_time ? `, run ${esc(m.model_init_time.slice(11, 13))}Z` : ""}</span>`).join("");
 }
 
 /* ---------- daily totals ---------- */
@@ -544,7 +547,7 @@ function drawDays(fc) {
   const c = $("#chart-days");
   const days = fc.days.filter(d => d.complete_day || Object.values(d.by_model).some(v => v != null));
   const models = fc.models.map(m => m.model);
-  $("#days-legend").innerHTML = models.map((m, i) => `<span><i style="background:${color(i)}"></i>${esc(modelName(m))}</span>`).join("");
+  $("#days-legend").innerHTML = models.map((m, i) => `<span><i style="${swatch(m, i)}"></i>${esc(modelName(m))}</span>`).join("");
   if (!days.length) { c.innerHTML = '<div class="empty">No forecasts logged yet.</div>'; $("#table-days").innerHTML = ""; return; }
   c.innerHTML = "";
   const W = c.clientWidth || 800, H = 220, m = { l: 36, r: 8, t: 18, b: 26 };
@@ -570,18 +573,20 @@ function drawDays(fc) {
       const v = d.by_model[mo];
       if (v == null) return;
       const x0 = gx + mi * (bw + 2);
-      const p = el("path", { d: roundTopBar(x0, bw, y(v), y(0)), fill: color(mi) }, svg);
+      const p = el("path", isTrial(mo)
+        ? { d: roundTopBar(x0 + 0.75, bw - 1.5, y(v) + 0.75, y(0)), fill: "var(--text)", "fill-opacity": 0.12, stroke: "var(--text)", "stroke-width": 1.5 }
+        : { d: roundTopBar(x0, bw, y(v), y(0)), fill: color(mi) }, svg);
       const hit = el("rect", { x: x0 - 1, y: m.t, width: bw + 2, height: ih, fill: "transparent" }, svg);
       hit.addEventListener("pointermove", (ev) => {
         const r = svg.getBoundingClientRect();
         showTip(c, (ev.clientX - r.left), (ev.clientY - r.top),
-          `<div style="font-weight:600">${esc(fmtDay(d.date + "T16:00:00Z"))}${d.complete_day ? "" : " (part day)"}</div><span class="sw" style="background:${color(mi)}"></span>${esc(modelName(mo))}: ${fmt(v, 1)} mm`);
+          `<div style="font-weight:600">${esc(fmtDay(d.date + "T16:00:00Z"))}${d.complete_day ? "" : " (part day)"}</div><span class="sw" style="${swatch(mo, mi)}"></span>${esc(modelName(mo))}: ${fmt(v, 1)} mm${isTrial(mo) ? " · not in the median" : ""}`);
       });
       hit.addEventListener("pointerleave", hideTip);
     });
   });
   el("line", { class: "baseline", x1: m.l, x2: W - m.r, y1: y(0), y2: y(0) }, svg);
-  $("#table-days").innerHTML = `<table class="data"><thead><tr><th>Day (${TZA()})</th>${models.map((mo, i) => `<th><span class="chip" style="background:${color(i)}"></span>${esc(modelName(mo))}</th>`).join("")}</tr></thead><tbody>${
+  $("#table-days").innerHTML = `<table class="data"><thead><tr><th>Day (${TZA()})</th>${models.map((mo, i) => `<th><span class="chip" style="${swatch(mo, i)}"></span>${esc(modelName(mo))}</th>`).join("")}</tr></thead><tbody>${
     days.map(d => `<tr><td>${esc(fmtDay(d.date + "T16:00:00Z"))}${d.complete_day ? "" : " (part)"}</td>${models.map(mo => `<td>${fmt(d.by_model[mo], 1)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
 }
 
@@ -675,21 +680,14 @@ function drawConvergence(cv) {
 }
 
 
-/* ---------- Phase 3 gate tracker ---------- */
+/* ---------- which models do best (day-ahead, one case a day) ---------- */
 function drawGate(gt) {
   if (gt) STATE.gate = gt;
   gt = STATE.gate; if (!gt) return;
   $("#gate-card").classList.toggle("hidden", gt.enabled === false);
   if (gt.enabled === false) return;
-  const v = gt.verdict;
-  const lvl = { open: "good", closed: "critical", leaning_toward: "warning", leaning_away: "none", too_early: "none" }[v.state] || "none";
-  $("#gate-verdict").innerHTML = statusBadge(lvl, v.text) + (gt.interim_station ? ' <span class="muted">— observations from a nearby station, not the house.</span>' : "");
-  $("#gate-reasons").innerHTML = v.reasons.map(r => `<li>${esc(r)}</li>`).join("");
-  $("#gate-bars").innerHTML = gt.progress.items.map(it => {
-    const pc = Math.round(it.fraction * 100);
-    return `<div class="bar"><div class="label"><span>${esc(it.name)}</span><span>${it.have} / ${it.need}</span></div>
-      <div class="track" role="progressbar" aria-valuemin="0" aria-valuemax="${it.need}" aria-valuenow="${it.have}" aria-label="${esc(it.name)}"><div class="fill${it.have >= it.need ? " done" : ""}" style="width:${pc}%"></div></div></div>`;
-  }).join("");
+  $("#gate-note").classList.toggle("hidden", !gt.interim_station);
+  $("#gate-note").innerHTML = gt.interim_station ? '<span class="muted">Observations from a nearby station, not the house.</span>' : "";
 
   // Resolution test: the confidence interval on a number line around zero.
   const r = gt.resolution, box = $("#gate-ci");
@@ -715,7 +713,7 @@ function drawGate(gt) {
   const models = gt.models || [];
   const order = STATE.models.length ? STATE.models : models.map(x => x.model);
   $("#gate-models").innerHTML = models.length ? `<table class="data"><thead><tr><th>Model</th><th>Days</th><th>Average error, mm</th><th>Forecast ÷ observed</th><th>CSI (≥ ${gt.criteria.rain_day_mm} mm)</th></tr></thead><tbody>${
-    models.map(x => { const i = order.indexOf(x.model); return `<tr><td><span class="chip" style="background:${color(i < 0 ? 0 : i)}"></span>${esc(modelName(x.model))}</td><td>${x.n}</td><td>${fmt(x.mae_mm, 2)}</td><td>${x.bias_ratio == null ? "—" : Math.round(x.bias_ratio * 100) + "%"}</td><td>${fmt(x.csi, 2)}</td></tr>`; }).join("")
+    models.map(x => { const i = order.indexOf(x.model); return `<tr><td><span class="chip" style="${swatch(x.model, i < 0 ? 0 : i)}"></span>${esc(modelName(x.model))}</td><td>${x.n}</td><td>${fmt(x.mae_mm, 2)}</td><td>${x.bias_ratio == null ? "—" : Math.round(x.bias_ratio * 100) + "%"}</td><td>${fmt(x.csi, 2)}</td></tr>`; }).join("")
   }</tbody></table>` : '<div class="empty">No day-ahead cases yet.</div>';
 
   const c = gt.contrast;
@@ -723,7 +721,7 @@ function drawGate(gt) {
   else if (c.ratio === undefined) $("#gate-contrast").innerHTML = `<span class="muted">${esc(c.text)}.</span>`;
   else {
     const [a, b] = c.stations;
-    $("#gate-contrast").innerHTML = `<span class="muted">Over ${c.n} common complete days, ${esc(a)} had <strong>${c.ratio == null ? "—" : Math.round(c.ratio * 100) + "%"}</strong> of ${esc(b)}'s rain. On days when either got ≥ ${gt.criteria.rain_day_mm} mm, the two disagreed (one wet, the other not) ${c.disagree_fraction == null ? "—" : Math.round(c.disagree_fraction * 100) + "%"} of the time. A big contrast means rain here depends on very local terrain: the case for a 1 km model, if a model can actually capture it.</span>`;
+    $("#gate-contrast").innerHTML = `<span class="muted">Over ${c.n} common complete days, ${esc(a)} had <strong>${c.ratio == null ? "—" : Math.round(c.ratio * 100) + "%"}</strong> of ${esc(b)}'s rain. On days when either got ≥ ${gt.criteria.rain_day_mm} mm, the two disagreed (one wet, the other not) ${c.disagree_fraction == null ? "—" : Math.round(c.disagree_fraction * 100) + "%"} of the time. A big contrast means rain here depends on very local terrain, which is what the 1 km trial is testing.</span>`;
   }
 }
 
@@ -1221,6 +1219,8 @@ function drawWrf(w) {
   WRF.i = Math.max(first >= 0 ? first : 0, Math.min(w.spinup_hours || 0, w.steps.length - 1));
   drawWrfHouse();
   wrfFrame(WRF.i);
+  // The card was hidden until now: size again once the layout has settled.
+  requestAnimationFrame(() => { drawWrfHouse(); wrfFrame(WRF.i); });
 }
 function wrfFrame(i) {
   const w = WRF.data; if (!w) return;
@@ -1475,7 +1475,8 @@ function drawDaysHead() {
   const fc = LAST.fc; if (!fc || !fc.days) return;
   const days = fc.days.filter(d => d.complete_day).slice(0, 4);
   if (!days.length) return;
-  const med = days.map(d => ({ d, mm: median(Object.values(d.by_model)), spread: (() => { const v = Object.values(d.by_model).filter(x => x != null); return v.length ? Math.max(...v) - Math.min(...v) : null; })() }));
+  const ops = (d) => Object.entries(d.by_model).filter(([m]) => !isTrial(m)).map(([, v]) => v);
+  const med = days.map(d => ({ d, mm: median(ops(d)), spread: (() => { const v = ops(d).filter(x => x != null); return v.length ? Math.max(...v) - Math.min(...v) : null; })() }));
   const total = med.reduce((a, x) => a + (x.mm || 0), 0);
   const wettest = med.reduce((a, x) => ((x.mm || 0) > (a.mm || 0) ? x : a), med[0]);
   const dayName = (x) => fmtDay(x.d.date + "T16:00:00Z").split(",")[0];
@@ -1949,6 +1950,7 @@ function redraw() {
   if (RADAR.data) drawRadar();
   if (SAT.data) satFrame(SAT.i);
   if (LAST.rc) drawRecent(LAST.rc);
+  if (WRF.data) { drawWrfHouse(); wrfFrame(WRF.i); }
 }
 async function load() {
   try {
@@ -1963,7 +1965,7 @@ async function load() {
     Promise.all([RADAR.geo ? RADAR.geo : getJSON("/api/geo").catch(() => null), getJSON("/api/wrf")]).then(([g, w]) => { if (g) RADAR.geo = g; drawWrf(w); }).catch(() => $("#wrf-card").classList.add("hidden"));
     getJSON("/api/mos").then(drawMos).catch(() => $("#mos-card").classList.add("hidden"));
     getJSON("/api/climate").then(drawClimate).catch(e => { $("#clim-verdict").innerHTML = `<span class="muted">Climate unavailable: ${esc(e.message)}</span>`; });
-    getJSON("/api/gate").then(drawGate).catch(e => { $("#gate-verdict").innerHTML = `<span class="muted">Gate tracker unavailable: ${esc(e.message)}</span>`; });
+    getJSON("/api/gate").then(drawGate).catch(e => { $("#gate-models").innerHTML = `<span class="muted">Model comparison unavailable: ${esc(e.message)}</span>`; });
     getJSON("/api/convergence").then(drawConvergence).catch(e => { $("#chart-conv").innerHTML = `<div class="empty">Unavailable: ${esc(e.message)}</div>`; });
     reportsList();
     getJSON("/api/scores").then(sc => { STATE.scores = sc; STATE.thr = sc.threshold_mm; drawScores(); skillLine(); ncSkill(); drawAccHead(); }).catch(e => { $("#scores-table").innerHTML = `<div class="empty">Scores unavailable: ${esc(e.message)}</div>`; });

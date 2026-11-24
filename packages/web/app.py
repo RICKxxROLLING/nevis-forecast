@@ -83,7 +83,7 @@ def create_app(settings: Settings, db, *, status_path: Path | None = None,
 
     @app.get("/api/gate")
     def gate():
-        """Phase 3 gate tracker: progress toward six months, and which way the evidence leans."""
+        """Which models do best here: day-ahead totals by model (our 1 km trial included), AROME against the best global model, and the station contrast."""
         return data.gate()
 
     @app.get("/api/climate")

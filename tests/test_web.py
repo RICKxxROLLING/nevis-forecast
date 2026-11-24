@@ -78,11 +78,18 @@ def test_summary_labels_interim_station(client):
 def test_forecast_shape(client):
     f = client.get("/api/forecast?hours=48").json()
     assert len(f["hours"]) == 48
-    assert [m["model"] for m in f["models"]] == S.forecast_models()  # config order, so colors stay fixed
+    ops = [m["model"] for m in f["models"] if not m["trial"]]
+    assert ops == S.forecast_models()  # config order, so colors stay fixed
+    # Our own 1 km model (Nevis) comes last, marked as a trial, outside the median.
+    assert [m["model"] for m in f["models"] if m["trial"]] == ["wrf_1km"]
     assert all(m["age_min"] is not None for m in f["models"])
     assert "uncorrected" in f["label"]
     h = next(x for x in f["hours"] if x["median"] is not None)
     assert h["min"] <= h["median"] <= h["max"]
+    for x in f["hours"]:
+        ops_vals = [v for k, v in x["by_model"].items() if k != "wrf_1km" and v is not None]
+        if ops_vals:
+            assert x["max"] == max(ops_vals) and x["min"] == min(ops_vals)
 
 
 def test_recent_never_shows_unobserved_as_dry(client):

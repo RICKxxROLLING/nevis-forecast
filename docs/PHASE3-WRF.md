@@ -23,7 +23,8 @@ Code: `packages/wrf/` (`nevis wrf …`), settings `config/wrf.yaml`, tests
 points.
 
 `nevis wrf plan` prints the layout. Measured on the 3800X (8 MPI ranks): a
-48 h run takes **6.4 h** (22 900 s, 27 % of the 24 h limit); of the model
+48 h run takes **6.4 h** (22 900 s, 27 % of the 24 h limit), so the 54 h lead used
+since 2026-11-24 takes ~7.2 h (limit 27 h); of the model
 time the 1 km domain takes ~42 %, the 3 km ~40 %, the 9 km ~11 %.
 
 ## Disk: about 50 GB, flat
@@ -47,7 +48,7 @@ after the first full run: 32 GB. The log records `pruned_mb` and
 
 ## Kill criteria (PLAN §7, unchanged)
 
-- A 48 h cycle must finish in under 24 h of compute (`run_log.json` records
+- A cycle must finish in under half its lead in compute: 27 h for 54 h (`run_log.json` records
   `within_limit`).
 - After 3 months of scoring it must beat the Phase 2 MOS on 24 h rain.
 - It must not get in the way of the PC's normal use (runs overnight).
@@ -88,10 +89,10 @@ after the first full run: 32 GB. The log records `pruned_mb` and
    the router.
 9. **Nightly task.** In Windows PowerShell (no admin needed):
    `scripts\register-wrf-task.ps1`. It registers `\Nevis\Nevis WRF nightly`
-   at 00:15 local time, running `scripts/wrf-nightly.ps1`, which keeps
+   at 04:15 UTC (23:15 at Beach in winter, 00:15 in summer), running `scripts/wrf-nightly.ps1`, which keeps
    the PC awake and runs `scripts/wrf-nightly.sh` in WSL. It runs only while
    you are signed in (so no password is stored); it starts late if the PC
-   was off at 00:15, and wakes the PC from sleep only if wake timers are
+   was off then, and wakes the PC from sleep only if wake timers are
    allowed in the power plan. Logs: `~/nevis-wrf/logs/<cycle>.log`.
 
    **Left unattended.** The PC's power plan never sleeps or hibernates on
@@ -108,20 +109,27 @@ after the first full run: 32 GB. The log records `pruned_mb` and
 `scripts/wrf-nightly.sh` picks the newest 00 UTC cycle (the day before's
 before 04 UTC), pulls `main`, loads `.env`, and runs every step through
 `store`. It skips a cycle that is already stored, and it never runs twice
-at once. It finishes around 06:45 local time. Each night stores a
+at once. It finishes around 11:30 UTC, before the 12 UTC issue time the day-ahead table scores. Each night stores a
 `forecast_run` (`wrf-home` / `wrf_1km`, the house point) and a `wrf_field`
 row (the map). The page (an image from 2026-11-24 or later) shows the map
 card once the first row exists; the card says "stale" after 36 h without
 a new run.
 
-**Lagged ensemble (free).** Each 48 h run overlaps the next night's run for
-its second day, so every hour of the newest run's first day is forecast
-twice. `/api/wrf` sends `lagged`: per hour, how many of the runs that cover
+**Lead: 54 h.** The 00 UTC run then covers all of tomorrow in local time (to
+04 UTC the day after), so it has a full day total in the page's daily model
+comparison. That comparison shows it as an outlined bar, "Our 1 km (trial)",
+outside the median and range; the day-ahead table ("Which models do best
+here?") scores it beside the others, one case a day issued at 12 UTC, which
+needs the run stored before then.
+
+**Lagged ensemble (free).** Each run overlaps the next night's run for its
+last 30 h, so every hour of the newest run's first 30 h is forecast twice. `/api/wrf` sends `lagged`: per hour, how many of the runs that cover
 it (outside their 6 h spin-up) have ≥ 0.2 mm within 2 km of each square,
 and each earlier run's amount at the house. The page has a "Runs agreeing"
-map and draws the night before's run on the house chart. With 48 h runs
-there are at most two members, on the first day only; a 72 h lead would give
-three on day one and two on day two, at ~9.6 h of compute a night.
+map and draws the night before's run on the house chart. With 54 h runs
+there are two members for +7 to +30 h (the run two nights back reaches only
++6, inside the newest run's spin-up); a 72 h lead would give three on day one
+and two on day two, at ~9.6 h of compute a night.
 
 ## Milestones
 

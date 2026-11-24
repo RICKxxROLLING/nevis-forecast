@@ -79,12 +79,12 @@ def test_namelists_carry_the_layout(cfg):
     assert "max_dom                      = 3," in w and "map_proj                     = 'mercator'," in w
     assert "i_parent_start               = 1, %d, %d," % (lay.domains[1].i_parent_start,
                                                          lay.domains[2].i_parent_start) in w
-    assert "'2026-11-25_00:00:00', '2026-11-23_00:00:00', '2026-11-23_00:00:00'" in w
+    assert "'2026-11-25_06:00:00', '2026-11-23_00:00:00', '2026-11-23_00:00:00'" in w
     assert "dx                           = 9000," in w
     i = namelist.wrf_input(cfg, lay, CYCLE, 34, 4)
     assert "cu_physics                   = 1, 0, 0," in i and "time_step                    = 45," in i
     assert "num_metgrid_levels           = 34," in i and "specified                    = .true., .false., .false.," in i
-    assert "dx                           = 9000, 3000, 1000," in i and "run_hours                    = 48," in i
+    assert "dx                           = 9000, 3000, 1000," in i and "run_hours                    = 54," in i
     assert "nocolons                     = .false.," in i
 
 
@@ -172,7 +172,7 @@ def test_dry_run_walks_every_step_in_order(cfg):
                                        "wrf.exe", "post d03")]
     assert order == sorted(order)
     assert "docker run --rm" in joined and "/work/runs/2026112300" in joined and "nevis-wrf:4.6" in joined
-    assert rec["status"] == "ok" and rec["within_limit"] is True and rec["limit_seconds"] == 24 * 3600
+    assert rec["status"] == "ok" and rec["within_limit"] is True and rec["limit_seconds"] == cfg.run.lead_hours * 1800
 
 
 def test_latest_cycle_waits_for_gfs(cfg):
@@ -293,7 +293,7 @@ def test_page_endpoint_shows_the_newest_run_and_rounds_the_house_in_public():
     app = create_app(s, DemoDatabase(s.forecast_models()), status_path=Path("x.json"), reports_dir=Path("."))
     c = TestClient(app)
     w = c.get("/api/wrf").json()
-    assert w["enabled"] and w["status"] == "ok" and len(w["steps"]) == 48 and len(w["house"]) == 48
+    assert w["enabled"] and w["status"] == "ok" and len(w["steps"]) == 54 and len(w["house"]) == 54
     n, m = w["shape"]
     assert len(w["terrain"]) == n and len(w["land"][0]) == m
     assert len(__import__("base64").b64decode(w["steps"][0]["data"])) == n * m
@@ -363,7 +363,7 @@ def test_page_json_is_compressed():
     s = load_settings(ROOT / "config" / "settings.yaml")
     c = TestClient(create_app(s, DemoDatabase(s.forecast_models()), status_path=Path("x.json"), reports_dir=Path(".")))
     r = c.get("/api/wrf", headers={"Accept-Encoding": "gzip"})
-    assert r.headers.get("content-encoding") == "gzip" and r.json()["lagged"]["members"][0] == 2
+    assert r.headers.get("content-encoding") == "gzip" and r.json()["lagged"]["members"][0] >= 2
 
 
 def test_public_view_rounds_the_house():
