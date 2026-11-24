@@ -274,3 +274,21 @@ CREATE TABLE IF NOT EXISTS climate_index (
     PRIMARY KEY (name, year, season)
 );
 ALTER TABLE nowcast_point ADD COLUMN IF NOT EXISTS sat_member_mm real[][];
+
+-- Phase 3 trial (2026-11-23): the home-run WRF 1 km model's rain map for
+-- the page, one row per cycle, written from the PC. rain_u8 is gzipped
+-- uint8 (hours × rows × cols, square-root scale: 254 = 100 mm in the hour);
+-- terrain_gz gzipped float32 metres (rows × cols); land_gz gzipped bool.
+CREATE TABLE IF NOT EXISTS wrf_field (
+    cycle         timestamptz PRIMARY KEY,
+    issued_at     timestamptz NOT NULL,
+    model         text NOT NULL,
+    bounds        jsonb NOT NULL,
+    step_deg      double precision NOT NULL,
+    shape         int[] NOT NULL,
+    valid_end     timestamptz[] NOT NULL,
+    rain_u8       bytea NOT NULL,
+    terrain_gz    bytea NOT NULL,
+    land_gz       bytea NOT NULL,
+    detail        jsonb
+);

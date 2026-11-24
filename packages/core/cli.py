@@ -303,8 +303,16 @@ def _wrf(a, settings, secrets) -> int:
             run[k] = parse_ts(run[k])
         run["raw_gz"] = gzip.compress(json.dumps(doc).encode())
         vals = [(v, parse_ts(t), x) for v, t, x in doc["values"]]
-        rid = _db(secrets).insert_forecast_run(run, vals)
+        db = _db(secrets)
+        rid = db.insert_forecast_run(run, vals)
         print(f"stored {run['model']} {cycle:%Y%m%d%H}: run {rid}, {len(vals)} values")
+        if (run_dir / "fields.npz").is_file():
+            from nevis_forecast.wrf import post as wpost
+
+            log = json.loads((run_dir / "run_log.json").read_text(encoding="utf-8")) if (run_dir / "run_log.json").is_file() else {}
+            db.insert_wrf_field(wpost.field_row(run_dir / "fields.npz", run["model_init_time"], run["fetched_at"],
+                                                run["model"], {"compute_seconds": log.get("compute_seconds")}))
+            print("stored the map for the page")
 
     if a.action == "fetch":
         r.run(lat, lon, steps=["fetch"])

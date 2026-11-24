@@ -149,6 +149,8 @@ class Runner:
             return out
         files = post.out_files(self.run_dir, self.cfg.store.domain)
         point = post.read_point(files, lat, lon)
+        # The page's map: hourly rain and the model's terrain on a regular grid.
+        post.save_fields(post.read_fields(files, self.cfg.store.map), self.run_dir / "fields.npz")
         fr = post.build_run(self.cfg.store, point, lat, lon, self.cycle, self.clock())
         run = {k: v for k, v in fr.run.items() if k != "raw_gz"}
         out.write_text(json.dumps({"run": run, "values": fr.values}, default=str, indent=1), encoding="utf-8")

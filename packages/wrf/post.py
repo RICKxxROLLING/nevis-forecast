@@ -138,3 +138,83 @@ def build_run(store: Store, point: dict, lat: float, lon: float, cycle: datetime
         "raw_gz": gzip.compress(blob),
     }
     return FetchedRun(run=run_row, values=values)
+
+
+# --- maps for the page ---------------------------------------------------------
+
+def _axis_index(axis: np.ndarray, v: np.ndarray) -> np.ndarray:
+    """Fractional index of values along a monotonic (ascending) axis."""
+    return np.interp(v, axis, np.arange(len(axis), dtype="float64"))
+
+
+def read_fields(files: list[tuple[datetime, Path]], view) -> dict:
+    """Hourly rain (mm in the hour ending at each time) and the model's own
+    terrain, resampled from the 1 km grid onto a regular lat/lon grid over
+    `view` (lat_min, lat_max, lon_min, lon_max, step_deg) for the page.
+    Rows run north → south, like the synthetic radar's grid."""
+    from scipy.ndimage import map_coordinates
+
+    lats = np.round(np.arange(view.lat_max, view.lat_min - 1e-9, -view.step_deg), 6)
+    lons = np.round(np.arange(view.lon_min, view.lon_max + 1e-9, view.step_deg), 6)
+    coords = None
+    acc_prev = None
+    times, rain = [], []
+    terrain = land = None
+    for t, path in files:
+        with h5py.File(path, "r") as f:
+            if coords is None:
+                la, lo = f["XLAT"][0][:, 0], f["XLONG"][0][0, :]
+                # Clip the view to the model grid rather than extrapolate.
+                lats = lats[(lats >= la[0]) & (lats <= la[-1])]
+                lons = lons[(lons >= lo[0]) & (lons <= lo[-1])]
+                if len(lats) < 2 or len(lons) < 2:
+                    raise ValueError("map view does not overlap the WRF domain")
+                jj, ii = np.meshgrid(_axis_index(la, lats), _axis_index(lo, lons), indexing="ij")
+                coords = np.array([jj, ii])
+                terrain = map_coordinates(f["HGT"][0].astype("float64"), coords, order=1)
+                if "LANDMASK" in f:
+                    land = map_coordinates(f["LANDMASK"][0].astype("float64"), coords, order=1) >= 0.5
+                else:
+                    land = terrain > 1.0
+            acc = map_coordinates((f["RAINNC"][0] + f["RAINC"][0]).astype("float64"), coords, order=1)
+        if acc_prev is not None:
+            times.append(t)
+            rain.append(np.maximum(acc - acc_prev, 0.0))
+        acc_prev = acc
+    return {"valid_end": times, "rain_mm": np.array(rain, dtype="float32"),
+            "terrain_m": terrain.astype("float32"), "land": land,
+            "bounds": {"lat_min": float(lats.min()), "lat_max": float(lats.max()),
+                       "lon_min": float(lons.min()), "lon_max": float(lons.max())},
+            "step_deg": float(view.step_deg)}
+
+
+def encode_rain(mm: np.ndarray) -> np.ndarray:
+    """mm in an hour → uint8 on a square-root scale: 0 → 0, 100 mm → 254
+    (fine steps where light rain is, the same scale as the radar loop)."""
+    return np.clip(np.round(np.sqrt(np.clip(mm, 0, 100) / 100) * 254), 0, 254).astype("uint8")
+
+
+def decode_rain(code: np.ndarray) -> np.ndarray:
+    return (code.astype("float32") / 254) ** 2 * 100
+
+
+def save_fields(fields: dict, path: Path) -> None:
+    np.savez_compressed(path, rain_u8=encode_rain(fields["rain_mm"]), terrain_m=fields["terrain_m"],
+                        land=fields["land"], valid_end=np.array([t.isoformat() for t in fields["valid_end"]]),
+                        bounds=np.array(json.dumps(fields["bounds"])), step_deg=np.array(fields["step_deg"]))
+
+
+def field_row(npz_path: Path, cycle: datetime, issued: datetime, model: str, detail: dict | None = None) -> dict:
+    """The wrf_field row from a run's fields.npz."""
+    with np.load(npz_path) as z:
+        rain = z["rain_u8"]
+        return {
+            "cycle": cycle, "issued_at": issued, "model": model,
+            "bounds": json.loads(str(z["bounds"])), "step_deg": float(z["step_deg"]),
+            "shape": list(rain.shape[1:]),
+            "valid_end": [datetime.fromisoformat(s) for s in z["valid_end"].tolist()],
+            "rain_u8": gzip.compress(rain.tobytes()),
+            "terrain_gz": gzip.compress(z["terrain_m"].astype("float32").tobytes()),
+            "land_gz": gzip.compress(np.packbits(z["land"].astype(bool)).tobytes()),
+            "detail": detail,
+        }

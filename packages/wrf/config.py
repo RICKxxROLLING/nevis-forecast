@@ -74,11 +74,23 @@ class Run(BaseModel):
     max_runs_gb: float = Field(default=15, gt=0)
 
 
+class MapView(BaseModel):
+    """The area the page's 1 km model map shows: St Kitts, Nevis and the sea
+    upwind, on a regular 0.01° grid (~1 km). Must lie inside the 1 km domain."""
+
+    lat_min: float = 16.98
+    lat_max: float = 17.42
+    lon_min: float = -62.90
+    lon_max: float = -62.38
+    step_deg: float = 0.01
+
+
 class Store(BaseModel):
     provider: str = "wrf-home"
     model: str = "wrf_1km"
     # Which domain's output is the forecast (the innermost).
     domain: str = "d03"
+    map: MapView = Field(default_factory=MapView)
     variables: list[Literal["precipitation", "temperature_2m", "relative_humidity_2m",
                             "wind_speed_10m", "wind_direction_10m"]] = [
         "precipitation", "temperature_2m", "relative_humidity_2m", "wind_speed_10m", "wind_direction_10m"]

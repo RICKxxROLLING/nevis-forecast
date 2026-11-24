@@ -529,6 +529,24 @@ class Database:
             cur.execute("SELECT * FROM soon_check ORDER BY issued_at DESC LIMIT 1")
             return cur.fetchone()
 
+    # -- Phase 3 trial: WRF 1 km map ------------------------------------------
+
+    def insert_wrf_field(self, row: dict) -> None:
+        """One cycle's map; a re-run of the same cycle replaces it."""
+        cols = list(row)
+        with self.conn() as c:
+            c.execute(
+                f"INSERT INTO wrf_field ({', '.join(cols)}) VALUES ({', '.join('%s' for _ in cols)}) "
+                f"ON CONFLICT (cycle) DO UPDATE SET {', '.join(f'{k} = EXCLUDED.{k}' for k in cols if k != 'cycle')}",
+                [Jsonb(row[k]) if k in ("bounds", "detail") and row[k] is not None else row[k] for k in cols],
+            )
+            c.commit()
+
+    def latest_wrf_field(self) -> dict | None:
+        with self.conn() as c, c.cursor(row_factory=dict_row) as cur:
+            cur.execute("SELECT * FROM wrf_field ORDER BY cycle DESC LIMIT 1")
+            return cur.fetchone()
+
     # -- calibration ----------------------------------------------------------
 
     def insert_calibration(self, row: dict) -> None:

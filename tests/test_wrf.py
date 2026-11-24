@@ -224,3 +224,47 @@ def test_good_post_prunes_and_old_runs_go(cfg, tmp_path):
 def test_outer_domains_save_every_three_hours(cfg):
     i = namelist.wrf_input(cfg, place(cfg), CYCLE, 34, 4)
     assert "history_interval             = 180, 180, 60," in i
+
+
+def test_map_fields_hourly_rain_and_terrain(tmp_path):
+    write_wrfout(tmp_path)
+    view = wcfg.MapView(lat_min=17.05, lat_max=17.25, lon_min=-62.70, lon_max=-62.45, step_deg=0.01)
+    f = post.read_fields(post.out_files(tmp_path, "d03"), view)
+    assert f["rain_mm"].shape == (3, 21, 26) and len(f["valid_end"]) == 3
+    assert f["rain_mm"][1].mean() == pytest.approx(1.2, abs=1e-3)
+    assert f["bounds"]["lat_max"] == pytest.approx(17.25) and f["terrain_m"].max() > 400
+    # Rows run north → south: the first row is the northern edge.
+    code = post.encode_rain(f["rain_mm"])
+    assert post.decode_rain(code)[1].mean() == pytest.approx(1.2, rel=0.05)
+    post.save_fields(f, tmp_path / "fields.npz")
+    row = post.field_row(tmp_path / "fields.npz", CYCLE, CYCLE + timedelta(hours=4), "wrf_1km")
+    assert row["shape"] == [21, 26] and len(row["valid_end"]) == 3 and row["valid_end"][0] == CYCLE + timedelta(hours=1)
+
+
+def test_page_endpoint_shows_the_newest_run_and_rounds_the_house_in_public():
+    from fastapi.testclient import TestClient
+
+    from nevis_forecast.config import load_settings
+    from nevis_forecast.web.app import create_app
+    from nevis_forecast.web.demo import DemoDatabase
+
+    s = load_settings(ROOT / "config" / "settings.yaml")
+    app = create_app(s, DemoDatabase(s.forecast_models()), status_path=Path("x.json"), reports_dir=Path("."))
+    c = TestClient(app)
+    w = c.get("/api/wrf").json()
+    assert w["enabled"] and w["status"] == "ok" and len(w["steps"]) == 48 and len(w["house"]) == 48
+    n, m = w["shape"]
+    assert len(w["terrain"]) == n and len(w["land"][0]) == m
+    assert len(__import__("base64").b64decode(w["steps"][0]["data"])) == n * m
+    # Beach has no WRF trial.
+    b = load_settings(ROOT / "config" / "beach" / "settings.yaml")
+    cb = TestClient(create_app(b, DemoDatabase(b.forecast_models()), status_path=Path("x.json"), reports_dir=Path(".")))
+    assert cb.get("/api/wrf").json() == {"enabled": False}
+
+
+def test_public_view_rounds_the_house():
+    from nevis_forecast.web import public
+
+    w = {"points": {"house": {"lat": 17.123456, "lon": -62.587654}}}
+    out = public.wrf(w)
+    assert out["points"]["house"]["lat"] == 17.12 and w["points"]["house"]["lat"] == 17.123456

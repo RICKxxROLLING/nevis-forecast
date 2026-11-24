@@ -628,6 +628,56 @@ class WebData:
                       "the last two strengthened on windward slopes and high ground and weakened in the lee."),
         }
 
+    # -- Phase 3 trial: the home-run 1 km model ------------------------------------
+
+    WRF_STALE_HOURS = 36
+
+    def wrf(self) -> dict:
+        """The newest 1 km WRF run's rain map, hourly, for the page. Nothing
+        to show until the PC has stored a run; never part of the scores."""
+        if not hasattr(self.db, "latest_wrf_field"):
+            return {"enabled": False}
+        try:
+            row = self.db.latest_wrf_field()
+        except Exception as e:                          # table not there yet: an older schema
+            log.debug("wrf_field unavailable: %s", e)
+            row = None
+        if not row:
+            return {"enabled": False}
+        import gzip
+
+        now = utcnow()
+        n, m = row["shape"]
+        times = row["valid_end"]
+        rain = np.frombuffer(gzip.decompress(row["rain_u8"]), dtype="uint8").reshape(len(times), n, m)
+        terrain = np.frombuffer(gzip.decompress(row["terrain_gz"]), dtype="float32").reshape(n, m)
+        land = np.unpackbits(np.frombuffer(gzip.decompress(row["land_gz"]), dtype="uint8"))[: n * m].reshape(n, m)
+        b, step = row["bounds"], row["step_deg"]
+        age_h = (now - row["issued_at"]).total_seconds() / 3600
+        # Rain at the house: the map square it falls in.
+        h = self._points()["house"]
+        hj = int(round((b["lat_max"] - h["lat"]) / step))
+        hi = int(round((h["lon"] - b["lon_min"]) / step))
+        inside = 0 <= hj < n and 0 <= hi < m
+        from nevis_forecast.wrf.post import decode_rain
+
+        house = [{"t": _iso(t), "mm": round(float(decode_rain(rain[k, hj, hi])), 2)} for k, t in enumerate(times)]             if inside else []
+        detail = row.get("detail") or {}
+        return {
+            "enabled": True, "status": "ok" if age_h <= self.WRF_STALE_HOURS else "stale",
+            "model": row["model"], "cycle": _iso(row["cycle"]), "issued_at": _iso(row["issued_at"]),
+            "age_h": round(age_h, 1),
+            "compute_minutes": round(detail["compute_seconds"] / 60) if detail.get("compute_seconds") else None,
+            "bounds": b, "step_deg": step, "shape": [n, m],
+            "terrain": np.round(terrain).astype(int).tolist(), "land": land.tolist(),
+            "steps": [{"t": _iso(t), "data": base64.b64encode(rain[k].tobytes()).decode()} for k, t in enumerate(times)],
+            "scale": "sqrt100",
+            "house": house, "points": self._points(),
+            "label": ("Trial: our own 1 km weather model (WRF), run once a night on a PC from the 00 UTC GFS. "
+                      "Each square is the rain it forecasts in that hour. Not scored yet, so not used in the "
+                      "forecast above; a single run, so a shower in the wrong place by a few km is normal."),
+        }
+
     # -- multi-year climate -----------------------------------------------------------
 
     def climate(self, force: bool = False) -> dict:

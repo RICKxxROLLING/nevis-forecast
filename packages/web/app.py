@@ -121,6 +121,12 @@ def create_app(settings: Settings, db, *, status_path: Path | None = None,
         """Auto-calibration: gate progress, and the fit per window once it is on."""
         return data.calibration()
 
+    @app.get("/api/wrf")
+    def wrf(request: Request):
+        """Trial: the home-run 1 km WRF model's newest rain map, hourly (empty until a run is stored)."""
+        w = data.wrf()
+        return pub.wrf(w) if is_public(request) else w
+
     @app.get("/api/radar")
     def radar(request: Request):
         """Synthetic radar over Nevis: the nowcast's chance of rain per ~1 km square, 3.5 h ahead."""

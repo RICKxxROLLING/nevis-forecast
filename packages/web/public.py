@@ -76,3 +76,9 @@ def satellite(sat: dict) -> dict:
     out = copy.deepcopy(sat)
     _house(out.get("points", {}))
     return out
+
+
+def wrf(w: dict) -> dict:
+    out = copy.deepcopy(w)
+    _house(out.get("points", {}))
+    return out

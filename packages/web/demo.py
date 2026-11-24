@@ -98,6 +98,7 @@ class DemoVisTiles:
 
 class DemoDatabase:
     def __init__(self, models: list[str], days: int = 30, seed: int = 7):
+        self.models = list(models)
         rng = np.random.default_rng(seed)
         now = pd.Timestamp(utcnow()).floor("h")
         self.now = now
@@ -231,6 +232,46 @@ class DemoDatabase:
                            "stations": {"status": "ok", "prob": 0.25, "steering": "station wind",
                                         "raining": ["ISAINT9262"],
                                         "arrivals": [{"station": "ISAINT9262", "minutes": 7, "chance": 0.4}]}}}
+
+    def latest_wrf_field(self):
+        """A synthetic 1 km model run (Nevis only): trade-wind showers
+        drifting west, heavier on the windward slopes of two island peaks."""
+        if "arome_antilles" not in self.models:            # Beach: no WRF trial
+            return None
+        import gzip
+
+        from nevis_forecast.wrf.post import encode_rain
+
+        rng = np.random.default_rng(11)
+        lats = np.round(np.arange(17.42, 16.98 - 1e-9, -0.01), 6)
+        lons = np.round(np.arange(-62.90, -62.38 + 1e-9, 0.01), 6)
+        la, lo = np.meshgrid(lats, lons, indexing="ij")
+        km = lambda a, b: np.hypot((la - a) * 111, (lo - b) * 106)
+        terrain = (985 * np.exp(-(km(17.15, -62.58) / 2.6) ** 2)
+                   + 1150 * np.exp(-(km(17.37, -62.80) / 2.8) ** 2)
+                   + 450 * np.exp(-(np.hypot((la - 17.30 + (lo + 62.72) * 0.9) * 111 / 0.8, (lo + 62.72) * 106 / 5)) ** 2))
+        land = terrain > 25
+        cycle = (self.now - pd.Timedelta(hours=self.now.hour)).floor("D")
+        times = [cycle + pd.Timedelta(hours=h) for h in range(1, 49)]
+        cells = [(rng.uniform(16.98, 17.42), rng.uniform(-62.40, -61.6), rng.uniform(1.5, 4), rng.uniform(2, 12),
+                  rng.uniform(0, 48)) for _ in range(70)]
+        rain = np.zeros((len(times), len(lats), len(lons)), dtype="float32")
+        for k, tt in enumerate(times):
+            h = (tt - cycle).total_seconds() / 3600
+            for clat, clon, r, peak, born in cells:
+                age = h - born
+                if not 0 <= age <= 3:
+                    continue
+                x = clon - 0.20 * age                        # ~22 km/h toward the west
+                rain[k] += peak * np.sin(np.pi * age / 3) * np.exp(-(km(clat, x) / r) ** 2)
+            rain[k] *= 1 + terrain / 600                     # windward/orographic boost
+        rain[rain < 0.1] = 0
+        return {"cycle": cycle.to_pydatetime(), "issued_at": (cycle + pd.Timedelta(hours=5)).to_pydatetime(),
+                "model": "wrf_1km", "bounds": {"lat_min": 16.98, "lat_max": 17.42, "lon_min": -62.90, "lon_max": -62.38},
+                "step_deg": 0.01, "shape": [len(lats), len(lons)], "valid_end": [x.to_pydatetime() for x in times],
+                "rain_u8": gzip.compress(encode_rain(rain).tobytes()),
+                "terrain_gz": gzip.compress(terrain.astype("float32").tobytes()),
+                "land_gz": gzip.compress(np.packbits(land).tobytes()), "detail": {"compute_seconds": 3 * 3600}}
 
     def load_soon(self, start, end):
         return pd.DataFrame(columns=["issued_at", "status", "prob", "minutes_until", "raining_now", "alert"])
