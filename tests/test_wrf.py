@@ -294,3 +294,16 @@ def test_container_runs_as_the_calling_user(cfg):
     r.exec("true", r.run_dir)
     if hasattr(os, "getuid"):
         assert f"-u {os.getuid()}:{os.getgid()}" in r.commands[0]
+
+
+def test_thompson_tables_are_cached_then_pruned(cfg, tmp_path):
+    run = tmp_path / "run"; run.mkdir()
+    cache = tmp_path / "static" / "thompson"
+    for n in runner.THOMPSON_TABLES:
+        (run / n).write_bytes(b"t" * 100)
+    runner.cache_tables(run, cache)
+    assert all((cache / n).is_file() for n in runner.THOMPSON_TABLES)
+    assert runner.prune(run) == 300 and not any(run.iterdir())
+    r = runner.Runner(cfg, CYCLE, dry_run=True)
+    r.step_real()
+    assert "/work/static/thompson/freezeH2O.dat" in r.commands[0]

@@ -1175,8 +1175,9 @@ function drawWrf(w) {
   $("#wrf-ramp").style.background = `linear-gradient(90deg, ${RADAR_RAMP.map(([, c], k) => `rgb(${c.join(",")}) ${Math.round(100 * k / (RADAR_RAMP.length - 1))}%`).join(", ")})`;
   $("#wrf-pos").max = w.steps.length - 1;
   // Start at the first hour still ahead.
+  // Start at the first hour still ahead, and never inside the spin-up.
   const now = Date.now(), first = w.steps.findIndex(s => new Date(s.t).getTime() > now);
-  WRF.i = first >= 0 ? first : 0;
+  WRF.i = Math.max(first >= 0 ? first : 0, Math.min(w.spinup_hours || 0, w.steps.length - 1));
   drawWrfHouse();
   wrfFrame(WRF.i);
 }
@@ -1201,7 +1202,7 @@ function wrfFrame(i) {
     if (k === "house") { ctx.fillStyle = "#fff"; ctx.font = "600 12px system-ui, sans-serif"; ctx.fillText(STATE.siteName || "House", x + 8, y - 9); }
   }
   const lead = Math.round((new Date(st.t) - new Date(w.cycle)) / 3600000);
-  $("#wrf-time").textContent = `hour to ${fmtHour(st.t)} ${TZA()} · +${lead} h`;
+  $("#wrf-time").textContent = `hour to ${fmtHour(st.t)} ${TZA()} · +${lead} h${lead <= (w.spinup_hours || 0) ? " · spin-up: the model is still building its showers" : ""}`;
   WRF.geom = { cw: v.W / w.shape[1], ch: v.H / w.shape[0] };
   const cur = document.querySelector("#wrf-house .cursor");
   if (cur && WRF.hx) cur.setAttribute("x", WRF.hx(i));

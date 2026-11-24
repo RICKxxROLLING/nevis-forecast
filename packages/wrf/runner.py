@@ -39,6 +39,7 @@ log = logging.getLogger(__name__)
 WORK_MOUNT = "/work"
 WRF_HOME = "/opt/WRF"
 STEPS = ["fetch", "geogrid", "ungrib", "metgrid", "real", "wrf", "post", "store"]
+THOMPSON_TABLES = ["freezeH2O.dat", "qr_acr_qg_V4.dat", "qr_acr_qsV2.dat"]
 
 
 def layout_id(cfg: WrfConfig) -> str:
@@ -135,8 +136,12 @@ class Runner:
         if not self.dry_run:
             (self.run_dir / "namelist.input").write_text(text, encoding="utf-8")
         n = self.cfg.run.mpi_ranks
+        # Thompson's lookup tables (~375 MB, ~1 min to build): made by the
+        # first run, cached in the static dir, linked in after that.
+        cache = self.cpath(self.work / "static" / "thompson")
+        links = " ".join(f"[ -f {cache}/{t} ] && ln -sf {cache}/{t} {t};" for t in THOMPSON_TABLES)
         self.exec(f"for f in {WRF_HOME}/run/*; do b=$(basename $f); "
-                  f"[ \"$b\" = namelist.input ] || ln -sf $f $b; done && "
+                  f"[ \"$b\" = namelist.input ] || ln -sf $f $b; done && {links} "
                   f"mpirun --allow-run-as-root -np {n} ./real.exe && "
                   f"grep -q 'SUCCESS COMPLETE REAL_EM' rsl.error.0000", self.run_dir)
 
@@ -176,6 +181,7 @@ class Runner:
                 if s == "post":
                     self.step_post(lat, lon)
                     if not self.dry_run:
+                        cache_tables(self.run_dir, self.work / "static" / "thompson")
                         rec["pruned_mb"] = round(prune(self.run_dir) / 1e6, 1)
                 elif s == "store":
                     if not self.dry_run:
@@ -217,7 +223,7 @@ def prune(run_dir: Path) -> int:
     the namelists. Returns bytes freed."""
     freed = 0
     patterns = ["GRIBFILE.*", "FILE:*", "met_em.*", "wrfout_d01_*", "wrfout_d02_*", "wrfbdy_*", "wrfinput_*",
-                "gfs/*"]
+                "gfs/*", *THOMPSON_TABLES]
     for pat in patterns:
         for p in run_dir.glob(pat):
             if p.is_file():
@@ -260,3 +266,14 @@ def retain(runs_dir: Path, keep_runs: int, max_gb: float, keep: Path | None = No
     if removed:
         log.info("removed old WRF runs: %s", ", ".join(removed))
     return removed
+
+
+def cache_tables(run_dir: Path, cache: Path) -> None:
+    """Keep the Thompson tables a run built, so later runs link them."""
+    import shutil
+
+    cache.mkdir(parents=True, exist_ok=True)
+    for name in THOMPSON_TABLES:
+        src, dst = run_dir / name, cache / name
+        if src.is_file() and not src.is_symlink() and not dst.exists():
+            shutil.copy2(src, dst)

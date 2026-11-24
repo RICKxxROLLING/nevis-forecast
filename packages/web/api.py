@@ -672,6 +672,9 @@ class WebData:
             "terrain": np.round(terrain).astype(int).tolist(), "land": land.tolist(),
             "steps": [{"t": _iso(t), "data": base64.b64encode(rain[k].tobytes()).decode()} for k, t in enumerate(times)],
             "scale": "sqrt100",
+            # A cold start has no cloud or rain: the first hours are dry while
+            # the model builds its showers (the first run showed ~4 h).
+            "spinup_hours": 6,
             "house": house, "points": self._points(),
             "label": ("Trial: our own 1 km weather model (WRF), run once a night on a PC from the 00 UTC GFS. "
                       "Each square is the rain it forecasts in that hour. Not scored yet, so not used in the "
