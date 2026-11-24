@@ -22,27 +22,28 @@ Code: `packages/wrf/` (`nevis wrf …`), settings `config/wrf.yaml`, tests
 `NEVIS_LONGITUDE` on the PC, never from the repo; domain centres are public
 points.
 
-`nevis wrf plan` prints the layout. Relative compute: the 1 km domain is
-~55 %, the 3 km domain ~38 %, the 9 km parent ~7 %. A rough guess for a
-48 h run on the 3800X is 2–5 h; the benchmark (milestone 3) replaces the
-guess with a measurement.
+`nevis wrf plan` prints the layout. Measured on the 3800X (8 MPI ranks): a
+48 h run takes **6.4 h** (22 900 s, 27 % of the 24 h limit); of the model
+time the 1 km domain takes ~42 %, the 3 km ~40 %, the 9 km ~11 %.
 
 ## Disk: about 50 GB, flat
 
 | | Size | |
 |---|---|---|
 | WPS static geography | ~29 GB | once (delete the 2.6 GB tarball after unpacking) |
-| WRF image | ~4 GB | once |
-| One run while it runs | ~5 GB | 9 km and 3 km saved every 3 h, 1 km hourly |
-| One run after a good finish | ~2 GB | only the 1 km output, log and namelists kept |
+| WRF image | 2.3 GB | once (Docker's own disk) |
+| Thompson tables + static | 0.4 GB | once, cached in `static/` |
+| One run while it runs | ~5.8 GB | 9 km and 3 km saved every 3 h, 1 km hourly |
+| One run after a good finish | 2.3 GB | 49 hourly 1 km files (48 MB each), logs, namelists; 3.5 GB pruned |
 | Database, per run | ~10–20 KB | |
 
 Every run clears old run folders before it starts and again when it ends
 (failed ones too): at most `keep_runs` (7) folders including the current
 one, and fewer if they pass `max_runs_gb` (15 GB). The oldest go first. So
-the work dir stays at about 33 GB of setup + 15 GB of runs ≈ 48 GB, plus
-the run in progress. Estimates until a real run measures them; the log
-records `pruned_mb` and `removed_runs` for each cycle.
+the work dir stays at about 29.5 GB of setup + 15 GB of runs (6 runs at
+2.3 GB) ≈ 45 GB, plus ~3.5 GB more while a run is in progress. Measured
+after the first full run: 32 GB. The log records `pruned_mb` and
+`removed_runs` for each cycle.
 
 ## Kill criteria (PLAN §7, unchanged)
 
@@ -95,10 +96,19 @@ records `pruned_mb` and `removed_runs` for each cycle.
    terrain smoothing only lifts Nevis to 636 m, so the standard smoothing
    stays (it helps stability on steep slopes). Better terrain would need a
    finer source dataset or a finer grid.
-3. Benchmark: `nevis wrf run --lead 6`. The compute time × 8 estimates a
-   48 h run. Stop here if it projects over 24 h.
-4. A full 48 h run; compare its rain at the house with the same day's
-   Open-Meteo and AROME runs by eye.
+3. Benchmark: `nevis wrf run --lead 6`. **Done 2026-11-23**: 2 898 s for
+   6 h on the 23 Nov 00 UTC GFS, projecting ~6.4 h for 48 h. No CFL
+   warnings. The model is dry for the first ~4 h (spin-up), so the page
+   hides the first 6 h.
+4. A full 48 h run. **Done 2026-11-24** on the 24 Nov 00 UTC GFS: fetch
+   5 min, `wrf.exe` 6.3 h, 6.4 h in all, no CFL warnings, 2.3 GB kept
+   after pruning. Island-wide mean 4.2 mm over land and 1.9 mm over sea; the
+   wettest hour in any cell was 11.5 mm. At the house it gives 1.9 mm over
+   48 h; the same morning's other models give 0.2 (UKMO) to 3.0 mm
+   (Météo-France), with AROME 1.2, ECMWF 1.5, GFS and ICON 2.1. That is a
+   plausible run, not yet a score. The map card on the page (`/api/wrf`,
+   "Our own 1 km model", shown only once data exists) was checked with this
+   run's `fields.npz` through `NEVIS_DEMO_WRF`.
 5. Nightly run (WSL cron or Windows Task Scheduler) that stores into the
    database as `wrf_1km`. Not added to the page or the scores yet.
 6. Add `wrf_1km` to the verification reports and run three months against
