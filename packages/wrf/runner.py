@@ -22,17 +22,17 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import shlex
 import subprocess
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-import h5py
-
 from . import gfs, namelist, post
 from .config import WrfConfig
 from .domain import Layout, place
+from .ncio import NcFile
 
 log = logging.getLogger(__name__)
 
@@ -75,7 +75,10 @@ class Runner:
     def exec(self, cmd: str, cwd: Path) -> None:
         """Run one shell command in the WRF image (or here, when local)."""
         if self.cfg.executor == "docker":
-            argv = ["docker", "run", "--rm", "-v", f"{self.work.as_posix()}:{WORK_MOUNT}",
+            # As the calling user: files owned by root could not be pruned
+            # or removed by retain(), and disk use would creep up.
+            user = [] if not hasattr(os, "getuid") else ["-u", f"{os.getuid()}:{os.getgid()}"]
+            argv = ["docker", "run", "--rm", *user, "-v", f"{self.work.as_posix()}:{WORK_MOUNT}",
                     "-v", f"{Path(self.cfg.geog_dir).expanduser().as_posix()}:{namelist.GEOG_MOUNT}:ro",
                     "-w", self.cpath(cwd), self.cfg.image, "bash", "-lc", cmd]
         else:
@@ -123,8 +126,8 @@ class Runner:
         first = sorted(self.run_dir.glob("met_em.d01.*.nc"))
         if not first:
             raise RuntimeError("no met_em files: metgrid did not run")
-        with h5py.File(first[0], "r") as f:
-            return int(f["PRES"].shape[1]), int(f.attrs["NUM_METGRID_SOIL_LEVELS"])
+        with NcFile(first[0]) as f:
+            return int(f.shape("PRES")[1]), int(f.attrs["NUM_METGRID_SOIL_LEVELS"])
 
     def step_real(self) -> None:
         levels, soil = (34, 4) if self.dry_run else self.metgrid_levels()

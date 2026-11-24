@@ -1,7 +1,7 @@
 """wrfout files → an hourly house-point forecast, stored like any model.
 
-WRF writes netCDF-4 (HDF5 underneath), so h5py reads it without another
-dependency. Rain is accumulated from the start (RAINNC grid-scale + RAINC
+WRF output is read with ncio.NcFile (netCDF-4 via h5py, classic via scipy).
+Rain is accumulated from the start (RAINNC grid-scale + RAINC
 cumulus), so hourly rain is the difference between consecutive hours,
 valid at the END of the hour, the same as Open-Meteo and obs_hourly.
 
@@ -24,12 +24,12 @@ import re
 from datetime import UTC, datetime
 from pathlib import Path
 
-import h5py
 import numpy as np
 
 from nevis_forecast.obs.openmeteo import FetchedRun
 
 from .config import Store
+from .ncio import NcFile
 
 NAME = re.compile(r"wrfout_(d\d\d)_(\d{4}-\d\d-\d\d_\d\d[:_]\d\d[:_]\d\d)$")
 
@@ -94,7 +94,7 @@ def read_point(files: list[tuple[datetime, Path]], lat: float, lon: float) -> di
     sampler = None
     rows = []
     for t, path in files:
-        with h5py.File(path, "r") as f:
+        with NcFile(path) as f:
             if sampler is None:
                 sampler = PointSampler(f["XLAT"][0], f["XLONG"][0], lat, lon)
                 hgt = float(f["HGT"][0][sampler.nearest])
@@ -161,7 +161,7 @@ def read_fields(files: list[tuple[datetime, Path]], view) -> dict:
     times, rain = [], []
     terrain = land = None
     for t, path in files:
-        with h5py.File(path, "r") as f:
+        with NcFile(path) as f:
             if coords is None:
                 la, lo = f["XLAT"][0][:, 0], f["XLONG"][0][0, :]
                 # Clip the view to the model grid rather than extrapolate.

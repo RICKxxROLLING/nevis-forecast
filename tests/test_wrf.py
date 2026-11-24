@@ -268,3 +268,29 @@ def test_public_view_rounds_the_house():
     w = {"points": {"house": {"lat": 17.123456, "lon": -62.587654}}}
     out = public.wrf(w)
     assert out["points"]["house"]["lat"] == 17.12 and w["points"]["house"]["lat"] == 17.123456
+
+
+def test_metgrid_levels_read_from_a_classic_netcdf_file(cfg):
+    """WPS writes netCDF classic, not HDF5: the level counts must still read."""
+    from scipy.io import netcdf_file
+
+    r = runner.Runner(cfg, CYCLE)
+    r.run_dir.mkdir(parents=True)
+    with netcdf_file(r.run_dir / "met_em.d01.2026-11-23_00:00:00.nc".replace(":", "_"), "w", version=2) as f:
+        f.NUM_METGRID_SOIL_LEVELS = 4
+        f.createDimension("Time", 1)
+        f.createDimension("num_metgrid_levels", 34)
+        f.createDimension("south_north", 3)
+        f.createDimension("west_east", 4)
+        v = f.createVariable("PRES", "f4", ("Time", "num_metgrid_levels", "south_north", "west_east"))
+        v[:] = 1.0
+    assert r.metgrid_levels() == (34, 4)
+
+
+def test_container_runs_as_the_calling_user(cfg):
+    import os
+
+    r = runner.Runner(cfg, CYCLE, dry_run=True)
+    r.exec("true", r.run_dir)
+    if hasattr(os, "getuid"):
+        assert f"-u {os.getuid()}:{os.getgid()}" in r.commands[0]
