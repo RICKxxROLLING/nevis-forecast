@@ -85,7 +85,7 @@ def test_namelists_carry_the_layout(cfg):
     assert "cu_physics                   = 1, 0, 0," in i and "time_step                    = 45," in i
     assert "num_metgrid_levels           = 34," in i and "specified                    = .true., .false., .false.," in i
     assert "dx                           = 9000, 3000, 1000," in i and "run_hours                    = 48," in i
-    assert "nocolons                     = .true.," in i
+    assert "nocolons                     = .false.," in i
 
 
 def test_gfs_filter_request():

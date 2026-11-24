@@ -101,9 +101,10 @@ def wrf_input(cfg: WrfConfig, layout: Layout, cycle: datetime, metgrid_levels: i
             "restart": False, "restart_interval": 100000,
             "io_form_history": 2, "io_form_restart": 2, "io_form_input": 2, "io_form_boundary": 2,
             "history_outname": "wrfout_d<domain>_<date>",
-            # Colons in file names break on Windows file systems; WRF swaps
-            # them for underscores so the output can be copied off WSL.
-            "nocolons": True,
+            # Colons stay in file names (everything lives in WSL's Linux file
+            # system): with nocolons on, real.exe looks for met_em files
+            # without colons, which metgrid never writes.
+            "nocolons": False,
         },
         "domains": {
             "time_step": int(d[0].time_step_s),

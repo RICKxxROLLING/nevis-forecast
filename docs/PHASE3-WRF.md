@@ -1,7 +1,7 @@
 # Phase 3 trial: WRF 9 / 3 / 1 km on the personal PC
 
-**Status (2026-11-23): in development. Not deployed, not scheduled, not
-scored.** Development started ahead of the PLAN §7 gate by the owner's
+**Status (2026-11-23): in development on the PC (WSL2 Ubuntu 24.04 +
+Docker). Not deployed, not scheduled, not scored.** Development started ahead of the PLAN §7 gate by the owner's
 choice; the gate still decides whether it is ever *used*: it needs ~6 months
 of Phase 0–2 scores and a gap that 1 km could plausibly fill (the AROME-
 Antilles rows in the verification reports are the evidence to watch).
@@ -84,10 +84,17 @@ records `pruned_mb` and `removed_runs` for each cycle.
 ## Milestones
 
 1. Image builds; `geogrid.exe`, `ungrib.exe`, `metgrid.exe`, `real.exe`,
-   `wrf.exe` all present.
-2. `nevis wrf run --steps geogrid`: check the 1 km terrain. Nevis Peak is
-   985 m; a 1 km grid should show roughly 700–900 m (AROME's 2.5 km shows
-   488 m under ISAINT9262).
+   `wrf.exe` all present. **Done 2026-11-23**: first build, ~2.3 GB image,
+   WRF option 34 (GNU dmpar), Open MPI 4.1.6.
+2. `nevis wrf run --steps geogrid`: check the 1 km terrain. **Done
+   2026-11-23** (7 s). Nevis comes out as 98 land cells (real area ~93 km²)
+   with a highest cell of 597 m; St Kitts 206 cells, 781 m (real peaks 985 m
+   and 1156 m). The 3 km grid has 372 / 515 m, the 9 km grid almost no land.
+   The 1 km peaks are low because the 30″ (~1 km) source terrain is averaged
+   into 1 km cells and Nevis Peak is a narrow cone; turning off WPS's
+   terrain smoothing only lifts Nevis to 636 m, so the standard smoothing
+   stays (it helps stability on steep slopes). Better terrain would need a
+   finer source dataset or a finer grid.
 3. Benchmark: `nevis wrf run --lead 6`. The compute time × 8 estimates a
    48 h run. Stop here if it projects over 24 h.
 4. A full 48 h run; compare its rain at the house with the same day's
