@@ -4,6 +4,7 @@ page shows a DEMO banner; nothing here is ever presented as real data."""
 
 from __future__ import annotations
 
+import pathlib
 from datetime import timedelta
 
 import numpy as np
@@ -238,6 +239,19 @@ class DemoDatabase:
         drifting west, heavier on the windward slopes of two island peaks."""
         if "arome_antilles" not in self.models:            # Beach: no WRF trial
             return None
+        import os
+
+        real = os.environ.get("NEVIS_DEMO_WRF")             # a real run's fields.npz, for previewing it
+        if real:
+            from datetime import datetime as _dt
+
+            from nevis_forecast.wrf.post import field_row
+
+            z = np.load(real)
+            first = _dt.fromisoformat(str(z["valid_end"][0]))
+            cycle = first - timedelta(hours=1)
+            return field_row(pathlib.Path(real), cycle, utcnow() - timedelta(minutes=30), "wrf_1km",
+                             {"compute_seconds": None})
         import gzip
 
         from nevis_forecast.wrf.post import encode_rain
