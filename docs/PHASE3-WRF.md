@@ -1,0 +1,90 @@
+# Phase 3 trial: WRF 9 / 3 / 1 km on the personal PC
+
+**Status (2026-11-23): in development. Not deployed, not scheduled, not
+scored.** Development started ahead of the PLAN §7 gate by the owner's
+choice; the gate still decides whether it is ever *used*: it needs ~6 months
+of Phase 0–2 scores and a gap that 1 km could plausibly fill (the AROME-
+Antilles rows in the verification reports are the evidence to watch).
+
+## What it is
+
+| | |
+|---|---|
+| Machine | personal PC at Beach: Ryzen 7 3800X (8 cores / 16 threads), 32 GB, Windows 11 |
+| Runtime | WSL2 Ubuntu + Docker; WRF 4.6.1 / WPS 4.6.0 image built from `docker/wrf/Dockerfile` |
+| Domains | 9 km (1080 × 900 km) → 3 km (450 km) → 1 km (120 × 90 km over St Kitts, Nevis and the sea upwind); Mercator; one-way nests |
+| Physics | Thompson, MYNN 2.5, RRTMG, Noah; Kain–Fritsch on 9 km only |
+| Boundaries | GFS 0.25°, 00 UTC cycle, every 3 h, cut to the domain by the NOMADS filter (AWS bucket as fallback) |
+| Output | hourly house-point forecast → Unraid TimescaleDB as provider `wrf-home`, model `wrf_1km` |
+
+Code: `packages/wrf/` (`nevis wrf …`), settings `config/wrf.yaml`, tests
+`tests/test_wrf.py`. The house position is read from `NEVIS_LATITUDE` /
+`NEVIS_LONGITUDE` on the PC, never from the repo; domain centres are public
+points.
+
+`nevis wrf plan` prints the layout. Relative compute: the 1 km domain is
+~55 %, the 3 km domain ~38 %, the 9 km parent ~7 %. A rough guess for a
+48 h run on the 3800X is 2–5 h; the benchmark (milestone 3) replaces the
+guess with a measurement.
+
+## Kill criteria (PLAN §7, unchanged)
+
+- A 48 h cycle must finish in under 24 h of compute (`run_log.json` records
+  `within_limit`).
+- After 3 months of scoring it must beat the Phase 2 MOS on 24 h rain.
+- It must not get in the way of the PC's normal use (runs overnight).
+
+## Setting up the PC (owner's steps — they change Windows)
+
+1. **WSL2 + Ubuntu** (admin PowerShell, then reboot):
+   `wsl --install -d Ubuntu-24.04`
+2. **Give WSL the cores and memory.** In `%UserProfile%\.wslconfig`:
+   ```
+   [wsl2]
+   processors=16
+   memory=24GB
+   ```
+3. **Docker inside WSL.** Either Docker Desktop with WSL integration on, or
+   Docker Engine in Ubuntu (`sudo apt install docker.io`, add yourself to the
+   `docker` group).
+4. **Work inside the Linux file system**, not `/mnt/c` or `/mnt/d`: WPS
+   writes file names with colons, which Windows drives refuse, and I/O is
+   much faster there. In Ubuntu:
+   ```
+   git clone https://github.com/RICKxxROLLING/nevis-forecast ~/nevis-forecast
+   cd ~/nevis-forecast && python3 -m venv .venv && .venv/bin/pip install -e .
+   ```
+5. **Build the WRF image** (30–60 min; the Dockerfile is a draft and will
+   likely need a fix or two on the first build):
+   `docker build -t nevis-wrf:4.6 docker/wrf`
+6. **Static geography** (~2.6 GB download, ~29 GB unpacked) into
+   `~/nevis-wrf/WPS_GEOG`: the "mandatory high-resolution" set from the WRF
+   site (`geog_high_res_mandatory.tar.gz`).
+7. **Environment** in `~/nevis-forecast/.env` (never committed):
+   `NEVIS_LATITUDE`, `NEVIS_LONGITUDE`, and later `NEVIS_DSN` for the Unraid
+   database over the LAN.
+
+## Milestones
+
+1. Image builds; `geogrid.exe`, `ungrib.exe`, `metgrid.exe`, `real.exe`,
+   `wrf.exe` all present.
+2. `nevis wrf run --steps geogrid`: check the 1 km terrain. Nevis Peak is
+   985 m; a 1 km grid should show roughly 700–900 m (AROME's 2.5 km shows
+   488 m under ISAINT9262).
+3. Benchmark: `nevis wrf run --lead 6`. The compute time × 8 estimates a
+   48 h run. Stop here if it projects over 24 h.
+4. A full 48 h run; compare its rain at the house with the same day's
+   Open-Meteo and AROME runs by eye.
+5. Nightly run (WSL cron or Windows Task Scheduler) that stores into the
+   database as `wrf_1km`. Not added to the page or the scores yet.
+6. Add `wrf_1km` to the verification reports and run three months against
+   the kill criteria.
+
+## Not built yet
+
+- Scheduling (milestone 5) and the database link from the PC.
+- `wrf_1km` in `Settings.forecast_models()`, so the reports score it.
+- Rain at the three stations as well as the house (the 1 km grid has them
+  all; storing them needs one forecast run per point, like Open-Meteo).
+- Keeping old runs in check: `runner.prune` drops re-makeable files after a
+  good post, but nothing deletes old run folders yet.

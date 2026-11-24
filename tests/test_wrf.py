@@ -1,0 +1,187 @@
+"""Phase 3 trial scaffold: domain layout, namelists, GFS download, the
+1 km output → house-point forecast, and a dry run of a whole cycle."""
+
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import h5py
+import httpx
+import numpy as np
+import pytest
+
+from nevis_forecast.wrf import config as wcfg, gfs, namelist, post, runner
+from nevis_forecast.wrf.domain import outer_time_step, place
+
+ROOT = Path(__file__).resolve().parents[1]
+CYCLE = datetime(2026, 11, 23, 0, tzinfo=UTC)
+# Public points only: the island centre, and the corners of St Kitts–Nevis.
+ISLAND = (17.15, -62.58)
+FEDERATION = [(17.42, -62.86), (17.10, -62.53), (17.42, -62.53), (16.97, -62.86)]
+
+
+@pytest.fixture
+def cfg(tmp_path):
+    c = wcfg.load(ROOT / "config" / "wrf.yaml")
+    return c.model_copy(update={"work_dir": str(tmp_path / "work"), "geog_dir": str(tmp_path / "geog")})
+
+
+def test_config_loads_and_is_off(cfg):
+    assert not cfg.enabled and [d.dx_km for d in cfg.domains] == [9, 3, 1] and cfg.store.model == "wrf_1km"
+
+
+def test_bad_nest_ratio_is_refused():
+    d = [{"name": "a", "dx_km": 9, "e_we": 121, "e_sn": 101, "center": [17, -62]},
+         {"name": "b", "dx_km": 4, "e_we": 101, "e_sn": 101, "center": [17, -62]}]
+    with pytest.raises(ValueError, match="whole number"):
+        wcfg.WrfConfig(domains=d, store={"domain": "d02"})
+    d[1] = {"name": "b", "dx_km": 3, "e_we": 101, "e_sn": 101, "center": [17, -62]}
+    with pytest.raises(ValueError, match="multiple of the ratio"):
+        wcfg.WrfConfig(domains=d, store={"domain": "d02"})
+
+
+def test_layout_nests_fit_and_cover_the_islands(cfg):
+    lay = place(cfg)
+    d1, d2, d3 = lay.domains
+    assert (d2.ratio, d3.ratio) == (3, 3) and (d2.parent, d3.parent) == (1, 2)
+    # Each nest wholly inside its parent.
+    for par, ch in ((d1, d2), (d2, d3)):
+        assert par.x0 < ch.x0 and ch.x0 + ch.width_km < par.x0 + par.width_km
+        assert par.y0 < ch.y0 and ch.y0 + ch.height_km < par.y0 + par.height_km
+    # The whole federation inside the 1 km domain with 10 km to spare,
+    # and at least 25 km of sea upwind (east) of Nevis.
+    assert all(d3.contains(lay.projection, *p, margin_km=10) for p in FEDERATION)
+    x_nevis, _ = lay.projection.xy(*ISLAND)
+    assert d3.x0 + d3.width_km - x_nevis >= 25
+    assert 3600 % d1.time_step_s == 0 and d3.time_step_s == d1.time_step_s / 9
+
+
+def test_projection_round_trips():
+    lay = place(wcfg.load(ROOT / "config" / "wrf.yaml"))
+    x, y = lay.projection.xy(*ISLAND)
+    lat, lon = lay.projection.latlon(x, y)
+    assert abs(lat - ISLAND[0]) < 1e-9 and abs(lon - ISLAND[1]) < 1e-9
+
+
+def test_nest_too_close_to_parent_edge_is_refused(cfg):
+    doms = [d.model_copy() for d in cfg.domains]
+    doms[2] = doms[2].model_copy(update={"center": (19.0, -64.3)})
+    with pytest.raises(ValueError, match="does not fit"):
+        place(cfg.model_copy(update={"domains": doms}))
+
+
+def test_outer_time_step_divides_the_hour():
+    assert outer_time_step(9, 5) == 45 and outer_time_step(9, 6) == 50 and 3600 % outer_time_step(7, 6) == 0
+
+
+def test_namelists_carry_the_layout(cfg):
+    lay = place(cfg)
+    w = namelist.wps(cfg, lay, CYCLE, "/work/static/x")
+    assert "max_dom                      = 3," in w and "map_proj                     = 'mercator'," in w
+    assert "i_parent_start               = 1, %d, %d," % (lay.domains[1].i_parent_start,
+                                                         lay.domains[2].i_parent_start) in w
+    assert "'2026-11-25_00:00:00', '2026-11-23_00:00:00', '2026-11-23_00:00:00'" in w
+    assert "dx                           = 9000," in w
+    i = namelist.wrf_input(cfg, lay, CYCLE, 34, 4)
+    assert "cu_physics                   = 1, 0, 0," in i and "time_step                    = 45," in i
+    assert "num_metgrid_levels           = 34," in i and "specified                    = .true., .false., .false.," in i
+    assert "dx                           = 9000, 3000, 1000," in i and "run_hours                    = 48," in i
+    assert "nocolons                     = .true.," in i
+
+
+def test_gfs_filter_request():
+    p = gfs.filter_params(CYCLE, 6, {"south": 12.9, "north": 21.0, "west": -67.1, "east": -56.9}, 3)
+    assert p["file"] == "gfs.t00z.pgrb2.0p25.f006" and p["dir"] == "/gfs.20261123/00/atmos"
+    assert (p["bottomlat"], p["toplat"], p["leftlon"], p["rightlon"]) == (9.9, 24.0, -70.1, -53.9)
+    assert gfs.leads(48, 3)[:3] == [0, 3, 6] and gfs.leads(48, 3)[-1] == 48 and len(gfs.leads(48, 3)) == 17
+
+
+def test_gfs_fetch_retries_a_cut_off_file_from_the_fallback(tmp_path):
+    good = b"GRIB" + b"\0" * 200 + b"7777"
+    seen = []
+
+    def handler(req: httpx.Request):
+        seen.append(req.url.host)
+        if req.url.host == "nomads.ncep.noaa.gov":
+            return httpx.Response(200, content=b"GRIB" + b"\0" * 200)   # cut off: no 7777
+        return httpx.Response(200, content=good)
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    files = gfs.fetch(wcfg.Gfs(), CYCLE, 6, {"south": 12, "north": 21, "west": -67, "east": -57}, tmp_path,
+                      client=client, sleep=lambda s: None)
+    assert len(files) == 3 and all(gfs.is_whole_grib(f) for f in files)
+    assert "noaa-gfs-bdp-pds.s3.amazonaws.com" in seen
+    # Whole files already there are not fetched again.
+    n = len(seen)
+    gfs.fetch(wcfg.Gfs(), CYCLE, 6, {"south": 12, "north": 21, "west": -67, "east": -57}, tmp_path,
+              client=client, sleep=lambda s: None)
+    assert len(seen) == n
+
+
+def write_wrfout(run_dir: Path, hours: int = 3, rain_per_hour=(0.0, 1.2, 0.4)) -> None:
+    """Tiny 1 km-like grid around the island with hourly accumulated rain."""
+    lats = np.linspace(17.0, 17.3, 31)
+    lons = np.linspace(-62.75, -62.40, 36)
+    la, lo = np.meshgrid(lats, lons, indexing="ij")
+    acc = 0.0
+    for h in range(hours + 1):
+        if h:
+            acc += rain_per_hour[h - 1]
+        t = CYCLE + timedelta(hours=h)
+        with h5py.File(run_dir / f"wrfout_d03_{t:%Y-%m-%d_%H_%M_%S}", "w") as f:   # nocolons
+            f["XLAT"] = la[None].astype("f4")
+            f["XLONG"] = lo[None].astype("f4")
+            f["RAINNC"] = np.full((1,) + la.shape, acc * 0.75, "f4")
+            f["RAINC"] = np.full((1,) + la.shape, acc * 0.25, "f4")
+            f["HGT"] = (100 + 500 * np.exp(-((la - 17.15) ** 2 + (lo + 62.58) ** 2) / 0.003))[None].astype("f4")
+            f["T2"] = np.full((1,) + la.shape, 299.15, "f4")
+            f["Q2"] = np.full((1,) + la.shape, 0.016, "f4")
+            f["PSFC"] = np.full((1,) + la.shape, 100000.0, "f4")
+            f["U10"] = np.full((1,) + la.shape, -6.0, "f4")    # blowing toward the west: an east wind
+            f["V10"] = np.zeros((1,) + la.shape, "f4")
+
+
+def test_post_hourly_rain_and_point_values(tmp_path):
+    write_wrfout(tmp_path)
+    files = post.out_files(tmp_path, "d03")
+    assert len(files) == 4
+    pt = post.read_point(files, *ISLAND)
+    issued = CYCLE + timedelta(hours=5)
+    fr = post.build_run(wcfg.Store(), pt, *ISLAND, CYCLE, issued)
+    rain = [v for v in fr.values if v[0] == "precipitation"]
+    assert [r[2] for r in rain] == pytest.approx([0.0, 1.2, 0.4], abs=1e-3)
+    assert rain[0][1] == CYCLE + timedelta(hours=1)            # valid at the END of the hour
+    wd = [v[2] for v in fr.values if v[0] == "wind_direction_10m"]
+    assert wd == pytest.approx([90.0] * 3)                       # from the east
+    rh = [v[2] for v in fr.values if v[0] == "relative_humidity_2m"][0]
+    assert 70 < rh < 90
+    assert fr.run["model"] == "wrf_1km" and fr.run["fetched_at"] == issued and fr.run["model_init_time"] == CYCLE
+    assert fr.run["grid_elevation"] > 400                        # the peak's cell, not sea
+
+
+def test_post_refuses_a_point_outside_the_grid(tmp_path):
+    write_wrfout(tmp_path, hours=1)
+    with pytest.raises(ValueError, match="outside the domain"):
+        post.read_point(post.out_files(tmp_path, "d03"), 18.0, -62.58)
+
+
+def test_dry_run_walks_every_step_in_order(cfg):
+    r = runner.Runner(cfg, CYCLE, dry_run=True)
+    rec = r.run(*ISLAND, store=lambda d: None)
+    joined = "\n".join(r.commands)
+    order = [joined.index(x) for x in ("fetch GFS", "geogrid.exe", "ungrib.exe", "metgrid.exe", "real.exe",
+                                       "wrf.exe", "post d03")]
+    assert order == sorted(order)
+    assert "docker run --rm" in joined and "/work/runs/2026112300" in joined and "nevis-wrf:4.6" in joined
+    assert rec["status"] == "ok" and rec["within_limit"] is True and rec["limit_seconds"] == 24 * 3600
+
+
+def test_latest_cycle_waits_for_gfs(cfg):
+    assert runner.latest_cycle(cfg, datetime(2026, 11, 23, 5, tzinfo=UTC)) == CYCLE
+    assert runner.latest_cycle(cfg, datetime(2026, 11, 23, 3, tzinfo=UTC)) == CYCLE - timedelta(days=1)
+
+
+def test_prune_keeps_the_1km_output(tmp_path):
+    for n in ("met_em.d01.x.nc", "wrfout_d01_x", "wrfout_d03_x", "GRIBFILE.AAA", "namelist.input", "run_log.json"):
+        (tmp_path / n).write_bytes(b"x" * 10)
+    assert runner.prune(tmp_path) == 30
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["namelist.input", "run_log.json", "wrfout_d03_x"]

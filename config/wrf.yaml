@@ -1,0 +1,52 @@
+# Phase 3 trial: WRF 9 / 3 / 1 km on the personal PC at Beach.
+# IN DEVELOPMENT — not deployed, not scored yet. See docs/PHASE3-WRF.md.
+#
+# Centres are public points (island and sea), never the house: the house
+# position comes from NEVIS_LATITUDE / NEVIS_LONGITUDE at run time and is
+# used only to read the forecast out of the 1 km grid.
+enabled: false
+
+# On the PC, inside WSL2's Linux file system (not /mnt/c or /mnt/d: WPS
+# file names contain colons, which Windows drives refuse).
+work_dir: ~/nevis-wrf
+geog_dir: ~/nevis-wrf/WPS_GEOG
+image: nevis-wrf:4.6
+executor: docker
+
+domains:
+  # 9 km parent, ~1080 × 900 km: the synoptic flow and the trade-wind
+  # inversion upstream. Cumulus scheme on (too coarse to resolve showers).
+  - {name: parent-9km, dx_km: 9, e_we: 121, e_sn: 101, center: [17.0, -62.0], cumulus: true}
+  # 3 km, ~450 km: the northern Leewards and the sea upwind of them.
+  - {name: leewards-3km, dx_km: 3, e_we: 151, e_sn: 151, center: [17.1, -62.3]}
+  # 1 km, ~120 × 90 km: St Kitts, Nevis and ~30 km of open sea upwind (east),
+  # so showers form and organise before they reach the islands.
+  - {name: nevis-1km, dx_km: 1, e_we: 121, e_sn: 91, center: [17.2, -62.5]}
+
+physics:
+  mp_physics: 8          # Thompson
+  bl_pbl_physics: 5      # MYNN 2.5
+  sf_sfclay_physics: 5
+  sf_surface_physics: 2  # Noah
+  ra_lw_physics: 4       # RRTMG
+  ra_sw_physics: 4
+  radt_minutes: 10
+  cu_physics: 1          # Kain–Fritsch, 9 km only
+
+gfs:
+  interval_hours: 3
+  margin_deg: 3.0
+
+run:
+  cycle_hour: 0          # 00 UTC GFS, ready ~04 UTC, run overnight
+  lead_hours: 48
+  max_wall_fraction: 0.5 # kill criterion: finish in under 24 h of compute
+  mpi_ranks: 8           # Ryzen 7 3800X: 8 physical cores
+  e_vert: 45
+  p_top_pa: 5000
+  time_step_per_km: 5.0  # 45 s outer step → 15 s at 3 km, 5 s at 1 km
+
+store:
+  provider: wrf-home
+  model: wrf_1km
+  domain: d03

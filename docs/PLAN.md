@@ -287,6 +287,11 @@ learnable.
 verification reports show a specific gap that downscaling would plausibly fill.**
 Record that justification in the repo before writing any code.
 
+> 2026-11-23: development started early, by the owner's choice, as a trial
+> on the personal PC (docs/PHASE3-WRF.md). It is not deployed or scored; the
+> gate above still decides whether it is ever used, and the kill criteria
+> below still apply.
+
 ### What it would be
 
 Nested WRF — 9 km / 3 km / 1 km — over the northern Leewards, with GFS 0.25°

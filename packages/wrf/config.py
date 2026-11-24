@@ -1,0 +1,123 @@
+"""Settings for the WRF trial, in their own file (config/wrf.yaml).
+
+Kept out of settings.yaml on purpose: the forecast service never runs WRF,
+and a new top-level section there would make every host copy look stale.
+The house position still comes from settings.yaml + NEVIS_LATITUDE /
+NEVIS_LONGITUDE, never from this file.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Literal
+
+import yaml
+from pydantic import BaseModel, Field, model_validator
+
+
+class Domain(BaseModel):
+    """One WRF domain. The outermost has no parent; each nest is centred on
+    its own `center` (lat, lon), placed inside its parent at a whole number of
+    parent cells."""
+
+    name: str
+    dx_km: float = Field(gt=0)
+    e_we: int = Field(gt=10)          # grid points west–east (staggered: cells + 1)
+    e_sn: int = Field(gt=10)
+    center: tuple[float, float]
+    cumulus: bool = False             # cumulus scheme on (coarse domains only)
+    history_minutes: int = 60
+
+
+class Physics(BaseModel):
+    """WRF option numbers. Defaults follow docs/PLAN.md §7: Thompson, MYNN,
+    RRTMG, Noah; cumulus only on the 9 km parent (grey zone below that)."""
+
+    mp_physics: int = 8               # Thompson
+    bl_pbl_physics: int = 5           # MYNN 2.5
+    sf_sfclay_physics: int = 5        # MYNN surface layer
+    sf_surface_physics: int = 2       # Noah LSM
+    ra_lw_physics: int = 4            # RRTMG
+    ra_sw_physics: int = 4
+    radt_minutes: int = 10
+    cu_physics: int = 1               # Kain–Fritsch, where Domain.cumulus
+    sf_lake_physics: int = 0
+
+
+class Gfs(BaseModel):
+    """GFS 0.25° boundary conditions from NOMADS, cut to a box around the
+    outer domain by the grib filter (~6 MB a file instead of ~500 MB)."""
+
+    filter_url: str = "https://nomads.ncep.noaa.gov/cgi-bin/filter_gfs_0p25.pl"
+    # Fallback when NOMADS has rolled the cycle off (it keeps ~10 days):
+    # whole files from the NOAA Open Data bucket, ~500 MB each.
+    aws_url: str = "https://noaa-gfs-bdp-pds.s3.amazonaws.com"
+    interval_hours: int = 3
+    margin_deg: float = 3.0           # beyond the outer domain on each side
+    timeout_s: float = 120
+    retries: int = 3
+
+
+class Run(BaseModel):
+    cycle_hour: int = 0               # 00 UTC GFS
+    lead_hours: int = 48
+    # Kill criterion (PLAN §7): a cycle must finish in under half its lead.
+    max_wall_fraction: float = 0.5
+    mpi_ranks: int = 8                # one per physical core on the 3800X
+    e_vert: int = 45
+    p_top_pa: int = 5000
+    time_step_per_km: float = 5.0     # outer time step = this × dx (s); < 6 is the usual safe range
+
+
+class Store(BaseModel):
+    provider: str = "wrf-home"
+    model: str = "wrf_1km"
+    # Which domain's output is the forecast (the innermost).
+    domain: str = "d03"
+    variables: list[Literal["precipitation", "temperature_2m", "relative_humidity_2m",
+                            "wind_speed_10m", "wind_direction_10m"]] = [
+        "precipitation", "temperature_2m", "relative_humidity_2m", "wind_speed_10m", "wind_direction_10m"]
+
+
+class WrfConfig(BaseModel):
+    enabled: bool = False
+    # In WSL2's own Linux file system, not /mnt/c or /mnt/d: WPS and WRF
+    # write file names with colons (FILE:2026-…, met_em…:00:00.nc), which
+    # Windows file systems refuse, and Linux-side I/O is much faster.
+    work_dir: str = "~/nevis-wrf"
+    # WPS static geography (the "mandatory high-resolution" set, ~29 GB).
+    geog_dir: str = "~/nevis-wrf/WPS_GEOG"
+    image: str = "nevis-wrf:4.6"
+    # How external steps run. "docker" wraps each in `docker run` with the
+    # work dir mounted at /work; "local" runs them as-is (inside the image).
+    executor: Literal["docker", "local"] = "docker"
+    domains: list[Domain]
+    physics: Physics = Field(default_factory=Physics)
+    gfs: Gfs = Field(default_factory=Gfs)
+    run: Run = Field(default_factory=Run)
+    store: Store = Field(default_factory=Store)
+
+    @model_validator(mode="after")
+    def _nests(self) -> "WrfConfig":
+        if not self.domains:
+            raise ValueError("wrf.domains: at least one domain")
+        for parent, child in zip(self.domains, self.domains[1:]):
+            r = parent.dx_km / child.dx_km
+            if abs(r - round(r)) > 1e-6 or round(r) < 2:
+                raise ValueError(f"wrf.domains: {child.name} dx must be the parent's divided by a whole number ≥ 2")
+            for n, side in ((child.e_we, "e_we"), (child.e_sn, "e_sn")):
+                if (n - 1) % round(r):
+                    raise ValueError(f"wrf.domains: {child.name} {side}−1 must be a multiple of the ratio {round(r)}")
+        if self.store.domain not in {f"d{i + 1:02d}" for i in range(len(self.domains))}:
+            raise ValueError(f"wrf.store.domain {self.store.domain} is not one of the domains")
+        return self
+
+
+def default_path() -> Path:
+    return Path(__file__).resolve().parents[2] / "config" / "wrf.yaml"
+
+
+def load(path: str | Path | None = None) -> WrfConfig:
+    p = Path(path) if path else default_path()
+    with p.open(encoding="utf-8") as fh:
+        return WrfConfig.model_validate(yaml.safe_load(fh) or {})

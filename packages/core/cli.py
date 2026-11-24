@@ -63,6 +63,13 @@ def _main(argv: list[str] | None = None) -> int:
     gr.add_argument("--start", required=True, help="ISO-8601 UTC time of the first scan")
     gr.add_argument("--frames", type=int, default=6)
     gr.add_argument("--out", required=True)
+    wr = sub.add_parser("wrf", help="Phase 3 trial (in development): WRF 9/3/1 km on the PC")
+    wr.add_argument("action", choices=["plan", "namelists", "fetch", "run", "store"])
+    wr.add_argument("--wrf-config", help="default config/wrf.yaml")
+    wr.add_argument("--cycle", help="cycle as YYYYMMDDHH (default: newest ready one)")
+    wr.add_argument("--steps", help="comma-separated subset of: fetch,geogrid,ungrib,metgrid,real,wrf,post,store")
+    wr.add_argument("--dry-run", action="store_true", help="print what would run")
+    wr.add_argument("--lead", type=int, help="forecast length in hours (default from wrf.yaml; short for a benchmark)")
     sub.add_parser("run", help="run the service: live ingest + scheduled jobs")
     w = sub.add_parser("web", help="serve the web page, JSON API and /health")
     w.add_argument("--host", help="default from settings (0.0.0.0)")
@@ -201,6 +208,9 @@ def _main(argv: list[str] | None = None) -> int:
         print(rep.to_markdown())
         return 0 if rep.passed else 2
 
+    if a.cmd == "wrf":
+        return _wrf(a, settings, secrets)
+
     if a.cmd == "verify":
         from nevis_forecast.verify import report
 
@@ -241,3 +251,71 @@ def _main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+def _wrf(a, settings, secrets) -> int:
+    """Phase 3 trial on the PC. The house point comes from settings (and so
+    from NEVIS_LATITUDE / NEVIS_LONGITUDE), never from config/wrf.yaml."""
+    from datetime import UTC, datetime
+    from pathlib import Path
+
+    from nevis_forecast.wrf import config as wcfg, namelist, runner
+
+    cfg = wcfg.load(a.wrf_config)
+    if a.lead:
+        cfg = cfg.model_copy(update={"run": cfg.run.model_copy(update={"lead_hours": a.lead})})
+    cycle = (datetime.strptime(a.cycle, "%Y%m%d%H").replace(tzinfo=UTC) if a.cycle
+             else runner.latest_cycle(cfg, utcnow()))
+    r = runner.Runner(cfg, cycle, dry_run=a.dry_run or a.action in ("plan", "namelists"))
+    lay = r.layout
+    lat, lon = settings.site.latitude, settings.site.longitude
+
+    if a.action == "plan":
+        print(f"cycle {cycle:%Y-%m-%d %H}Z, lead {cfg.run.lead_hours} h, layout {runner.layout_id(cfg)}")
+        for d in lay.domains:
+            print(f"  {d.name} {d.spec.name:14s} {d.spec.dx_km:g} km {d.spec.e_we}x{d.spec.e_sn} "
+                  f"({d.width_km:.0f}x{d.height_km:.0f} km) dt {d.time_step_s:g} s "
+                  f"parent start ({d.i_parent_start},{d.j_parent_start}) {d.bounds(lay.projection)}")
+        inner = lay.domains[-1]
+        print(f"  house inside {inner.name} with 10 km to spare: {inner.contains(lay.projection, lat, lon, 10)}")
+        for w in lay.work(cfg.run.lead_hours, cfg.run.e_vert):
+            print(f"  work {w['domain']}: {w['columns']} columns x {w['steps']} steps = {w['share']:.0%} of the run")
+        print(f"  kill criterion: compute under {cfg.run.lead_hours * cfg.run.max_wall_fraction:g} h")
+        return 0
+
+    if a.action == "namelists":
+        out = Path(cfg.work_dir) / "preview"
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "namelist.wps").write_text(namelist.wps(cfg, lay, cycle, r.cpath(r.static)), encoding="utf-8")
+        (out / "namelist.input").write_text(namelist.wrf_input(cfg, lay, cycle, 34, 4), encoding="utf-8")
+        print(f"wrote {out / 'namelist.wps'} and {out / 'namelist.input'} (level counts are placeholders "
+              "until a real metgrid run)")
+        return 0
+
+    def store(run_dir: Path) -> None:
+        import gzip
+
+        from nevis_forecast.timeutil import parse_ts
+
+        doc = json.loads((run_dir / "forecast.json").read_text(encoding="utf-8"))
+        run = doc["run"]
+        for k in ("fetched_at", "model_init_time"):
+            run[k] = parse_ts(run[k])
+        run["raw_gz"] = gzip.compress(json.dumps(doc).encode())
+        vals = [(v, parse_ts(t), x) for v, t, x in doc["values"]]
+        rid = _db(secrets).insert_forecast_run(run, vals)
+        print(f"stored {run['model']} {cycle:%Y%m%d%H}: run {rid}, {len(vals)} values")
+
+    if a.action == "fetch":
+        r.run(lat, lon, steps=["fetch"])
+        print(f"GFS files in {r.run_dir / 'gfs'}")
+        return 0
+    if a.action == "store":
+        store(r.run_dir)
+        return 0
+    steps = a.steps.split(",") if a.steps else None
+    rec = r.run(lat, lon, steps=steps, store=store if secrets.nevis_dsn or a.dry_run else None)
+    if a.dry_run:
+        print("\n".join(r.commands))
+    print(json.dumps({k: rec[k] for k in ("status", "compute_seconds", "limit_seconds", "within_limit")}))
+    return 0 if rec["status"] == "ok" else 1
