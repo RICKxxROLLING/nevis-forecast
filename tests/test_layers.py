@@ -392,3 +392,36 @@ def test_terrain_shows_in_the_stored_layers(tmp_path, ir):
     job.run_once()
     t = db.runs[-1][0]["layers"]["terrain"]
     assert set(t["points"]) == set(job.points) and t["version"] == S.nowcast.terrain.version
+    assert t["wrf"]["status"] == "off"                             # this database has no 1 km runs
+
+
+def test_terrain_uses_the_1km_model_when_a_run_covers_the_hours(tmp_path, ir):
+    import gzip
+
+    from nevis_forecast.wrf import post
+
+    now = ir[-1][0] + timedelta(minutes=8)
+    cycle = now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=1)
+    lats, lons = np.arange(45), np.arange(53)
+    rain = np.full((54, 45, 53), 0.2, "float32")
+    land = np.zeros((45, 53), bool)
+    land[20:35, 20:40] = True                                       # Nevis and around, roughly
+    rain[:, land] = 0.5                                             # the 1 km model: 2.8× over land
+
+    class WrfDB(LayerDB):
+        def wrf_fields(self, n):
+            return [{"cycle": cycle, "model": "wrf_1km", "shape": [45, 53], "step_deg": 0.01,
+                     "bounds": {"lat_min": 16.98, "lat_max": 17.42, "lon_min": -62.90, "lon_max": -62.38},
+                     "valid_end": [cycle + timedelta(hours=h) for h in range(1, 55)],
+                     "rain_u8": gzip.compress(post.encode_rain(rain).tobytes()),
+                     "land_gz": gzip.compress(np.packbits(land).tobytes())}]
+
+    db = WrfDB(now)
+    job = _job(tmp_path, db, Clock(now))
+    job.run_once()
+    layers = db.runs[-1][0]["layers"]
+    t = layers["terrain"]
+    assert t["wrf"]["status"] == "ok" and t["version"].endswith("+wrf") and layers["version"].endswith("+wrf")
+    h = t["points"]["house"]
+    assert h["wrf"] is not None and h["factor"] == pytest.approx(h["wrf"], abs=0.01)   # weight 1: the map
+    assert "formula" in h and 1.5 < h["factor"] <= S.nowcast.terrain.factor_max

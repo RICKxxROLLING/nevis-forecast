@@ -80,7 +80,8 @@ def _layers_summary(layers: dict | None) -> dict | None:
         return None
     out = {k: layers.get(k) for k in ("low_cloud", "steering", "version")}
     t = layers.get("terrain") or {}
-    out["terrain"] = {"house": (t.get("points") or {}).get("house"), "error": t.get("error")} if t else None
+    out["terrain"] = {"house": (t.get("points") or {}).get("house"), "error": t.get("error"),
+                      "wrf": t.get("wrf"), "version": t.get("version")} if t else None
     bg = layers.get("background") or {}
     out["background"] = {"status": bg.get("status"), "n_models": bg.get("n_models"),
                          "house": (bg.get("points") or {}).get("house"), "detail": bg.get("detail")}

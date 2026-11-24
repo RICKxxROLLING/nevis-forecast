@@ -312,6 +312,11 @@ nowcast:
     height_gain_per_km: 0.6
     uplift_gain_per_ms: 0.8
     drift_minutes: 6
+    # Our own 1 km model's rain over the next hours, against the open sea
+    # around, in place of the formula above (1.0) or blended with it; the
+    # formula alone when no run covers the hours or they are dry in it.
+    wrf_pattern: true
+    wrf_weight: 1.0
   # Synthetic radar: the nowcast's chance of rain on a ~1 km grid over Nevis,
   # every 10 min for 3.5 h (all three layers). A map of the forecast, not a
   # measurement.

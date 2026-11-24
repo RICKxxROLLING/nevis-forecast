@@ -1667,9 +1667,13 @@ function layerLines(ly) {
     out.push(`<strong>Station nearcast:</strong> <span class="muted">not available${nc.detail ? ` (${esc(nc.detail)})` : ""}.</span>`);
   }
   const tr = ly.terrain && ly.terrain.house;
-  if (tr && tr.height_m != null) {
+  const tw = ly.terrain && ly.terrain.wrf;
+  if (tr && tw && tw.status === "ok" && tr.wrf != null) {
+    out.push(`<strong>Terrain (our 1 km model):</strong> its rain over the next few hours puts the house at ×${fmt(tr.factor, 2)} the open sea around; the map's squares are shaped the same way (the slope formula alone would say ×${fmt(tr.formula, 2)}). <span class="muted">Run from ${esc(fmtHour(tw.cycle))} ${TZA()}; the 1 km model says where, the satellite and models say when.</span>`);
+  } else if (tr && tr.height_m != null) {
     const side = tr.uplift_ms > 0.15 ? "on the windward side" : tr.uplift_ms < -0.15 ? "in the lee" : "on fairly level ground for this wind";
-    out.push(`<strong>Terrain:</strong> the house is at ${tr.height_m} m ${side}, so warm showers are ×${fmt(tr.factor, 2)} as likely as over open ground.`);
+    const why = tw && tw.status === "dry" ? " (the 1 km model is dry for these hours, so the slope formula is used)" : "";
+    out.push(`<strong>Terrain:</strong> the house is at ${tr.height_m} m ${side}, so warm showers are ×${fmt(tr.factor, 2)} as likely as over open ground${why}.`);
   }
   if (st) out.push(`<span class="muted">Showers steered from the ${COMPASS_WORD[compass(st.from_deg)] || compass(st.from_deg)} at ${Math.round(st.speed_kmh)} km/h (${esc(st.source)}).</span>`);
   return out;

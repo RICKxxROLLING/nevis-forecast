@@ -302,6 +302,18 @@ class NowcastJob:
                                          inc.index[0].to_pydatetime(), inc.index[-1].to_pydatetime()))
         return out
 
+    def _wrf_pattern(self, now: datetime, tp):
+        """Our own 1 km model's rain pattern for the next hours, or (None, why)."""
+        from . import wrf_pattern
+
+        if not tp.wrf_pattern or not hasattr(self.db, "wrf_fields"):
+            return None, {"status": "off"}
+        try:
+            return wrf_pattern.build(self.db.wrf_fields(2), now, tp)
+        except Exception as e:                       # no table yet, or a bad row: the formula alone
+            log.warning("1 km terrain pattern unavailable: %s", e)
+            return None, {"status": "unavailable", "detail": str(e)}
+
     def _model_values(self, now: datetime):
         """Fresh model runs' rain, rain chance and 10 m wind at Nevis."""
         bg = self.s.nowcast.background
@@ -376,11 +388,23 @@ class NowcastJob:
         tp = p.terrain
         tf: dict[str, float] = {}
         if tp.enabled:
+            wp, winfo = self._wrf_pattern(now, tp)
             try:
                 for name, (lat, lon) in list(self.points.items()) + list(rpts.items()):
-                    tf[name] = terr.factor(lat, lon, steer, tp)["factor"]
-                parts = {n: terr.factor(*self.points[n], steer, tp) for n in self.points}
-                layers["terrain"] = {"version": tp.version, "points": parts}
+                    f = terr.factor(lat, lon, steer, tp)["factor"]
+                    tf[name] = wp.blend(f, lat, lon) if wp else f
+                parts = {}
+                for n, (lat, lon) in self.points.items():
+                    d = terr.factor(lat, lon, steer, tp)
+                    if wp:
+                        w = wp.factor(lat, lon)
+                        d = {**d, "formula": d["factor"], "wrf": None if w is None else round(w, 3),
+                             "factor": round(tf[n], 3)}
+                    parts[n] = d
+                version = tp.version + ("+wrf" if wp else "")
+                layers["terrain"] = {"version": version, "points": parts, "wrf": winfo}
+                if wp:
+                    layers["version"] += "+wrf"
             except Exception as e:
                 log.warning("terrain factors unavailable: %s", e)
                 tf, layers["terrain"] = {}, {"error": str(e)}
