@@ -114,6 +114,15 @@ row (the map). The page (an image from 2026-11-24 or later) shows the map
 card once the first row exists; the card says "stale" after 36 h without
 a new run.
 
+**Lagged ensemble (free).** Each 48 h run overlaps the next night's run for
+its second day, so every hour of the newest run's first day is forecast
+twice. `/api/wrf` sends `lagged`: per hour, how many of the runs that cover
+it (outside their 6 h spin-up) have ≥ 0.2 mm within 2 km of each square,
+and each earlier run's amount at the house. The page has a "Runs agreeing"
+map and draws the night before's run on the house chart. With 48 h runs
+there are at most two members, on the first day only; a 72 h lead would give
+three on day one and two on day two, at ~9.6 h of compute a night.
+
 ## Milestones
 
 1. Image builds; `geogrid.exe`, `ungrib.exe`, `metgrid.exe`, `real.exe`,
