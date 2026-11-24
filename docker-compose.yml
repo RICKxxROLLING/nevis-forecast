@@ -16,6 +16,10 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+    # Published for the Phase 3 WRF PC, which stores its runs over the LAN.
+    # Loopback only unless NEVIS_DB_BIND in .env names the Unraid LAN address.
+    ports:
+      - "${NEVIS_DB_BIND:-127.0.0.1}:${NEVIS_DB_PORT:-5432}:5432"
 
   nevis:
     image: ghcr.io/${NEVIS_GHCR_OWNER:-rickxxrolling}/nevis-forecast:${NEVIS_TAG:-latest}

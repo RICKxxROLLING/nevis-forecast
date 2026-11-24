@@ -221,6 +221,47 @@ def test_good_post_prunes_and_old_runs_go(cfg, tmp_path):
     assert len(left) == 7 and "2026112300" in left                # this run + the 6 newest before it
 
 
+def test_store_sends_the_run_and_map_to_the_database(cfg, tmp_path, monkeypatch):
+    import gzip
+    import json
+
+    import yaml
+
+    from nevis_forecast import cli
+
+    r = runner.Runner(cfg, CYCLE, clock=lambda: CYCLE + timedelta(hours=4))
+    r.run_dir.mkdir(parents=True)
+    write_wrfout(r.run_dir)
+    assert r.run(*ISLAND, steps=["post"])["status"] == "ok"
+    # The log as a nightly run leaves it when its store step starts: no total yet.
+    r.log_path.write_text(json.dumps({"steps": [{"step": "wrf", "seconds": 22559.0},
+                                                {"step": "post", "seconds": 5.2}]}), encoding="utf-8")
+    wy = tmp_path / "wrf.yaml"
+    wy.write_text(yaml.safe_dump(cfg.model_dump(mode="json")), encoding="utf-8")
+
+    class FakeDb:
+        def __init__(self):
+            self.runs, self.fields = [], []
+
+        def insert_forecast_run(self, run, values):
+            self.runs.append((run, values))
+            return 1
+
+        def insert_wrf_field(self, row):
+            self.fields.append(row)
+
+    db = FakeDb()
+    monkeypatch.setattr(cli, "_db", lambda secrets: db)
+    rc = cli.main(["--config", str(ROOT / "config" / "settings.yaml"), "wrf", "store",
+                   "--wrf-config", str(wy), "--cycle", "2026112300"])
+    assert rc == 0 and len(db.runs) == 1 and len(db.fields) == 1
+    run, values = db.runs[0]
+    assert run["model"] == "wrf_1km" and isinstance(run["model_init_time"], datetime)
+    assert json.loads(gzip.decompress(run["raw_gz"]))["run"]["model"] == "wrf_1km"
+    assert values and db.fields[0]["cycle"] == CYCLE
+    assert db.fields[0]["detail"]["compute_seconds"] == 22564.2
+
+
 def test_outer_domains_save_every_three_hours(cfg):
     i = namelist.wrf_input(cfg, place(cfg), CYCLE, 34, 4)
     assert "history_interval             = 180, 180, 60," in i

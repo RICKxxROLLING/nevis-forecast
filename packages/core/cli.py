@@ -297,11 +297,12 @@ def _wrf(a, settings, secrets) -> int:
 
         from nevis_forecast.timeutil import parse_ts
 
-        doc = json.loads((run_dir / "forecast.json").read_text(encoding="utf-8"))
+        text = (run_dir / "forecast.json").read_text(encoding="utf-8")
+        doc = json.loads(text)
         run = doc["run"]
         for k in ("fetched_at", "model_init_time"):
             run[k] = parse_ts(run[k])
-        run["raw_gz"] = gzip.compress(json.dumps(doc).encode())
+        run["raw_gz"] = gzip.compress(text.encode())
         vals = [(v, parse_ts(t), x) for v, t, x in doc["values"]]
         db = _db(secrets)
         rid = db.insert_forecast_run(run, vals)
@@ -310,8 +311,10 @@ def _wrf(a, settings, secrets) -> int:
             from nevis_forecast.wrf import post as wpost
 
             log = json.loads((run_dir / "run_log.json").read_text(encoding="utf-8")) if (run_dir / "run_log.json").is_file() else {}
+            # In a nightly run the store step comes before the log's total.
+            compute = log.get("compute_seconds") or round(sum(s["seconds"] for s in log.get("steps", [])), 1) or None
             db.insert_wrf_field(wpost.field_row(run_dir / "fields.npz", run["model_init_time"], run["fetched_at"],
-                                                run["model"], {"compute_seconds": log.get("compute_seconds")}))
+                                                run["model"], {"compute_seconds": compute}))
             print("stored the map for the page")
 
     if a.action == "fetch":

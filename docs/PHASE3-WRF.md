@@ -78,9 +78,31 @@ after the first full run: 32 GB. The log records `pruned_mb` and
 6. **Static geography** (~2.6 GB download, ~29 GB unpacked) into
    `~/nevis-wrf/WPS_GEOG`: the "mandatory high-resolution" set from the WRF
    site (`geog_high_res_mandatory.tar.gz`).
-7. **Environment** in `~/nevis-forecast/.env` (never committed):
-   `NEVIS_LATITUDE`, `NEVIS_LONGITUDE`, and later `NEVIS_DSN` for the Unraid
-   database over the LAN.
+7. **Environment** in `~/nevis-forecast/.env` (never committed, mode 600):
+   `NEVIS_LATITUDE`, `NEVIS_LONGITUDE` and `NEVIS_DSN`
+   (`postgresql://nevis:…@10.2.1.75:5432/nevis`), copied from the Unraid
+   stack's `.env`.
+8. **Database on the LAN.** The stack's `.env` on Unraid sets
+   `NEVIS_DB_BIND=10.2.1.75`, so the compose file publishes TimescaleDB on
+   the LAN address only (without it, loopback only). Nothing is forwarded on
+   the router.
+9. **Nightly task.** In Windows PowerShell (no admin needed):
+   `scripts\register-wrf-task.ps1`. It registers `\Nevis\Nevis WRF nightly`
+   at 00:15 local time, running `scripts/wrf-nightly.ps1`, which keeps
+   the PC awake and runs `scripts/wrf-nightly.sh` in WSL. It runs only while
+   you are signed in (so no password is stored); it starts late if the PC
+   was off at 00:15, and wakes the PC from sleep only if wake timers are
+   allowed in the power plan. Logs: `~/nevis-wrf/logs/<cycle>.log`.
+
+## The nightly run
+
+`scripts/wrf-nightly.sh` picks the newest 00 UTC cycle (the day before's
+before 04 UTC), pulls `main`, loads `.env`, and runs every step through
+`store`. It skips a cycle that is already stored, and it never runs twice
+at once. It finishes around 06:45 local time. Each night stores a
+`forecast_run` (`wrf-home` / `wrf_1km`, the house point) and a `wrf_field`
+row (the map). The page shows the map card once the first row exists; the
+card says "stale" after 36 h without a new run.
 
 ## Milestones
 
@@ -109,14 +131,14 @@ after the first full run: 32 GB. The log records `pruned_mb` and
    plausible run, not yet a score. The map card on the page (`/api/wrf`,
    "Our own 1 km model", shown only once data exists) was checked with this
    run's `fields.npz` through `NEVIS_DEMO_WRF`.
-5. Nightly run (WSL cron or Windows Task Scheduler) that stores into the
-   database as `wrf_1km`. Not added to the page or the scores yet.
+5. Nightly run that stores into the database as `wrf_1km`. **Set up
+   2026-11-24**: database published on the LAN, the 24 Nov run stored by
+   hand, and the Windows task registered. Not in the scores yet.
 6. Add `wrf_1km` to the verification reports and run three months against
    the kill criteria.
 
 ## Not built yet
 
-- Scheduling (milestone 5) and the database link from the PC.
 - `wrf_1km` in `Settings.forecast_models()`, so the reports score it.
 - Rain at the three stations as well as the house (the 1 km grid has them
   all; storing them needs one forecast run per point, like Open-Meteo).
