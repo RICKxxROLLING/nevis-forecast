@@ -131,6 +131,17 @@ there are two members for +7 to +30 h (the run two nights back reaches only
 +6, inside the newest run's spin-up); a 72 h lead would give three on day one
 and two on day two, at ~9.6 h of compute a night.
 
+**Synthetic radar terrain (live 2026-11-24).** The nowcast's warm-shower
+layers multiply the models' shower chance by a terrain factor per point and
+radar square. That factor is now the geometric mean of the slope formula
+(`nowcast/terrain.py`) and the 1 km pattern (`nowcast/wrf_pattern.py`): the
+mean rain of the runs of the last 3 days past spin-up, smoothed ~1.5 km,
+against the open sea around. A few hours of one run were tried first and
+rejected: on the first run the house swung from x0.4 to x2.5 hour to hour,
+uncorrelated with the terrain. `terrain.wrf_weight` (0.5) moves it toward
+the 1 km pattern once the scores say so; layer runs record `oro-v1+wrf`.
+First live cycle: house x1.48 (1 km x1.33, formula x1.65).
+
 ## Milestones
 
 1. Image builds; `geogrid.exe`, `ungrib.exe`, `metgrid.exe`, `real.exe`,
