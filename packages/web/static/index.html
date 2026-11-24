@@ -242,15 +242,19 @@ details.more[open] > summary { padding-bottom: 6px; }
       <p class="skill" id="wrf-status"></p>
       <div class="two">
         <div>
+          <div class="seg hidden" id="wrf-mode" role="group" aria-label="Map shows" style="margin:0 0 8px"><button type="button" data-mode="rain" aria-pressed="true">Newest run</button><button type="button" data-mode="agree" aria-pressed="false">Runs agreeing</button></div>
           <div class="chart" id="wrf-box"><canvas id="wrf" aria-label="Rain in the 1 km model, hour by hour"></canvas></div>
           <div class="sat-bar"><button id="wrf-play" type="button">Play</button><input id="wrf-pos" type="range" min="0" max="0" value="0" aria-label="Hour"><span id="wrf-time"></span></div>
-          <div class="sat-bar"><span>Light</span><span class="ramp" id="wrf-ramp"></span><span>Heavy</span><span class="muted">colour: rain in that hour (0.2 → 40 mm) · shading: the hills as the model sees them</span></div>
+          <div class="sat-bar" id="wrf-key"><span>Light</span><span class="ramp" id="wrf-ramp"></span><span>Heavy</span><span class="muted">colour: rain in that hour (0.2 → 40 mm) · shading: the hills as the model sees them</span></div>
+          <div class="sat-bar hidden" id="wrf-key-agree"></div>
           <p class="muted" style="font-size:11px;margin:4px 0 0">WRF 4.6 · 9/3/1 km nests from NOAA GFS · coastline © OpenStreetMap contributors.</p>
         </div>
         <div>
-          <div class="gate-sub">Rain at the house in this run, by hour</div>
+          <div class="gate-sub">Rain at the house, by hour</div>
+          <div class="legend hidden" id="wrf-house-key"></div>
           <div class="chart" id="wrf-house"></div>
-          <p class="muted" style="font-size:12px;margin:6px 0 0">One run, not an ensemble: it shows what the model thinks the islands do to the trade-wind showers, not a chance of rain. Click the chart to jump the map to that hour.</p>
+          <p class="skill" id="wrf-agree-sum" style="margin:6px 0 0"></p>
+          <p class="muted" style="font-size:12px;margin:6px 0 0">Each night's run also covers the next day, so the first day is forecast twice: by the newest run and by the one the night before. Where they agree the picture is steadier; where they differ, treat either as a guess. A comparison of two runs, not a chance of rain. Click the chart to jump the map to that hour.</p>
         </div>
       </div>
     </div>
@@ -1105,7 +1109,38 @@ function drawRadarHouse(r) {
 
 
 /* ---------- trial: our own 1 km model (WRF) ---------- */
-const WRF = { data: null, i: 0, timer: null, playing: false, base: null, frames: null, hx: null, geom: null };
+const WRF = { data: null, i: 0, timer: null, playing: false, base: null, frames: null, hx: null, geom: null, mode: "rain", agree: null };
+const WRF_EARLIER = ["--s2", "--s4"];   // the run 1 and 2 nights before the newest
+function wrfAgreeDecode(w) {
+  // Per hour: how many runs have rain within ~2 km of each square (null: one run only).
+  const [n, m] = w.shape, L = w.lagged || {};
+  return (L.agree || []).map(b64 => {
+    if (!b64) return null;
+    const bin = atob(b64), out = new Uint8Array(n * m);
+    for (let k = 0; k < out.length; k++) out[k] = bin.charCodeAt(k);
+    return out;
+  });
+}
+function wrfAgreeLayer(w, A, members) {
+  // One hue, stronger as more runs agree; nothing where no run has rain nearby.
+  const [nr, nc] = w.shape, img = new ImageData(nc, nr), col = [57, 135, 229];
+  for (let k = 0; k < A.length; k++) {
+    if (!A[k]) continue;
+    const f = A[k] / members, o = 4 * k;
+    img.data[o] = col[0]; img.data[o + 1] = col[1]; img.data[o + 2] = col[2];
+    img.data[o + 3] = Math.round(255 * (f >= 1 ? 0.85 : 0.18 + 0.4 * f));
+  }
+  const cv = document.createElement("canvas"); cv.width = nc; cv.height = nr; cv.getContext("2d").putImageData(img, 0, 0);
+  return cv;
+}
+function wrfSetMode(mode) {
+  WRF.mode = mode;
+  document.querySelectorAll("#wrf-mode button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === mode)));
+  $("#wrf-key").classList.toggle("hidden", mode === "agree");
+  $("#wrf-key-agree").classList.toggle("hidden", mode !== "agree");
+  wrfFrame(WRF.i);
+}
+document.querySelectorAll("#wrf-mode button").forEach(b => b.addEventListener("click", () => wrfSetMode(b.dataset.mode)));
 function wrfDecode(w) {
   // uint8 on a square-root scale: 254 = 100 mm in the hour.
   const [n, m] = w.shape;
@@ -1165,8 +1200,14 @@ function wrfLayer(w, F) {
 function drawWrf(w) {
   const card = $("#wrf-card");
   if (!w || !w.enabled || !w.steps || !w.steps.length) { card.classList.add("hidden"); return; }
-  WRF.data = w; WRF.frames = wrfDecode(w); WRF.base = null;
+  WRF.data = w; WRF.frames = wrfDecode(w); WRF.agree = wrfAgreeDecode(w); WRF.base = null;
   card.classList.remove("hidden");
+  const L = w.lagged || {}, both = (L.members || []).some(x => x > 1);
+  $("#wrf-mode").classList.toggle("hidden", !both);
+  if (!both && WRF.mode === "agree") WRF.mode = "rain";
+  const most = Math.max(1, ...(L.members || [1]));
+  $("#wrf-key-agree").innerHTML = `<span class="legend" style="margin:0"><span><i style="background:rgba(57,135,229,0.38)"></i>${most > 2 ? "Some runs have" : "One run has"} rain within ${L.near_km || 2} km</span><span><i style="background:rgba(57,135,229,0.85)"></i>${most > 2 ? "All runs" : "Both runs"} do</span></span>`;
+  $("#wrf-agree-sum").innerHTML = wrfAgreeSummary(w);
   $("#wrf-sub").textContent = w.label || "";
   const run = `from the ${fmtHour(w.cycle)} ${TZA()} start, ready ${ago(w.age_h * 60)}${w.compute_minutes ? ` after ${w.compute_minutes} min of computing` : ""}`;
   $("#wrf-status").innerHTML = w.status === "ok"
@@ -1191,7 +1232,9 @@ function wrfFrame(i) {
   ctx.drawImage(wrfBase(w, v), 0, 0, v.W, v.H);
   ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
   ctx.filter = `blur(${Math.max(1.5, v.W / 140).toFixed(1)}px)`;
-  ctx.drawImage(wrfLayer(w, WRF.frames[i]), 0, 0, v.W, v.H);
+  const A = WRF.agree && WRF.agree[i], members = ((w.lagged || {}).members || [])[i] || 1;
+  if (WRF.mode === "agree" && A) ctx.drawImage(wrfAgreeLayer(w, A, members), 0, 0, v.W, v.H);
+  else ctx.drawImage(wrfLayer(w, WRF.frames[i]), 0, 0, v.W, v.H);
   ctx.restore();
   if (RADAR.geo) { landPath(ctx, v, geoOutlines(RADAR.geo)); ctx.strokeStyle = "rgba(255,255,255,0.4)"; ctx.lineWidth = 0.8; ctx.stroke(); }
   ctx.textBaseline = "middle";
@@ -1202,7 +1245,9 @@ function wrfFrame(i) {
     if (k === "house") { ctx.fillStyle = "#fff"; ctx.font = "600 12px system-ui, sans-serif"; ctx.fillText(STATE.siteName || "House", x + 8, y - 9); }
   }
   const lead = Math.round((new Date(st.t) - new Date(w.cycle)) / 3600000);
-  $("#wrf-time").textContent = `hour to ${fmtHour(st.t)} ${TZA()} · +${lead} h${lead <= (w.spinup_hours || 0) ? " · spin-up: the model is still building its showers" : ""}`;
+  const note = lead <= (w.spinup_hours || 0) ? " · spin-up: the model is still building its showers"
+    : WRF.mode === "agree" && !A ? " · only the newest run covers this hour" : "";
+  $("#wrf-time").textContent = `hour to ${fmtHour(st.t)} ${TZA()} · +${lead} h${note}`;
   WRF.geom = { cw: v.W / w.shape[1], ch: v.H / w.shape[0] };
   const cur = document.querySelector("#wrf-house .cursor");
   if (cur && WRF.hx) cur.setAttribute("x", WRF.hx(i));
@@ -1221,36 +1266,79 @@ $("#wrf-box").addEventListener("pointermove", (ev) => {
   if (a < 0 || a >= w.shape[0] || c < 0 || c >= w.shape[1]) { hideTip(); return; }
   const mm = WRF.frames[WRF.i][a][c];
   showTip($("#wrf-box"), ev.clientX - rect.left, ev.clientY - rect.top,
-    `<div style="font-weight:600">Hour to ${esc(fmtHour(w.steps[WRF.i].t))} ${TZA()}</div>${mm >= 0.1 ? `${fmt(mm, 1)} mm in the hour` : "dry"}${w.land[a][c] ? ` · model ground ${Math.round(w.terrain[a][c])} m` : ""}`);
+    `<div style="font-weight:600">Hour to ${esc(fmtHour(w.steps[WRF.i].t))} ${TZA()}</div>${mm >= 0.1 ? `${fmt(mm, 1)} mm in the hour` : "dry"} in the newest run${w.land[a][c] ? ` · model ground ${Math.round(w.terrain[a][c])} m` : ""}${wrfAgreeTip(w, a, c)}`);
 });
 $("#wrf-box").addEventListener("pointerleave", hideTip);
+function wrfAgreeTip(w, a, c) {
+  const A = WRF.agree && WRF.agree[WRF.i], members = ((w.lagged || {}).members || [])[WRF.i] || 1;
+  if (!A) return "";
+  const k = A[a * w.shape[1] + c], km = (w.lagged || {}).near_km || 2;
+  const all = members > 2 ? `All ${members} runs have` : "Both runs have", none = members > 2 ? "No run has" : "Neither run has";
+  return `<div>${k === members ? all : k ? `${k} of ${members} runs ${k > 1 ? "have" : "has"}` : none} rain within ${km} km</div>`;
+}
+function wrfAgreeSummary(w) {
+  // At the house, over the hours both runs cover (after the newest run's spin-up).
+  const L = w.lagged || {}, H = L.house || [], spin = w.spinup_hours || 0, km = L.near_km || 2;
+  const lead = (t) => Math.round((new Date(t) - new Date(w.cycle)) / 3600000);
+  const hrs = H.filter(h => h.members > 1 && lead(h.t) > spin);
+  if (!hrs.length) return `<span class="muted">Only one run so far: from the next night the newest run is compared with the one before, for the first day.</span>`;
+  const wet = hrs.filter(h => h.near === h.members).length, dry = hrs.filter(h => h.near === 0).length, split = hrs.length - wet - dry;
+  const span = `+${lead(hrs[0].t)} to +${lead(hrs[hrs.length - 1].t)} h`;
+  const two = hrs.every(h => h.members === 2);
+  return `<strong>The ${two ? "two newest runs" : "newest runs"} agree in ${hrs.length - split} of ${hrs.length} hours</strong> at the house (${span}): ${two ? "both" : "all"} have rain within ${km} km in ${wet}, ${two ? "both" : "all"} dry in ${dry}, and they differ in ${split}.`;
+}
 function drawWrfHouse() {
   const w = WRF.data, box = $("#wrf-house"), vals = (w.house || []).map(h => h.mm);
+  const LH = ((w.lagged || {}).house) || [], earlier = vals.map((_, i) => (LH[i] && LH[i].earlier_mm) || []);
+  const used = [0, 1].filter(j => earlier.some(e => e[j] != null)), nEarlier = used.length;
   box.innerHTML = "";
+  const key = $("#wrf-house-key");
+  key.classList.toggle("hidden", !nEarlier);
+  key.innerHTML = nEarlier ? `<span><i style="background:var(--s1)"></i>Newest run</span>` +
+    used.map(j => `<span><i class="line" style="background:var(${WRF_EARLIER[j]})"></i>${j ? `${j + 1} nights earlier` : "Run the night before"}</span>`).join("") +
+    `<span><i class="wash"></i>Hours both cover</span>` : "";
   if (!vals.length) { box.innerHTML = `<div class="empty">The house is outside this run's map.</div>`; return; }
   const W = box.clientWidth || 300, H = 160, mg = { l: 36, r: 8, t: 10, b: 22 };
   const iw = W - mg.l - mg.r, ih = H - mg.t - mg.b, bw = iw / vals.length;
-  const top = Math.max(2, Math.ceil(Math.max(...vals)));
+  const all = vals.concat(...earlier.map(e => e.filter(x => x != null)));
+  const top = Math.max(2, Math.ceil(Math.max(...all)));
   const Y = (v) => mg.t + ih - Math.min(v, top) / top * ih;
-  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": "Rain at the house in the 1 km model, by hour" }, box);
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": "Rain at the house in the 1 km model, by hour, newest run and the runs before it" }, box);
+  // Wash behind the hours an earlier run also covers.
+  let s0 = null;
+  earlier.forEach((e, i) => {
+    const cov = e.some(x => x != null);
+    if (cov && s0 == null) s0 = i;
+    if ((!cov || i === earlier.length - 1) && s0 != null) {
+      const e1 = cov ? i + 1 : i;
+      el("rect", { x: mg.l + s0 * bw, y: mg.t, width: (e1 - s0) * bw, height: ih, fill: "var(--wash)" }, svg);
+      s0 = null;
+    }
+  });
   const g = el("g", { class: "grid" }, svg);
   for (const v of [top / 2, top]) el("line", { x1: mg.l, x2: W - mg.r, y1: Y(v), y2: Y(v) }, g);
   for (const v of [0, top / 2, top]) el("text", { x: mg.l - 6, y: Y(v) + 4, "text-anchor": "end" }, svg).textContent = `${fmt(v, v % 1 ? 1 : 0)}`;
-  el("text", { x: mg.l - 6, y: mg.t - 2, "text-anchor": "end" }, svg).textContent = "";
   WRF.hx = (i) => mg.l + i * bw;
   el("rect", { class: "cursor", x: WRF.hx(WRF.i), y: mg.t, width: Math.max(1, bw), height: ih, fill: "rgba(255,255,255,0.10)" }, svg);
   vals.forEach((v, i) => {
     if (v >= 0.05) el("path", { d: roundTopBar(mg.l + i * bw + 0.5, Math.max(1, bw - 1), Y(v), Y(0)), fill: "var(--s1)" }, svg);
     if (i % 12 === 11) el("text", { x: mg.l + (i + 0.5) * bw, y: H - 6, "text-anchor": "middle" }, svg).textContent = `+${i + 1} h`;
   });
+  // Earlier runs: a short level line per hour at their amount (none when dry).
+  earlier.forEach((e, i) => e.forEach((mm, j) => {
+    if (mm == null || mm < 0.05 || j >= WRF_EARLIER.length) return;
+    el("line", { x1: mg.l + i * bw - 1, x2: mg.l + (i + 1) * bw + 1, y1: Y(mm), y2: Y(mm), stroke: `var(${WRF_EARLIER[j]})`, "stroke-width": 2, "stroke-linecap": "round" }, svg);
+  }));
   el("line", { class: "baseline", x1: mg.l, x2: W - mg.r, y1: Y(0), y2: Y(0) }, svg);
   el("text", { x: W - mg.r, y: mg.t - 1, "text-anchor": "end" }, svg).textContent = "mm per hour";
   const hit = el("rect", { x: mg.l, y: 0, width: iw, height: H, fill: "transparent", style: "cursor:pointer" }, svg);
   const idx = (ev) => { const rr = svg.getBoundingClientRect(); return Math.max(0, Math.min(vals.length - 1, Math.floor(((ev.clientX - rr.left) * (W / rr.width) - mg.l) / bw))); };
+  const amt = (v) => v >= 0.05 ? `${fmt(v, 1)} mm` : "dry";
   hit.addEventListener("pointermove", (ev) => {
     const i = idx(ev), rr = svg.getBoundingClientRect();
+    const rows = earlier[i].map((mm, j) => mm == null ? "" : `<div><span class="k" style="background:var(${WRF_EARLIER[j] || "--s2"})"></span>${j ? `${j + 1} nights earlier` : "Night before"}: ${amt(mm)}</div>`).join("");
     showTip(box, (mg.l + (i + 0.5) * bw) * (rr.width / W), ev.clientY - rr.top,
-      `<div style="font-weight:600">Hour to ${esc(fmtHour(w.steps[i].t))} ${TZA()}</div>${vals[i] >= 0.05 ? `${fmt(vals[i], 1)} mm` : "dry"} at the house`);
+      `<div style="font-weight:600">Hour to ${esc(fmtHour(w.steps[i].t))} ${TZA()}</div><div><span class="k" style="background:var(--s1)"></span>Newest run: ${amt(vals[i])}</div>${rows}`);
   });
   hit.addEventListener("click", (ev) => { wrfPlay(false); wrfFrame(idx(ev)); });
   hit.addEventListener("pointerleave", hideTip);

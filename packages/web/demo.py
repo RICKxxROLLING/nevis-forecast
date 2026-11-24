@@ -235,10 +235,16 @@ class DemoDatabase:
                                         "arrivals": [{"station": "ISAINT9262", "minutes": 7, "chance": 0.4}]}}}
 
     def latest_wrf_field(self):
-        """A synthetic 1 km model run (Nevis only): trade-wind showers
-        drifting west, heavier on the windward slopes of two island peaks."""
+        rows = self.wrf_fields(1)
+        return rows[0] if rows else None
+
+    def wrf_fields(self, n):
+        """Synthetic 1 km model runs (Nevis only), newest first: trade-wind
+        showers drifting west, heavier on the windward slopes of two island
+        peaks. Each earlier nightly run sees the same showers with more error
+        in place and timing, and misses some, as a lagged ensemble does."""
         if "arome_antilles" not in self.models:            # Beach: no WRF trial
-            return None
+            return []
         import os
 
         real = os.environ.get("NEVIS_DEMO_WRF")             # a real run's fields.npz, for previewing it
@@ -250,8 +256,12 @@ class DemoDatabase:
             z = np.load(real)
             first = _dt.fromisoformat(str(z["valid_end"][0]))
             cycle = first - timedelta(hours=1)
-            return field_row(pathlib.Path(real), cycle, utcnow() - timedelta(minutes=30), "wrf_1km",
-                             {"compute_seconds": None})
+            return [field_row(pathlib.Path(real), cycle, utcnow() - timedelta(minutes=30), "wrf_1km",
+                              {"compute_seconds": None})]
+        latest = (self.now - pd.Timedelta(hours=self.now.hour)).floor("D")
+        return [self._wrf_run(latest, j) for j in range(n)]
+
+    def _wrf_run(self, latest, j):
         import gzip
 
         from nevis_forecast.wrf.post import encode_rain
@@ -265,14 +275,18 @@ class DemoDatabase:
                    + 1150 * np.exp(-(km(17.37, -62.80) / 2.8) ** 2)
                    + 450 * np.exp(-(np.hypot((la - 17.30 + (lo + 62.72) * 0.9) * 111 / 0.8, (lo + 62.72) * 106 / 5)) ** 2))
         land = terrain > 25
-        cycle = (self.now - pd.Timedelta(hours=self.now.hour)).floor("D")
-        times = [cycle + pd.Timedelta(hours=h) for h in range(1, 49)]
+        # The same showers for every run, born at hours relative to the newest cycle.
         cells = [(rng.uniform(16.98, 17.42), rng.uniform(-62.40, -61.6), rng.uniform(1.5, 4), rng.uniform(2, 12),
-                  rng.uniform(0, 48)) for _ in range(70)]
+                  rng.uniform(-48, 48)) for _ in range(140)]
+        err = np.random.default_rng(100 + j)
+        mine = [(clat + err.normal(0, 0.03 * j), clon, r, peak, born + err.normal(0, 1.2 * j))
+                for clat, clon, r, peak, born in cells if err.random() > 0.15 * j]
+        cycle = latest - pd.Timedelta(days=j)
+        times = [cycle + pd.Timedelta(hours=h) for h in range(1, 49)]
         rain = np.zeros((len(times), len(lats), len(lons)), dtype="float32")
         for k, tt in enumerate(times):
-            h = (tt - cycle).total_seconds() / 3600
-            for clat, clon, r, peak, born in cells:
+            h = (tt - latest).total_seconds() / 3600
+            for clat, clon, r, peak, born in mine:
                 age = h - born
                 if not 0 <= age <= 3:
                     continue

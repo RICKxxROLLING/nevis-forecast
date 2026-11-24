@@ -631,6 +631,7 @@ class WebData:
     # -- Phase 3 trial: the home-run 1 km model ------------------------------------
 
     WRF_STALE_HOURS = 36
+    WRF_SPINUP_HOURS = 6
 
     def wrf(self) -> dict:
         """The newest 1 km WRF run's rain map, hourly, for the page. Nothing
@@ -638,14 +639,18 @@ class WebData:
         if not hasattr(self.db, "latest_wrf_field"):
             return {"enabled": False}
         try:
-            row = self.db.latest_wrf_field()
+            rows = (self.db.wrf_fields(self.WRF_LAG_RUNS) if hasattr(self.db, "wrf_fields")
+                    else [r for r in [self.db.latest_wrf_field()] if r])
         except Exception as e:                          # table not there yet: an older schema
             log.debug("wrf_field unavailable: %s", e)
-            row = None
-        if not row:
+            rows = []
+        if not rows:
             return {"enabled": False}
         import gzip
 
+        from nevis_forecast.wrf.post import decode_rain
+
+        row = rows[0]
         now = utcnow()
         n, m = row["shape"]
         times = row["valid_end"]
@@ -659,9 +664,9 @@ class WebData:
         hj = int(round((b["lat_max"] - h["lat"]) / step))
         hi = int(round((h["lon"] - b["lon_min"]) / step))
         inside = 0 <= hj < n and 0 <= hi < m
-        from nevis_forecast.wrf.post import decode_rain
 
         house = [{"t": _iso(t), "mm": round(float(decode_rain(rain[k, hj, hi])), 2)} for k, t in enumerate(times)]             if inside else []
+        lagged = self._wrf_lagged(rows, rain, (hj, hi) if inside else None)
         detail = row.get("detail") or {}
         return {
             "enabled": True, "status": "ok" if age_h <= self.WRF_STALE_HOURS else "stale",
@@ -674,12 +679,58 @@ class WebData:
             "scale": "sqrt100",
             # A cold start has no cloud or rain: the first hours are dry while
             # the model builds its showers (the first run showed ~4 h).
-            "spinup_hours": 6,
-            "house": house, "points": self._points(),
+            "spinup_hours": self.WRF_SPINUP_HOURS,
+            "house": house, "points": self._points(), "lagged": lagged,
             "label": ("Trial: our own 1 km weather model (WRF), run once a night on a PC from the 00 UTC GFS. "
                       "Each square is the rain it forecasts in that hour. Not scored yet, so not used in the "
-                      "forecast above; a single run, so a shower in the wrong place by a few km is normal."),
+                      "forecast above; a shower in the wrong place by a few km is normal."),
         }
+
+    WRF_LAG_RUNS = 3          # the newest run and up to two before it
+    WRF_WET_MM = 0.2          # rain in the hour that counts as "rain"
+    WRF_NEAR_CELLS = 2        # "nearby": within 2 squares (~2 km)
+
+    def _wrf_lagged(self, rows: list[dict], rain_new: np.ndarray, house_ij: tuple[int, int] | None) -> dict:
+        """A free, time-lagged ensemble: for each hour of the newest run, the
+        earlier nightly runs that also cover it (outside their spin-up). Per
+        hour and map square, how many runs have rain nearby; at the house,
+        each run's amount. One run gives `members` of 1 everywhere."""
+        import gzip
+
+        from scipy.ndimage import maximum_filter
+
+        from nevis_forecast.wrf.post import decode_rain
+
+        new = rows[0]
+        n, m = new["shape"]
+        spin = timedelta(hours=self.WRF_SPINUP_HOURS)
+        runs = [new]
+        grids = [rain_new]
+        for r in rows[1:]:
+            if list(r["shape"]) != [n, m] or r["bounds"] != new["bounds"] or r["step_deg"] != new["step_deg"]:
+                continue                                # a different map layout: not comparable
+            grids.append(np.frombuffer(gzip.decompress(r["rain_u8"]), dtype="uint8").reshape(len(r["valid_end"]), n, m))
+            runs.append(r)
+        index = [{t: k for k, t in enumerate(r["valid_end"]) if t - r["cycle"] > spin} for r in runs]
+        r0 = self.WRF_NEAR_CELLS
+        yy, xx = np.mgrid[-r0:r0 + 1, -r0:r0 + 1]
+        disc = (yy ** 2 + xx ** 2) <= r0 ** 2 + 0.5              # "within 2 km": round, not square
+        members, agree, house = [], [], []
+        for k, t in enumerate(new["valid_end"]):
+            have = [g[ix[t]] for g, ix in zip(grids[1:], index[1:]) if t in ix]
+            stack = [grids[0][k]] + have
+            wet = [maximum_filter(decode_rain(s) >= self.WRF_WET_MM, footprint=disc, mode="constant") for s in stack]
+            count = np.sum(wet, axis=0).astype("uint8")
+            members.append(len(stack))
+            # With one run there is nothing to agree on: the page shows that run.
+            agree.append(base64.b64encode(count.tobytes()).decode() if len(stack) > 1 else None)
+            if house_ij:
+                hj, hi = house_ij
+                mm = [round(float(decode_rain(g[ix[t]][hj, hi])), 2) if t in ix else None
+                      for g, ix in zip(grids[1:], index[1:])]
+                house.append({"t": _iso(t), "earlier_mm": mm, "near": int(count[hj, hi]), "members": len(stack)})
+        return {"runs": [{"cycle": _iso(r["cycle"])} for r in runs], "wet_mm": self.WRF_WET_MM,
+                "near_km": self.WRF_NEAR_CELLS, "members": members, "agree": agree, "house": house}
 
     # -- multi-year climate -----------------------------------------------------------
 

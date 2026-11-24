@@ -547,6 +547,12 @@ class Database:
             cur.execute("SELECT * FROM wrf_field ORDER BY cycle DESC LIMIT 1")
             return cur.fetchone()
 
+    def wrf_fields(self, n: int) -> list[dict]:
+        """The newest `n` runs' maps, newest first (the lagged ensemble)."""
+        with self.conn() as c, c.cursor(row_factory=dict_row) as cur:
+            cur.execute("SELECT * FROM wrf_field ORDER BY cycle DESC LIMIT %s", (n,))
+            return cur.fetchall()
+
     # -- calibration ----------------------------------------------------------
 
     def insert_calibration(self, row: dict) -> None:

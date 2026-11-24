@@ -303,6 +303,69 @@ def test_page_endpoint_shows_the_newest_run_and_rounds_the_house_in_public():
     assert cb.get("/api/wrf").json() == {"enabled": False}
 
 
+def _field(cycle, rain, shape=(45, 53)):
+    import gzip
+
+    n, m = shape
+    return {"cycle": cycle, "issued_at": cycle + timedelta(hours=7), "model": "wrf_1km",
+            "bounds": {"lat_min": 16.98, "lat_max": 17.42, "lon_min": -62.90, "lon_max": -62.38}, "step_deg": 0.01,
+            "shape": [n, m], "valid_end": [cycle + timedelta(hours=h) for h in range(1, 49)],
+            "rain_u8": gzip.compress(post.encode_rain(rain).tobytes()),
+            "terrain_gz": gzip.compress(np.zeros(shape, "float32").tobytes()),
+            "land_gz": gzip.compress(np.packbits(np.zeros(shape, bool)).tobytes()), "detail": {}}
+
+
+def test_lagged_ensemble_compares_the_night_before_on_the_first_day(monkeypatch):
+    import base64
+
+    from nevis_forecast.config import load_settings
+    from nevis_forecast.web import api
+
+    s = load_settings(ROOT / "config" / "settings.yaml")      # house = the public island centre here
+    hj, hi = int(round((17.42 - s.site.latitude) / 0.01)), int(round((s.site.longitude + 62.90) / 0.01))
+    new_c = CYCLE + timedelta(days=1)
+    new = np.zeros((48, 45, 53), "float32")
+    new[9, hj, hi] = 5.0                                       # newest run: rain at the house at +10 h
+    before = np.zeros((48, 45, 53), "float32")
+    before[33, hj, hi + 2] = 5.0                               # night before, same hour: 2 km east (nearby)
+    before[35, hj, hi + 3] = 5.0                               # +12 h: 3 km east (not nearby)
+    old = np.zeros((48, 45, 53), "float32")                    # 2 nights before: ends where the newest starts
+
+    class Db:
+        def latest_wrf_field(self):
+            return self.wrf_fields(1)[0]
+
+        def wrf_fields(self, n):
+            rows = [_field(new_c, new), _field(CYCLE, before), _field(CYCLE - timedelta(days=1), old),
+                    _field(CYCLE, np.zeros((48, 10, 10), "float32"), shape=(10, 10))]  # another layout: skipped
+            return rows[:n]
+
+    monkeypatch.setattr(api, "utcnow", lambda: new_c + timedelta(hours=8))
+    w = api.WebData(s, Db()).wrf()
+    L = w["lagged"]
+    assert [r["cycle"] for r in L["runs"]] == [new_c.isoformat(), CYCLE.isoformat(), (CYCLE - timedelta(days=1)).isoformat()]
+    assert L["members"] == [2] * 24 + [1] * 24 and L["agree"][24] is None
+    h = L["house"]
+    assert h[9]["near"] == 2 and h[9]["earlier_mm"][0] == 0 and w["house"][9]["mm"] == pytest.approx(5.0, abs=0.1)
+    assert h[11]["near"] == 0 and h[11]["earlier_mm"] == [0.0, None]     # 3 km away is not "nearby"
+    assert h[30]["members"] == 1 and h[30]["earlier_mm"] == [None, None]
+    count = np.frombuffer(base64.b64decode(L["agree"][9]), "uint8").reshape(45, 53)
+    assert count[hj, hi] == 2 and count[hj, hi + 4] == 1 and count[hj, hi + 5] == 0
+
+
+def test_page_json_is_compressed():
+    from fastapi.testclient import TestClient
+
+    from nevis_forecast.config import load_settings
+    from nevis_forecast.web.app import create_app
+    from nevis_forecast.web.demo import DemoDatabase
+
+    s = load_settings(ROOT / "config" / "settings.yaml")
+    c = TestClient(create_app(s, DemoDatabase(s.forecast_models()), status_path=Path("x.json"), reports_dir=Path(".")))
+    r = c.get("/api/wrf", headers={"Accept-Encoding": "gzip"})
+    assert r.headers.get("content-encoding") == "gzip" and r.json()["lagged"]["members"][0] == 2
+
+
 def test_public_view_rounds_the_house():
     from nevis_forecast.web import public
 

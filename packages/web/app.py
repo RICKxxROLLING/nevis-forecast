@@ -31,6 +31,10 @@ def create_app(settings: Settings, db, *, status_path: Path | None = None,
         index_html = index_html.replace("<body>", '<body data-demo="1">', 1)
 
     app = FastAPI(title="Nevis forecast", docs_url="/api/docs", redoc_url=None)
+    # The map endpoints (/api/wrf, radar) are a few hundred KB of JSON.
+    from fastapi.middleware.gzip import GZipMiddleware
+
+    app.add_middleware(GZipMiddleware, minimum_size=2000)
     mode = settings.web.public
 
     def is_public(request: Request) -> bool:
