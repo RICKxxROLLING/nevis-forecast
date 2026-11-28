@@ -52,6 +52,19 @@ def test_resolution_test_detects_a_real_edge_and_ignores_noise():
     assert g.paired_resolution_test(_cases(5, 0.5, 2.0), "arome", ["gfs"], C)["state"] == "unknown"
 
 
+def test_trial_model_gets_its_own_resolution_test_outside_the_verdict():
+    cases = _cases(120, 0.5, 2.0).rename(columns={"arome": "wrf_1km"})
+    cases["arome"] = cases["observed"] + np.random.default_rng(9).normal(0, 2.0, len(cases))
+    h = hourly(1)
+    import unittest.mock as um
+    with um.patch.object(g, "day_ahead_cases", return_value=cases):
+        out = g.evaluate(h, {}, ["gfs", "icon"], "arome", TZ, c=C, trial=["wrf_1km"])
+    t = out["resolution_trial"]["wrf_1km"]
+    assert t["state"] == "helps" and "1 km" in t["text"]
+    assert out["resolution"]["state"] != "helps"      # the verdict still uses AROME only
+    assert "the 2.5 km model" not in t["text"]
+
+
 def test_verdict_cannot_open_the_gate_without_phase2():
     ready = {"ready": True}
     helps = {"state": "helps"}

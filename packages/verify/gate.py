@@ -115,16 +115,18 @@ def model_stats(cases: pd.DataFrame, models: list[str], c: GateCriteria) -> list
 
 
 def paired_resolution_test(cases: pd.DataFrame, regional: str, globals_: list[str], c: GateCriteria,
-                           seed: int = 1) -> dict:
+                           seed: int = 1, label: str = "the 2.5 km model") -> dict:
     """Mean of |error regional| − |error best global| per day, with a
-    bootstrap 95 % interval. Negative = the regional model is better."""
+    bootstrap 95 % interval. Negative = the regional model is better.
+    The best global model is picked on the paired days only."""
     have = [m for m in globals_ if m in cases]
     if regional not in cases or not have:
         return {"state": "unknown", "n": 0, "text": "no regional model logged"}
     common = cases[["observed", regional, *have]].dropna()
     n = len(common)
     if n < 10:
-        return {"state": "unknown", "n": n, "text": f"{n} paired days so far; need {c.min_paired_days}"}
+        days = "paired day" if n == 1 else "paired days"
+        return {"state": "unknown", "n": n, "text": f"{n} {days} so far; need {c.min_paired_days}"}
     o = common["observed"].to_numpy()
     maes = {m: float(np.abs(common[m].to_numpy() - o).mean()) for m in have}
     best = min(maes, key=maes.get)
@@ -138,9 +140,9 @@ def paired_resolution_test(cases: pd.DataFrame, regional: str, globals_: list[st
     if n < c.min_paired_days:
         res["state"], res["text"] = "early", f"{n} of {c.min_paired_days} paired days; provisional"
     elif hi < 0:
-        res["state"], res["text"] = "helps", "the 2.5 km model is clearly better: terrain detail helps here"
+        res["state"], res["text"] = "helps", f"{label} is clearly better: terrain detail helps here"
     elif lo > 0:
-        res["state"], res["text"] = "hurts", "the 2.5 km model is clearly worse than the best global model"
+        res["state"], res["text"] = "hurts", f"{label} is clearly worse than the best global model"
     else:
         res["state"], res["text"] = "unclear", "no clear difference: higher resolution isn't showing an edge"
     return res
@@ -210,6 +212,10 @@ def evaluate(hourly: pd.DataFrame, fc_by_model: dict[str, pd.DataFrame], globals
     stats = model_stats(cases, models, c) if not cases.empty else []
     res = (paired_resolution_test(cases, regional, globals_, c) if regional and not cases.empty
            else {"state": "unknown", "n": 0, "text": "no day-ahead cases yet"})
+    # The same test for our own trial models, shown beside AROME; never fed
+    # to the verdict.
+    trial_res = {m: paired_resolution_test(cases, m, globals_, c, label="our 1 km model")
+                 for m in (trial or []) if not cases.empty}
     contrast = None
     if second_station is not None:
         contrast = station_contrast(hourly, second_station[1], tz, c)
@@ -217,6 +223,7 @@ def evaluate(hourly: pd.DataFrame, fc_by_model: dict[str, pd.DataFrame], globals
             contrast["stations"] = [primary_name, second_station[0]]
     return {
         "criteria": c.__dict__, "progress": prog, "models": stats, "resolution": res,
+        "resolution_trial": trial_res,
         "contrast": contrast, "phase2_built": phase2_built,
         "verdict": verdict(prog, res, stats, globals_, phase2_built),
     }

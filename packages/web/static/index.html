@@ -338,8 +338,8 @@ details.more[open] > summary { padding-bottom: 6px; }
         <div class="gate-sub">Day-ahead totals by model</div>
         <div class="scroll" id="gate-models"></div>
         <p class="muted" style="font-size:12px;margin:6px 0 0">Forecast ÷ observed below 100% means the model under-forecasts; a large, steady under-forecast is the kind of bias the correction above removes. Our own 1 km model (trial) gains a day each night its run is ready by 08:00; it is not in the forecast median.</p>
-        <div class="gate-sub">Does higher resolution help here? AROME-Antilles (2.5 km) against the best global model</div>
-        <p class="muted" style="font-size:12px;margin:0 0 6px">On days both models have. Each bar is the 95% range of the difference in average error; left of zero means AROME is better.</p>
+        <div class="gate-sub">Does higher resolution help here? AROME-Antilles (2.5 km) and our 1 km model against the best global model</div>
+        <p class="muted" style="font-size:12px;margin:0 0 6px">Each row on the days that model and the globals all have, against the best global model on those days. Each bar is the 95% range of the difference in average error; left of zero means the finer model is better. A row is drawn from 10 paired days.</p>
         <div class="chart" id="gate-ci"></div>
         <p class="skill" id="gate-res"></p>
         <div class="gate-sub">How differently rain falls a few km apart</div>
@@ -689,26 +689,46 @@ function drawGate(gt) {
   $("#gate-note").classList.toggle("hidden", !gt.interim_station);
   $("#gate-note").innerHTML = gt.interim_station ? '<span class="muted">Observations from a nearby station, not the house.</span>' : "";
 
-  // Resolution test: the confidence interval on a number line around zero.
+  // Resolution test: each fine model's confidence interval on one number
+  // line around zero, AROME first, then our own 1 km trial.
   const r = gt.resolution, box = $("#gate-ci");
-  if (r.ci95_mm) {
-    box.innerHTML = "";
-    const W = box.clientWidth || 600, H = 56, m = { l: 12, r: 12 };
-    const span = Math.max(0.5, Math.abs(r.ci95_mm[0]), Math.abs(r.ci95_mm[1])) * 1.2;
+  const rows = [{ key: "arome", name: "AROME", full: "AROME-Antilles (2.5 km)", res: r, col: color(5), dash: null }];
+  for (const [mk, tr] of Object.entries(gt.resolution_trial || {}))
+    rows.push({ key: mk, name: "Our 1 km", full: "Our 1 km (trial)", res: tr, col: "var(--text)", dash: true });
+  const drawn = rows.filter(row => row.res && row.res.ci95_mm);
+  box.innerHTML = "";
+  if (drawn.length) {
+    const W = box.clientWidth || 600, RH = 40, top = 6, m = { l: 12, r: 12 };
+    const H = top + RH * rows.length + 18;
+    const span = Math.max(0.5, ...drawn.flatMap(row => row.res.ci95_mm.map(Math.abs))) * 1.2;
     const x = (val) => m.l + (val + span) / (2 * span) * (W - m.l - m.r);
-    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": "Difference in average error, AROME minus best global" }, box);
-    el("line", { class: "baseline", x1: m.l, x2: W - m.r, y1: 24, y2: 24 }, svg);
-    el("line", { x1: x(0), x2: x(0), y1: 8, y2: 40, stroke: "var(--axis)", "stroke-width": 1, "stroke-dasharray": "3 3" }, svg);
+    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": "Difference in average error, fine model minus best global" }, box);
+    el("line", { x1: x(0), x2: x(0), y1: top, y2: H - 16, stroke: "var(--axis)", "stroke-width": 1, "stroke-dasharray": "3 3" }, svg);
+    rows.forEach((row, i) => {
+      const y = top + RH * i + 26, rr = row.res;
+      el("line", { class: "baseline", x1: m.l, x2: W - m.r, y1: y, y2: y }, svg);
+      el("text", { x: m.l, y: y - 10, style: "fill:var(--text-2)" }, svg).textContent = row.name;
+      if (!rr || !rr.ci95_mm) {
+        el("text", { x: W - m.r, y: y - 10, "text-anchor": "end" }, svg).textContent = rr && rr.n ? `${rr.n} of ${gt.criteria.min_paired_days} days, need 10 to draw` : "no paired days yet";
+        return;
+      }
+      const lineAttrs = { x1: x(rr.ci95_mm[0]), x2: x(rr.ci95_mm[1]), y1: y, y2: y, stroke: row.col, "stroke-width": 6, "stroke-linecap": "round" };
+      if (row.dash) Object.assign(lineAttrs, { "stroke-width": 2, "stroke-dasharray": "5 3" });
+      el("line", lineAttrs, svg);
+      el("circle", { cx: x(rr.mean_diff_mm), cy: y, r: 6, fill: row.dash ? "var(--surface)" : row.col, stroke: row.dash ? row.col : "var(--surface)", "stroke-width": 2 }, svg);
+      el("text", { x: x(rr.mean_diff_mm), y: y - 10, "text-anchor": "middle", style: "fill:var(--text-2)" }, svg).textContent = `${rr.mean_diff_mm > 0 ? "+" : ""}${fmt(rr.mean_diff_mm, 2)} mm`;
+    });
     el("text", { x: x(0), y: H - 2, "text-anchor": "middle" }, svg).textContent = "0";
-    el("text", { x: m.l, y: H - 2 }, svg).textContent = "AROME better";
+    el("text", { x: m.l, y: H - 2 }, svg).textContent = "finer model better";
     el("text", { x: W - m.r, y: H - 2, "text-anchor": "end" }, svg).textContent = "global better";
-    el("line", { x1: x(r.ci95_mm[0]), x2: x(r.ci95_mm[1]), y1: 24, y2: 24, stroke: color(5), "stroke-width": 6, "stroke-linecap": "round" }, svg);
-    el("circle", { cx: x(r.mean_diff_mm), cy: 24, r: 6, fill: color(5), stroke: "var(--surface)", "stroke-width": 2 }, svg);
-    el("text", { x: x(r.mean_diff_mm), y: 12, "text-anchor": "middle", style: "fill:var(--text-2)" }, svg).textContent = `${r.mean_diff_mm > 0 ? "+" : ""}${fmt(r.mean_diff_mm, 2)} mm`;
-  } else box.innerHTML = "";
-  const rl = { helps: "good", hurts: "critical", unclear: "none", early: "none", unknown: "none" }[r.state] || "none";
-  const rt = { helps: "Resolution helps", hurts: "AROME is worse", unclear: "No clear difference", early: "Provisional", unknown: "Not enough data" }[r.state] || r.state;
-  $("#gate-res").innerHTML = statusBadge(rl, rt) + ` <span class="muted">— ${esc(r.text)}${r.best_global ? `. AROME average error ${fmt(r.regional_mae_mm, 2)} mm against ${esc(modelName(r.best_global))} ${fmt(r.best_global_mae_mm, 2)} mm, over ${r.n} days` : ""}.</span>`;
+  }
+  const resLine = (row) => {
+    const rr = row.res;
+    const t = { helps: "Resolution helps", hurts: `${row.name} is worse`, unclear: "No clear difference", early: "Provisional", unknown: "Not enough data" }[rr.state] || rr.state;
+    const l = { helps: "good", hurts: "critical" }[rr.state] || "none";
+    return `<strong>${esc(row.full)}:</strong> ` + statusBadge(l, t) + ` <span class="muted">— ${esc(rr.text)}${rr.best_global ? `. Average error ${fmt(rr.regional_mae_mm, 2)} mm against ${esc(modelName(rr.best_global))} ${fmt(rr.best_global_mae_mm, 2)} mm, over ${rr.n} days` : ""}.</span>`;
+  };
+  $("#gate-res").innerHTML = rows.map(resLine).join("<br>");
 
   const models = gt.models || [];
   const order = STATE.models.length ? STATE.models : models.map(x => x.model);
