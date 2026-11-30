@@ -106,6 +106,8 @@ class Downscale(BaseModel):
     parent: int = 2                   # which main domain feeds it (1-based; the 3 km)
     model: str
     map: MapView
+    # The parent's own rain over the same map, stored under this name (None: not kept).
+    parent_model: str | None = None
     enabled: bool = True
 
 

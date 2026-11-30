@@ -67,6 +67,8 @@ downscale:
   - domain: {name: guadeloupe-1km, dx_km: 1, e_we: 121, e_sn: 91, center: [16.21, -61.33]}
     parent: 2
     model: wrf_1km_gp
+    # The same night's 3 km rain over the same map: does 1 km add anything?
+    parent_model: wrf_3km_gp
     map: {lat_min: 15.82, lat_max: 16.58, lon_min: -61.86, lon_max: -60.84, step_deg: 0.01}
 
 store:

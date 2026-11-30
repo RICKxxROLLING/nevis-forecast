@@ -257,8 +257,29 @@ class Runner:
 
         def store():
             if store_extra is not None and not self.dry_run:
-                store_extra(ddir, ds, dict(times))
+                store_extra(ddir / "fields.npz", ds.model, {"domain": ds.domain.name, "seconds": dict(times)})
 
+        def parent_map():
+            """The same night's parent (3 km) rain over the same area, so the
+            scores can show what 1 km adds. Cheap, and stored first: its
+            output is pruned after the run and could not be made later."""
+            if not ds.parent_model:
+                return
+            if self.dry_run:
+                self.commands.append(f"post d{ds.parent:02d} over {ds.domain.name} -> {ddir / 'parent_fields.npz'}")
+                return
+            ddir.mkdir(parents=True, exist_ok=True)
+            post.save_fields(post.read_fields(post.out_files(self.run_dir, f"d{ds.parent:02d}"), ds.map),
+                             ddir / "parent_fields.npz")
+            if store_extra is not None:
+                store_extra(ddir / "parent_fields.npz", ds.parent_model,
+                            {"domain": f"d{ds.parent:02d} over {ds.domain.name}", "parent_of": ds.model})
+
+        try:
+            timed("parent_map", parent_map)
+        except Exception as e:   # the 1 km grid still runs
+            log.warning("parent map for %s failed: %s", ds.domain.name, e)
+            times["parent_map_error"] = str(e)
         for name, fn in (("geogrid", geogrid), ("init", init), ("ndown", ndown), ("wrf", forecast),
                          ("post", postproc), ("store", store)):
             timed(name, fn)
@@ -268,7 +289,7 @@ class Runner:
     def run(self, lat: float, lon: float, steps: list[str] | None = None, store=None, store_extra=None) -> dict:
         """`store(run_dir)` stores forecast.json; None leaves it for
         `nevis wrf store`. The downscale grids run last, after the forecast
-        is stored; `store_extra(dir, downscale, timings)` stores each one's map, and
+        is stored; `store_extra(npz, model, detail)` stores each map (the parent's 3 km one first), and
         a failure there never fails the run. Returns the run log."""
         steps = steps or [s for s in STEPS if s != "store" or store is not None]
         if not self.dry_run:

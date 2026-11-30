@@ -117,17 +117,18 @@ def test_gfs_fetch_retries_a_cut_off_file_from_the_fallback(tmp_path):
     assert len(seen) == n
 
 
-def write_wrfout(run_dir: Path, hours: int = 3, rain_per_hour=(0.0, 1.2, 0.4)) -> None:
+def write_wrfout(run_dir: Path, hours: int = 3, rain_per_hour=(0.0, 1.2, 0.4), domain: str = "d03",
+                 lats=None, lons=None) -> None:
     """Tiny 1 km-like grid around the island with hourly accumulated rain."""
-    lats = np.linspace(17.0, 17.3, 31)
-    lons = np.linspace(-62.75, -62.40, 36)
+    lats = np.linspace(17.0, 17.3, 31) if lats is None else lats
+    lons = np.linspace(-62.75, -62.40, 36) if lons is None else lons
     la, lo = np.meshgrid(lats, lons, indexing="ij")
     acc = 0.0
     for h in range(hours + 1):
         if h:
             acc += rain_per_hour[h - 1]
         t = CYCLE + timedelta(hours=h)
-        with h5py.File(run_dir / f"wrfout_d03_{t:%Y-%m-%d_%H_%M_%S}", "w") as f:   # nocolons
+        with h5py.File(run_dir / f"wrfout_{domain}_{t:%Y-%m-%d_%H_%M_%S}", "w") as f:   # nocolons
             f["XLAT"] = la[None].astype("f4")
             f["XLONG"] = lo[None].astype("f4")
             f["RAINNC"] = np.full((1,) + la.shape, acc * 0.75, "f4")
@@ -295,9 +296,9 @@ def test_guadeloupe_downscale_namelists(cfg):
 def test_dry_run_downscales_after_the_store_and_outside_the_limit(cfg):
     stored = []
     r = runner.Runner(cfg, CYCLE, dry_run=True)
-    rec = r.run(*ISLAND, store=lambda d: stored.append("main"), store_extra=lambda d, ds, t: stored.append(ds.model))
+    rec = r.run(*ISLAND, store=lambda d: stored.append("main"), store_extra=lambda f, m, d: stored.append(m))
     joined = chr(10).join(r.commands)
-    assert joined.index("post d03") < joined.index("ndown.exe") < joined.rindex("wrf.exe")
+    assert joined.index("post d03") < joined.index("post d02 over guadeloupe-1km") < joined.index("ndown.exe")         < joined.rindex("wrf.exe")
     assert "ln -sf ../../FILE:*" in joined and "wrfout_d01_${f#../wrfout_d02_}" in joined
     assert joined.index("-delete") < joined.rindex("wrf.exe")          # links gone before wrf.exe writes
     assert rec["downscale"]["guadeloupe-1km"]["status"] == "ok"
@@ -469,3 +470,21 @@ def test_thompson_tables_are_cached_then_pruned(cfg, tmp_path):
     r = runner.Runner(cfg, CYCLE, dry_run=True)
     r.step_real()
     assert "/work/static/thompson/freezeH2O.dat" in r.commands[0]
+
+
+def test_the_3km_rain_over_guadeloupe_is_kept_and_stored_first(cfg, tmp_path):
+    r = runner.Runner(cfg, CYCLE)
+    r.run_dir.mkdir(parents=True)
+    write_wrfout(r.run_dir, hours=2, domain="d02", lats=np.linspace(15.7, 16.8, 38), lons=np.linspace(-62.0, -60.6, 48))
+    stored = []
+    ds = cfg.downscale[0]
+    times = {}
+    # Only the parent map: stop before the 1 km grid's own steps.
+    def stop(*a, **k):
+        raise RuntimeError("stop")
+    r.exec = stop
+    with pytest.raises(RuntimeError):
+        r.step_downscale(ds, lambda f, m, d: stored.append((f.name, m, d["domain"])))
+    assert stored == [("parent_fields.npz", "wrf_3km_gp", "d02 over guadeloupe-1km")]
+    with np.load(r.downscale_dir(ds) / "parent_fields.npz") as z:
+        assert z["rain_u8"].shape[0] == 2
