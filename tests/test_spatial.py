@@ -1,0 +1,93 @@
+"""1 km maps against the radar: hourly radar totals, fractions skill score,
+the per-area summary the /1km page reads."""
+
+from datetime import UTC, datetime, timedelta
+
+import numpy as np
+
+from nevis_forecast.verify import spatial
+from test_antilles import fname, odim
+
+T0 = datetime(2026, 12, 1, 0, tzinfo=UTC)
+BOUNDS = {"lat_min": 16.9, "lat_max": 17.3, "lon_min": -62.8, "lon_max": -62.4}
+
+
+def shower(lat_c, lon_c, mm5=1.0, r=0.04):
+    return lambda la, lo: np.where((abs(la - lat_c) < r) & (abs(lo - lon_c) < r), mm5, 0.0)
+
+
+def archive(tmp_path, hours, fn, skip=()):
+    for h in hours:
+        for k in range(12):
+            t = h - timedelta(minutes=5 * k)
+            if (h, k) in skip:
+                continue
+            odim(fname(tmp_path, t), t, rain=fn)
+
+
+def field(rain_fn, hours=12, model="wrf_1km"):
+    g = spatial.FieldRun("nevis", model, T0, T0, [], np.zeros(0), np.zeros(0), np.zeros(0), BOUNDS, 0.01).grid
+    la, lo = np.meshgrid(g.lats, g.lons, indexing="ij")
+    rain = np.stack([rain_fn(la, lo) * 12 for _ in range(hours)]).astype("float32")   # mm in the hour
+    land = (abs(la - 17.15) < 0.08) & (abs(lo + 62.58) < 0.08)
+    terrain = np.where(land, 900 * np.exp(-((la - 17.15) ** 2 + (lo + 62.58) ** 2) / 0.002), 0.0)
+    return spatial.FieldRun("nevis", model, T0, T0, [T0 + timedelta(hours=h + 1) for h in range(hours)], rain,
+                            terrain.astype("float32"), land, BOUNDS, 0.01)
+
+
+def test_radar_hour_sums_twelve_frames_and_needs_eleven(tmp_path):
+    t = T0 + timedelta(hours=8)
+    archive(tmp_path / "a", [t], shower(17.15, -62.58), skip={(t, 3)})
+    rh = spatial.RadarHours(tmp_path / "a", tmp_path / "cache")
+    g = field(shower(17.15, -62.58)).grid
+    mm = rh.hour(g, t, now=t + timedelta(hours=1))
+    la, lo = np.meshgrid(g.lats, g.lons, indexing="ij")
+    centre = (abs(la - 17.15) < 0.02) & (abs(lo + 62.58) < 0.02)
+    assert np.allclose(mm[centre], 12.0, atol=0.05)                 # 1 mm per 5 min, 11 frames, scaled
+    assert list((tmp_path / "cache").rglob("*.npz"))                # cached once complete
+    assert np.allclose(rh.hour(g, t), mm, equal_nan=True)           # and read back from the cache
+    archive(tmp_path / "b", [t], shower(17.15, -62.58), skip={(t, 3), (t, 4)})
+    assert spatial.RadarHours(tmp_path / "b").hour(g, t) is None    # 10 of 12: not scored
+
+
+def test_fss_is_one_when_right_and_rewards_near_misses_at_larger_scales():
+    yy, xx = np.mgrid[0:60, 0:60]
+    ob = ((abs(yy - 30) < 4) & (abs(xx - 30) < 4)) * 3.0
+    valid = np.ones_like(ob, bool)
+    a, b = spatial.fss_parts(ob, ob, valid, 0.5, 5)
+    assert a == 0 and b > 0                                         # perfect
+    fc = np.roll(ob, 8, axis=1)                                      # the same shower 8 squares east
+    f1 = [1 - x / y for x, y in [spatial.fss_parts(fc, ob, valid, 0.5, n) for n in (1, 11, 21)]]
+    assert f1[0] < 0.05 and f1[0] < f1[1] < f1[2] and f1[2] > 0.6
+
+
+def test_classify_marks_hits_misses_false_alarms_and_no_radar():
+    fc = np.array([[3.0, 3.0, 0.0, 0.0, 3.0]])
+    ob = np.array([[3.0, 0.0, 3.0, 0.0, np.nan]])
+    assert spatial.classify(fc, ob, 0.5).tolist() == [[1, 3, 2, 0, 255]]
+
+
+def test_evaluate_scores_after_the_spinup_and_counts_progress(tmp_path):
+    hours = [T0 + timedelta(hours=h) for h in range(7, 13)]          # 7–12 h: day 1, after spin-up
+    archive(tmp_path, hours, shower(17.15, -62.58))
+    good, off = field(shower(17.15, -62.58)), field(shower(17.15, -62.45), model="wrf_off")
+    out = spatial.evaluate([good, off], spatial.RadarHours(tmp_path), T0 + timedelta(days=1))
+    g = out["nevis"]["wrf_1km"]["leads"]["day 1 (6–30 h)"]
+    o = out["nevis"]["wrf_off"]["leads"]["day 1 (6–30 h)"]
+    assert g["hours"] == 6 and g["wet_hours"] == 6                    # hours 1–6 are spin-up or have no radar
+    # 500 m radar averaged onto 1 km squares softens the edges a little.
+    assert g["fss"]["0.5"]["by_scale"]["1"] > 0.9 and 0.8 < g["fss"]["0.5"]["area_bias"] < 1.25
+    assert o["fss"]["0.5"]["by_scale"]["1"] < 0.1 < o["fss"]["0.5"]["by_scale"]["21"]
+    assert g["fss"]["0.5"]["useful_from_km"] == 1 and o["fss"]["0.5"]["useful_from_km"] != 1
+    band = {b["band"]: b for b in g["height"]}
+    assert band["over 1000 m"]["pixel_hours"] == 0 and 0.85 < band["500–1000 m"]["ratio"] < 1.15
+    assert out["nevis"]["wrf_1km"]["nights"][0]["hours"] == 6
+
+
+def test_hour_detail_for_the_page(tmp_path):
+    t = T0 + timedelta(hours=8)
+    archive(tmp_path, [t], shower(17.15, -62.58))
+    d = spatial.hour_detail(field(shower(17.15, -62.58)), 7, spatial.RadarHours(tmp_path), T0 + timedelta(days=1))
+    assert d["lead_h"] == 8 and d["valid_fraction"] > 0.9
+    f = d["fss"]["0.5"]
+    assert f["by_scale"]["1"] > 0.9 and f["hits"] > 0.85 * max(f["radar_px"], f["forecast_px"]) > 0

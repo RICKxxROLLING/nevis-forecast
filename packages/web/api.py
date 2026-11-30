@@ -651,6 +651,58 @@ class WebData:
                       "the last two strengthened on windward slopes and high ground and weakened in the lee."),
         }
 
+    # -- 1 km verification against the Météo-France radar (/1km) ----------------
+
+    def onekm(self) -> dict:
+        """The hourly verification job's summary (scores, progress, cycles)."""
+        from nevis_forecast.verify import onekm
+
+        s = onekm.load_summary(self.s)
+        return s if s is not None else {"status": "none"}
+
+    def onekm_hour(self, area: str, model: str, cycle: str, i: int) -> dict:
+        """One hour of one run: the forecast map, the radar map and their
+        scores, as uint8 on a square-root scale (0 → 0, 254 = 100 mm; 255 = no
+        radar), plus terrain and land for drawing."""
+        from datetime import datetime as _dt
+
+        from nevis_forecast.verify import onekm, spatial
+        from nevis_forecast.wrf.post import encode_rain
+
+        meta = onekm.AREAS.get(area)
+        if meta is None or model not in meta["models"]:
+            return {"error": "unknown area or model"}
+        try:
+            cyc = _dt.fromisoformat(cycle)
+        except ValueError:
+            return {"error": "bad cycle"}
+        row = self.db.wrf_map(meta["table"], model, cyc)
+        if row is None:
+            return {"error": "no such run"}
+        f = spatial.field_from_row(area, row)
+        if not 0 <= i < len(f.valid_end):
+            return {"error": "hour out of range"}
+        d = spatial.hour_detail(f, i, onekm.radar_hours(self.s), utcnow())
+
+        def enc(a):
+            return base64.b64encode(encode_rain(np.nan_to_num(a)).tobytes()).decode()
+
+        radar = None
+        if d["radar_mm"] is not None:
+            code = encode_rain(np.nan_to_num(d["radar_mm"]))
+            code[~np.isfinite(d["radar_mm"])] = 255
+            radar = base64.b64encode(code.tobytes()).decode()
+        return {
+            "area": area, "model": model, "cycle": cyc.isoformat(), "i": i, "n": len(f.valid_end),
+            "t": d["t"], "lead_h": d["lead_h"], "spinup": d["lead_h"] <= spatial.SPINUP_H,
+            "bounds": f.bounds, "step_deg": f.step, "shape": list(f.rain.shape[1:]),
+            "forecast": enc(d["forecast_mm"]), "radar": radar,
+            "land": base64.b64encode(np.packbits(f.land).tobytes()).decode(),
+            "terrain_max_m": round(float(f.terrain.max()), 0),
+            "valid_fraction": d.get("valid_fraction"), "fss": d.get("fss"),
+            "times": [t.isoformat() for t in f.valid_end],
+        }
+
     # -- Phase 3 trial: the home-run 1 km model ------------------------------------
 
     WRF_STALE_HOURS = 36

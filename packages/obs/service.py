@@ -251,6 +251,12 @@ class Service:
         sched.add_job(self._job, "interval", seconds=cfg.check_seconds,
                       args=["mf_radar", mfradar.archive_once, cfg, self.secrets],
                       id="mf_radar", max_instances=1, coalesce=True, next_run_time=utcnow())
+        # The /1km page: our 1 km maps scored against this radar, hourly.
+        from nevis_forecast.verify import onekm
+
+        sched.add_job(self._job, "cron", minute=25, args=["onekm_verify", onekm.run, self.s, self.db],
+                      id="onekm_verify", max_instances=1, coalesce=True)
+        sched.add_job(self._job, args=["onekm_verify", onekm.run, self.s, self.db], id="onekm_verify_now")
         return True
 
     def _nowcast_job(self):

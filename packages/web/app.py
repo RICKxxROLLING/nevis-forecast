@@ -27,6 +27,7 @@ def create_app(settings: Settings, db, *, status_path: Path | None = None,
     data = WebData(settings, db, status_path)
     reports = Path(reports_dir or settings.verification.reports_dir)
     index_html = files("nevis_forecast.web").joinpath("static/index.html").read_text(encoding="utf-8")
+    onekm_html = files("nevis_forecast.web").joinpath("static/onekm.html").read_text(encoding="utf-8")
     if demo:
         index_html = index_html.replace("<body>", '<body data-demo="1">', 1)
 
@@ -60,6 +61,21 @@ def create_app(settings: Settings, db, *, status_path: Path | None = None,
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     def index():
         return HTMLResponse(index_html, headers={"Cache-Control": "no-cache"})
+
+    @app.get("/1km", response_class=HTMLResponse, include_in_schema=False)
+    def onekm_page():
+        return HTMLResponse(onekm_html, headers={"Cache-Control": "no-cache"})
+
+    @app.get("/api/onekm")
+    def onekm():
+        """1 km verification: our 1 km rain maps scored against the Météo-France radar."""
+        return data.onekm()
+
+    @app.get("/api/onekm/hour")
+    def onekm_hour(area: str = Query(..., max_length=20), model: str = Query(..., max_length=20),
+                   cycle: str = Query(..., max_length=40), i: int = Query(..., ge=0, le=200)):
+        """One hour of one run: forecast and radar maps with their scores."""
+        return data.onekm_hour(area, model, cycle, i)
 
     @app.get("/health")
     def health(request: Request):

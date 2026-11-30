@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1 km model check</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f7; --surface: #fcfcfb; --text: #0b0b0b; --text-2: #52514e; --muted: #898781;
+  --grid: #e1e0d9; --axis: #c3c2b7; --ring: rgba(11,11,11,0.10); --wash: rgba(137,135,129,0.14);
+  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a;
+  --good: #0ca30c; --warning: #fab219; --serious: #ec835a; --critical: #d03b3b;
+  --hit: #12a150; --miss: #e0612f; --fa: #8a5cd6;
+  --sea: #dfe6ec; --land: #c9c6bd; --land-hi: #a9a59a; --coast: rgba(0,0,0,0.25);
+  --banner: #fff6e0; --banner-border: #f1d58a;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --page: #0d0d0d; --surface: #1a1a19; --text: #f0efec; --text-2: #c3c2b7; --muted: #898781;
+    --grid: #2c2c2a; --axis: #383835; --ring: rgba(255,255,255,0.10); --wash: rgba(137,135,129,0.18);
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70;
+    --hit: #19b85c; --miss: #f0743f; --fa: #a27ae8;
+    --sea: #1d2a33; --land: #3a3833; --land-hi: #55524a; --coast: rgba(255,255,255,0.25);
+    --banner: #2a2414; --banner-border: #5c4a17;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0d0d0d; --surface: #1a1a19; --text: #f0efec; --text-2: #c3c2b7; --muted: #898781;
+  --grid: #2c2c2a; --axis: #383835; --ring: rgba(255,255,255,0.10); --wash: rgba(137,135,129,0.18);
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70;
+  --hit: #19b85c; --miss: #f0743f; --fa: #a27ae8;
+  --sea: #1d2a33; --land: #3a3833; --land-hi: #55524a; --coast: rgba(255,255,255,0.25);
+  --banner: #2a2414; --banner-border: #5c4a17;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1120px; margin: 0 auto; padding: 20px 16px 48px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; margin-bottom: 14px; }
+h1 { font-size: 20px; font-weight: 600; margin: 0; }
+h2 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
+a { color: var(--s1); }
+nav { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; }
+.sub { color: var(--text-2); margin: 0 0 12px; }
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+.banner { background: var(--banner); border: 1px solid var(--banner-border); border-radius: 8px; padding: 8px 12px; margin: 0 0 12px; }
+.card { background: var(--surface); border: 1px solid var(--ring); border-radius: 10px; padding: 16px; margin-bottom: 14px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.seg { display: inline-flex; border: 1px solid var(--ring); border-radius: 8px; overflow: hidden; }
+.seg button { background: none; border: 0; color: var(--text-2); padding: 5px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--wash); color: var(--text); font-weight: 600; }
+select, button.plain { font: inherit; font-size: 12px; color: var(--text); background: var(--surface); border: 1px solid var(--ring); border-radius: 8px; padding: 5px 8px; }
+input[type=range] { flex: 1; min-width: 120px; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; }
+@media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } }
+canvas { display: block; width: 100%; border-radius: 8px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0 0; color: var(--text-2); font-size: 12px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 11px; height: 11px; border-radius: 2px; display: inline-block; }
+table.data { border-collapse: collapse; width: 100%; font-size: 13px; }
+table.data th { text-align: left; color: var(--text-2); font-weight: 600; border-bottom: 1px solid var(--grid); padding: 5px 6px; }
+table.data td { border-bottom: 1px solid var(--grid); padding: 5px 6px; font-variant-numeric: tabular-nums; }
+table.data td.n, table.data th.n { text-align: right; }
+.wrap { overflow-x: auto; }
+.status { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.bar { height: 8px; background: var(--wash); border-radius: 4px; overflow: hidden; }
+.bar > div { height: 100%; border-radius: 4px; background: var(--s1); }
+.prog { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+.prog .p { border: 1px solid var(--ring); border-radius: 8px; padding: 10px 12px; }
+.prog .p .k { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-2); margin: 8px 0 3px; }
+.chart svg { display: block; width: 100%; overflow: visible; }
+.chart text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.tip { position: fixed; pointer-events: none; background: var(--surface); color: var(--text); border: 1px solid var(--ring);
+  border-radius: 8px; padding: 6px 9px; font-size: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.12); display: none; z-index: 5; }
+.empty { color: var(--muted); padding: 20px 0; text-align: center; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; font-size: 13px; }
+.kv div:nth-child(odd) { color: var(--text-2); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>1 km model check</h1>
+    <nav><a href="/">← Nevis forecast</a><a href="/#h-wrf">PEAK on the main page</a><a href="/#h-scores">Scores and weekly reports</a><a href="/api/onekm">Data (JSON)</a></nav>
+  </header>
+  <p class="sub">Our own 1 km model's rain maps, hour by hour, against what Météo-France's radars on Guadeloupe and Martinique actually saw. Verification only: nothing here changes the forecast.</p>
+  <div class="banner" id="status">Loading…</div>
+
+  <div class="row"><span class="small muted">Area</span><span class="seg" id="area"></span></div>
+  <p class="small muted" id="area-note"></p>
+
+  <section class="card">
+    <h2>Progress</h2>
+    <p class="sub small">How much has been scored. The scores below are worth reading once a model has about 30 nights and 150 rainy hours: before that, a few showers swing them.</p>
+    <div class="prog" id="progress"></div>
+  </section>
+
+  <section class="card">
+    <h2>Forecast against radar, hour by hour</h2>
+    <p class="sub small">Each square is about 1 km. <strong>Green</strong>: both had rain (hit). <strong>Orange</strong>: the radar saw rain the model missed. <strong>Purple</strong>: the model rained where the radar saw none (false alarm). The first 6 hours of each run are its spin-up and aren't scored.</p>
+    <div class="row">
+      <span class="seg" id="model"></span>
+      <select id="cycle" aria-label="Model run"></select>
+      <span class="seg" id="thr"></span>
+      <span class="seg" id="view"></span>
+    </div>
+    <div class="row"><button class="plain" id="play" type="button">Play</button><input type="range" id="hour" min="0" max="0" value="0" aria-label="Hour"><span class="small" id="hour-label"></span></div>
+    <div class="grid2">
+      <div>
+        <canvas id="map" aria-label="Forecast and radar map"></canvas>
+        <div class="legend" id="legend"></div>
+      </div>
+      <div id="hour-scores"></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>How skilful, by scale</h2>
+    <p class="sub small">Fractions skill score: for windows of 1 to 21 km, how well the share of rainy squares matches. 0 is no skill, 1 is perfect. The dashed line is the usual "useful" mark (0.5 + half the rainy fraction); a bar above it is green. A shower a couple of km off still scores at 5 km.</p>
+    <div class="row"><span class="seg" id="lead"></span></div>
+    <div class="chart" id="fss-chart"></div>
+    <div class="wrap" id="fss-table"></div>
+  </section>
+
+  <section class="card">
+    <h2>Rain by height</h2>
+    <p class="sub small">Average rain per hour on each band of the model's terrain, forecast against radar. The point of the Guadeloupe grid: does the model build rain up on high ground as much as really happens? Ratio near 1 is green; under half or over double is red.</p>
+    <div class="wrap" id="height"></div>
+  </section>
+
+  <section class="card">
+    <h2>Night by night</h2>
+    <p class="sub small">Each run's day-1 skill at 11 km for rain over 0.5 mm in the hour. Green dots clear the useful mark for that night; red ones don't.</p>
+    <div class="chart" id="nights"></div>
+  </section>
+
+  <section class="card">
+    <h2>Time of day</h2>
+    <p class="sub small">Average rain per hour over land in each 3-hour block (local time), forecast against radar: does the model's afternoon peak over the mountains come at the right time?</p>
+    <div class="wrap" id="diurnal"></div>
+  </section>
+
+  <section class="card small">
+    <h2>About this check</h2>
+    <div class="kv">
+      <div>Truth</div><div>Météo-France Antilles radar mosaic (Le Moule, Diamant), 5-minute rain on 500 m pixels, added up to hourly totals on each model's map. Pixels with quality under 40 of 100 are left out. An hour needs 11 of its 12 radar frames.</div>
+      <div>Nevis</div><div>PEAK's forecast map (St Kitts, Nevis and the sea upwind). The radar is 161 km away there, its beam ~1.6 km up, so it can miss the shallowest showers: some "false alarms" may be real.</div>
+      <div>Guadeloupe</div><div>A 1 km grid run each night after the forecast is stored, from the same 3 km run, beside the radar. The 3 km row is that parent grid's own rain.</div>
+      <div>Lead</div><div>Day 1 = 6–30 h after the 00 UTC start, day 2 = 30–54 h.</div>
+      <div>Updated</div><div id="updated">—</div>
+    </div>
+  </section>
+</main>
+<div class="tip" id="tip"></div>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = (v, d = 2) => v == null || !isFinite(v) ? "—" : Number(v).toFixed(d);
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const S = { sum: null, area: "nevis", model: null, cycle: null, i: 0, thr: "0.5", view: "overlay", lead: null, hour: null, timer: null, cache: {} };
+const LS = (k, v) => { try { if (v === undefined) return localStorage.getItem("onekm." + k); localStorage.setItem("onekm." + k, v); } catch (e) { return null; } };
+
+function badge(level, text) {
+  const c = { good: "var(--good)", warning: "var(--warning)", critical: "var(--critical)", none: "var(--muted)" }[level];
+  const d = { good: '<path d="M3.5 7.5l2.5 2.5 5-5.5"/>', warning: '<path d="M7 3.5v4.5M7 10.5v.01"/>', critical: '<path d="M4.5 4.5l5 5M9.5 4.5l-5 5"/>', none: '<path d="M4 7h6"/>' }[level];
+  return `<span class="status"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg><span>${esc(text)}</span></span>`;
+}
+function fssLevel(v, useful) {
+  if (v == null || useful == null) return "none";
+  return v >= useful ? "good" : v >= useful - 0.1 ? "warning" : "critical";
+}
+function ratioLevel(r) { return r == null ? "none" : r >= 0.8 && r <= 1.25 ? "good" : r >= 0.5 && r <= 2 ? "warning" : "critical"; }
+function seg(el, items, cur, on) {
+  el.innerHTML = items.map(([k, l]) => `<button type="button" data-k="${esc(k)}" aria-pressed="${k === cur}">${esc(l)}</button>`).join("");
+  el.querySelectorAll("button").forEach(b => b.onclick = () => on(b.dataset.k));
+}
+function localTime(iso) {
+  return new Date(iso).toLocaleString([], { timeZone: "America/St_Kitts", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+async function load() {
+  const r = await fetch("/api/onekm"); S.sum = await r.json();
+  if (S.sum.status === "none" || !S.sum.areas) { $("#status").textContent = "No verification yet: it runs every hour at :25 once the radar archive and a 1 km map overlap."; return; }
+  const age = (Date.now() - new Date(S.sum.generated_at)) / 60000;
+  $("#status").innerHTML = `${badge(age < 90 ? "good" : "warning", age < 90 ? "Up to date" : "Out of date")} <span class="muted">— scored ${Math.round(age)} min ago, last ${S.sum.days} days.</span>`;
+  $("#updated").textContent = localTime(S.sum.generated_at) + " (Nevis time)";
+  S.area = LS("area") && S.sum.areas[LS("area")] ? LS("area") : "nevis";
+  drawArea();
+}
+function drawArea() {
+  const A = S.sum.areas;
+  seg($("#area"), Object.entries(A).map(([k, a]) => [k, a.label]), S.area, (k) => { S.area = k; LS("area", k); S.model = null; drawArea(); });
+  const a = A[S.area];
+  $("#area-note").textContent = a.note;
+  const models = Object.entries(a.models);
+  if (!S.model || !a.models[S.model]) S.model = (models.find(([, m]) => m.cycles.length) || models[0])[0];
+  drawProgress(a); drawModelPicker(a); drawLead(a); drawNights(a);
+}
+function drawProgress(a) {
+  $("#progress").innerHTML = Object.entries(a.models).map(([k, m]) => {
+    const p = m.progress, t = p.targets;
+    const ready = p.nights >= t.nights && p.wet_hours >= t.wet_hours;
+    const bar = (have, need) => `<div class="bar"><div style="width:${Math.min(100, 100 * have / need).toFixed(0)}%"></div></div>`;
+    return `<div class="p"><div style="display:flex;justify-content:space-between;gap:8px"><strong>${esc(m.label)}</strong>${badge(ready ? "good" : m.cycles.length ? "warning" : "none", ready ? "Ready to judge" : m.cycles.length ? "Building up" : "No runs yet")}</div>
+      <div class="k"><span>Nights scored</span><span>${p.nights} of ${t.nights}</span></div>${bar(p.nights, t.nights)}
+      <div class="k"><span>Rainy hours (day 1)</span><span>${p.wet_hours} of ${t.wet_hours}</span></div>${bar(p.wet_hours, t.wet_hours)}
+      <div class="k"><span>Hours scored (day 1)</span><span>${p.hours}</span></div>
+      <div class="k"><span>Runs stored</span><span>${m.cycles.length}</span></div></div>`;
+  }).join("");
+}
+function drawModelPicker(a) {
+  seg($("#model"), Object.entries(a.models).map(([k, m]) => [k, m.label]), S.model, (k) => { S.model = k; S.cycle = null; drawModelPicker(a); });
+  seg($("#thr"), S.sum.thresholds_mm.map(t => [String(t), `> ${t} mm/h`]), S.thr, (k) => { S.thr = k; drawModelPicker(a); drawLead(a); });
+  seg($("#view"), [["overlay", "Hits & misses"], ["forecast", "Forecast"], ["radar", "Radar"]], S.view, (k) => { S.view = k; drawModelPicker(a); });
+  const cyc = a.models[S.model].cycles;
+  const sel = $("#cycle");
+  sel.innerHTML = cyc.length ? cyc.map(c => `<option value="${esc(c)}">Run ${esc(new Date(c).toISOString().slice(0, 10))} 00 UTC</option>`).join("") : "<option>No runs yet</option>";
+  if (!S.cycle || !cyc.includes(S.cycle)) { S.cycle = cyc[0] || null; S.i = null; }
+  sel.value = S.cycle || "";
+  sel.onchange = () => { S.cycle = sel.value; S.i = null; fetchHour(); };
+  fetchHour();
+}
+async function fetchHour(i) {
+  if (!S.cycle) { drawMap(null); return; }
+  if (i != null) S.i = i;
+  const key = `${S.area}|${S.model}|${S.cycle}|${S.i}`;
+  let h = S.cache[key];
+  if (!h) {
+    const q = new URLSearchParams({ area: S.area, model: S.model, cycle: S.cycle, i: S.i == null ? 0 : S.i });
+    h = await (await fetch("/api/onekm/hour?" + q)).json();
+    if (h.error) { drawMap(null, h.error); return; }
+    if (S.i == null) {
+      // Start at the newest hour the radar has, past the spin-up.
+      const now = Date.now(), idx = h.times.map((t, k) => [k, new Date(t)]).filter(([k, t]) => t < now - 15 * 60000 && (t - new Date(h.cycle)) / 3.6e6 > 6);
+      const want = idx.length ? idx[idx.length - 1][0] : 0;
+      if (want !== h.i) { S.i = want; return fetchHour(); }
+      S.i = h.i;
+    }
+    S.cache[key] = h;
+  }
+  S.hour = h;
+  const r = $("#hour"); r.max = h.n - 1; r.value = S.i;
+  drawMap(h);
+}
+const dec = (b64) => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+const mm = (c) => c === 255 ? NaN : Math.pow(c / 254, 2) * 100;
+const RAMP = [[0.2, [150, 230, 140]], [1, [50, 200, 60]], [2.5, [10, 140, 20]], [5, [245, 225, 0]], [10, [255, 140, 0]], [20, [225, 20, 30]], [40, [190, 0, 190]]];
+function ramp(v) {
+  if (v <= RAMP[0][0]) return RAMP[0][1];
+  for (let k = 0; k < RAMP.length - 1; k++) { const [a, ca] = RAMP[k], [b, cb] = RAMP[k + 1]; if (v <= b) { const f = Math.log(v / a) / Math.log(b / a); return ca.map((x, n) => Math.round(x + (cb[n] - x) * f)); } }
+  return RAMP[RAMP.length - 1][1];
+}
+function hex(c) { const m = c.match(/^#(..)(..)(..)$/); return m ? [1, 2, 3].map(k => parseInt(m[k], 16)) : [128, 128, 128]; }
+function drawMap(h, err) {
+  const cv = $("#map"), W = cv.parentElement.clientWidth || 500;
+  if (!h) { cv.width = W; cv.height = 60; const x = cv.getContext("2d"); x.fillStyle = css("--muted"); x.font = "13px system-ui"; x.fillText(err || "No runs to show yet.", 10, 30); $("#hour-scores").innerHTML = ""; $("#hour-label").textContent = ""; $("#legend").innerHTML = ""; return; }
+  const [nr, nc] = h.shape, b = h.bounds;
+  const cos = Math.cos((b.lat_min + b.lat_max) / 2 * Math.PI / 180);
+  const H = Math.round(W * (nr / nc) / cos);          // square 0.01° cells: a degree of longitude is cos(lat) shorter
+  const dpr = window.devicePixelRatio || 1;
+  cv.width = W * dpr; cv.height = H * dpr; cv.style.height = H + "px";
+  const ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const img = ctx.createImageData(nc, nr);
+  const fc = dec(h.forecast), rd = h.radar ? dec(h.radar) : null;
+  const land = (() => { const bits = dec(h.land), out = new Uint8Array(nr * nc); for (let k = 0; k < nr * nc; k++) out[k] = (bits[k >> 3] >> (7 - (k & 7))) & 1; return out; })();
+  const thr = Number(S.thr), sea = hex(css("--sea")), ld = hex(css("--land")), hit = hex(css("--hit")), miss = hex(css("--miss")), fa = hex(css("--fa"));
+  const counts = { hit: 0, miss: 0, fa: 0, nodata: 0 };
+  for (let k = 0; k < nr * nc; k++) {
+    let c = land[k] ? ld : sea, a = 255;
+    const f = mm(fc[k]), o = rd ? mm(rd[k]) : NaN;
+    if (S.view === "forecast") { if (f >= 0.2) c = ramp(f); }
+    else if (S.view === "radar") { if (rd && isFinite(o) && o >= 0.2) c = ramp(o); else if (rd && !isFinite(o)) c = c.map(x => Math.round(x * 0.6)); }
+    else if (rd) {
+      if (!isFinite(o)) { c = c.map(x => Math.round(x * 0.6)); counts.nodata++; }
+      else if (f >= thr && o >= thr) { c = hit; counts.hit++; }
+      else if (o >= thr) { c = miss; counts.miss++; }
+      else if (f >= thr) { c = fa; counts.fa++; }
+    }
+    img.data.set([...c, a], 4 * k);
+  }
+  const tmp = document.createElement("canvas"); tmp.width = nc; tmp.height = nr; tmp.getContext("2d").putImageData(img, 0, 0);
+  ctx.imageSmoothingEnabled = false; ctx.drawImage(tmp, 0, 0, W, H);
+  // Coastline: edges between land and sea squares.
+  ctx.strokeStyle = css("--coast"); ctx.lineWidth = 1; ctx.beginPath();
+  const cw = W / nc, ch = H / nr;
+  for (let r = 0; r < nr; r++) for (let c = 0; c < nc; c++) {
+    const k = r * nc + c;
+    if (c + 1 < nc && land[k] !== land[k + 1]) { ctx.moveTo((c + 1) * cw, r * ch); ctx.lineTo((c + 1) * cw, (r + 1) * ch); }
+    if (r + 1 < nr && land[k] !== land[k + nc]) { ctx.moveTo(c * cw, (r + 1) * ch); ctx.lineTo((c + 1) * cw, (r + 1) * ch); }
+  }
+  ctx.stroke();
+  const tag = h.spinup ? "SPIN-UP, NOT SCORED" : !h.radar ? "NO RADAR FOR THIS HOUR" : S.view === "overlay" ? `RAIN > ${S.thr} MM IN THE HOUR` : S.view.toUpperCase();
+  ctx.font = "600 11px system-ui"; const tw = ctx.measureText(tag).width + 12;
+  ctx.fillStyle = "rgba(17,17,17,0.72)"; ctx.fillRect(8, 8, tw, 18); ctx.fillStyle = "#fff"; ctx.textBaseline = "top"; ctx.fillText(tag, 14, 11);
+  $("#hour-label").textContent = `${localTime(h.t)} (+${h.lead_h} h)`;
+  $("#legend").innerHTML = S.view === "overlay"
+    ? `<span><i style="background:var(--hit)"></i>Hit ${counts.hit}</span><span><i style="background:var(--miss)"></i>Missed ${counts.miss}</span><span><i style="background:var(--fa)"></i>False alarm ${counts.fa}</span><span><i style="background:var(--land)"></i>Land</span><span><i style="background:var(--sea)"></i>Sea</span><span class="muted">Darker: no usable radar</span>`
+    : `<span class="muted">Colour: mm in the hour, light green 0.2 → magenta 40+.</span>`;
+  drawHourScores(h);
+  cv.onmousemove = (ev) => {
+    const r = cv.getBoundingClientRect(), c = Math.floor((ev.clientX - r.left) / (r.width / nc)), rr = Math.floor((ev.clientY - r.top) / (r.height / nr));
+    if (c < 0 || c >= nc || rr < 0 || rr >= nr) return hideTip();
+    const k = rr * nc + c, o = rd ? mm(rd[k]) : NaN;
+    showTip(ev, `<strong>${fmt(b.lat_max - rr * h.step_deg, 2)}°N ${fmt(-(b.lon_min + c * h.step_deg), 2)}°W</strong><br>Forecast ${fmt(mm(fc[k]), 1)} mm · Radar ${rd ? (isFinite(o) ? fmt(o, 1) + " mm" : "no usable data") : "—"}`);
+  };
+  cv.onmouseleave = hideTip;
+}
+function drawHourScores(h) {
+  const box = $("#hour-scores");
+  if (h.spinup) { box.innerHTML = `<p class="small muted">The first ${S.sum.spinup_h} hours of a run are its spin-up: the model is still building its showers, so these hours aren't scored.</p>`; return; }
+  if (!h.fss) { box.innerHTML = `<p class="small muted">No radar for this hour yet (the archive started on 30 Nov 2026 at 16:45 UTC, and an hour needs 11 of its 12 frames).</p>`; return; }
+  const f = h.fss[S.thr], u = f.useful;
+  const rows = S.sum.scales_km.map(s => { const v = f.by_scale[String(s)]; return `<tr><td>${s} km</td><td class="n">${fmt(v)}</td><td>${badge(fssLevel(v, u), v == null ? "no rain either" : v >= u ? "useful" : "not useful")}</td></tr>`; }).join("");
+  box.innerHTML = `<p class="small" style="margin-top:0"><strong>This hour</strong>, rain over ${esc(S.thr)} mm: the model rained on ${f.forecast_px} squares, the radar saw ${f.radar_px}, and ${f.hits} overlapped. ${f.radar_px + f.forecast_px === 0 ? "Dry in both: nothing to score." : ""}</p>
+    <table class="data"><thead><tr><th>Window</th><th class="n">Skill</th><th>Verdict</th></tr></thead><tbody>${rows}</tbody></table>
+    <p class="small muted">Useful mark this hour: ${fmt(u)}. Radar usable on ${Math.round(100 * h.valid_fraction)}% of the map.</p>`;
+}
+function drawLead(a) {
+  const leads = Object.keys(Object.values(a.models).map(m => m.leads).find(l => Object.keys(l).length) || {});
+  if (!S.lead || !leads.includes(S.lead)) S.lead = leads[0] || null;
+  seg($("#lead"), leads.map(l => [l, l]), S.lead, (k) => { S.lead = k; drawLead(a); });
+  drawFss(a); drawHeight(a); drawDiurnal(a);
+}
+function lead(m) { return S.lead ? m.leads[S.lead] : null; }
+function drawFss(a) {
+  const models = Object.entries(a.models).filter(([, m]) => lead(m) && lead(m).hours);
+  if (!models.length) { $("#fss-chart").innerHTML = '<div class="empty">Nothing scored yet for this area.</div>'; $("#fss-table").innerHTML = ""; return; }
+  const scales = S.sum.scales_km, W = $("#fss-chart").clientWidth || 600, Hh = 190, m = { l: 34, r: 8, t: 10, b: 30 };
+  const iw = W - m.l - m.r, ih = Hh - m.t - m.b, gw = iw / scales.length, bw = Math.min(34, (gw - 16) / models.length);
+  const Y = (v) => m.t + ih - Math.max(0, v) * ih;
+  let svg = `<svg viewBox="0 0 ${W} ${Hh}" height="${Hh}" role="img" aria-label="Skill by window size">`;
+  for (const v of [0, 0.25, 0.5, 0.75, 1]) svg += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
+  scales.forEach((s, gi) => {
+    const x0 = m.l + gi * gw + (gw - bw * models.length - 2 * (models.length - 1)) / 2;
+    models.forEach(([k, mo], mi) => {
+      const f = lead(mo).fss[S.thr], v = f.by_scale[String(s)], u = f.useful;
+      if (v == null) return;
+      const col = v >= u ? "var(--good)" : v >= u - 0.1 ? "var(--warning)" : "var(--critical)";
+      const x = x0 + mi * (bw + 2), y = Y(v), h0 = Y(0) - y;
+      svg += `<rect x="${x}" y="${y}" width="${bw}" height="${Math.max(h0, 1)}" rx="3" fill="${col}" opacity="${mi ? 0.55 : 0.95}"><title>${esc(mo.label)}, ${s} km: ${fmt(v)} (useful ${fmt(u)})</title></rect>`;
+      if (models.length > 1) svg += `<text x="${x + bw / 2}" y="${y - 3}" text-anchor="middle" style="font-size:10px">${esc(mo.label.split(" ")[0])}</text>`;
+    });
+    svg += `<text x="${m.l + gi * gw + gw / 2}" y="${Hh - 10}" text-anchor="middle">${s} km</text>`;
+  });
+  const u0 = lead(models[0][1]).fss[S.thr].useful;
+  if (u0 != null) svg += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(u0)}" y2="${Y(u0)}" stroke="var(--text-2)" stroke-dasharray="4 4"/><text x="${W - m.r}" y="${Y(u0) - 4}" text-anchor="end">useful ${fmt(u0)}</text>`;
+  $("#fss-chart").innerHTML = svg + "</svg>";
+  $("#fss-table").innerHTML = `<table class="data"><thead><tr><th>Model</th><th class="n">Hours</th><th class="n">Rainy hours</th><th class="n">Rain area ÷ seen</th><th class="n">Square-by-square CSI</th><th>Useful from</th></tr></thead><tbody>${
+    models.map(([k, mo]) => { const L = lead(mo), f = L.fss[S.thr];
+      return `<tr><td>${esc(mo.label)}</td><td class="n">${L.hours}</td><td class="n">${L.wet_hours}</td><td class="n">${fmt(f.area_bias)} ${badge(ratioLevel(f.area_bias), "")}</td><td class="n">${fmt(f.pixel_csi)}</td><td>${f.useful_from_km ? badge(f.useful_from_km <= 5 ? "good" : "warning", f.useful_from_km + " km") : badge("critical", "not yet at 21 km")}</td></tr>`; }).join("")
+  }</tbody></table>`;
+}
+function drawHeight(a) {
+  const models = Object.entries(a.models).filter(([, m]) => lead(m) && lead(m).hours);
+  if (!models.length) { $("#height").innerHTML = '<div class="empty">Nothing scored yet.</div>'; return; }
+  const bands = lead(models[0][1]).height.map(b => b.band);
+  $("#height").innerHTML = `<table class="data"><thead><tr><th>Terrain</th>${models.map(([, mo]) => `<th class="n">${esc(mo.label)}</th><th class="n">Radar</th><th>Ratio</th>`).join("")}</tr></thead><tbody>${
+    bands.map((bn, bi) => `<tr><td>${esc(bn)}</td>${models.map(([, mo]) => { const b = lead(mo).height[bi];
+      return b.pixel_hours ? `<td class="n">${fmt(b.forecast_mm_h, 3)}</td><td class="n">${fmt(b.radar_mm_h, 3)}</td><td>${badge(ratioLevel(b.ratio), b.ratio == null ? "no radar rain" : "×" + fmt(b.ratio))}</td>` : `<td class="n">—</td><td class="n">—</td><td class="muted small">none here</td>`; }).join("")}</tr>`).join("")
+  }</tbody></table><p class="small muted">mm per hour, averaged over every square and hour scored. Ratio = forecast ÷ radar.</p>`;
+}
+function drawDiurnal(a) {
+  const models = Object.entries(a.models).filter(([, m]) => lead(m) && lead(m).hours);
+  if (!models.length) { $("#diurnal").innerHTML = '<div class="empty">Nothing scored yet.</div>'; return; }
+  const blocks = lead(models[0][1]).diurnal;
+  $("#diurnal").innerHTML = `<table class="data"><thead><tr><th>Local hours</th>${models.map(([, mo]) => `<th class="n">${esc(mo.label)}</th>`).join("")}<th class="n">Radar</th><th class="n">Hours</th></tr></thead><tbody>${
+    blocks.map((d, k) => `<tr><td>${d.local_hours}</td>${models.map(([, mo]) => `<td class="n">${fmt(lead(mo).diurnal[k].forecast_mm_h, 3)}</td>`).join("")}<td class="n">${fmt(d.radar_mm_h, 3)}</td><td class="n">${d.hours}</td></tr>`).join("")
+  }</tbody></table>`;
+}
+function drawNights(a) {
+  const series = Object.entries(a.models).filter(([, m]) => (m.nights || []).some(n => n.fss_05_11km != null));
+  const box = $("#nights");
+  if (!series.length) { box.innerHTML = '<div class="empty">No night has rainy hours with radar yet.</div>'; return; }
+  const all = series.flatMap(([, m]) => m.nights.map(n => new Date(n.cycle).getTime()));
+  const t0 = Math.min(...all), t1 = Math.max(...all) + 864e5, W = box.clientWidth || 600, Hh = 170, m = { l: 34, r: 8, t: 10, b: 26 };
+  const X = (t) => m.l + (t - t0) / Math.max(t1 - t0, 1) * (W - m.l - m.r), Y = (v) => m.t + (1 - Math.max(0, Math.min(1, v))) * (Hh - m.t - m.b);
+  let svg = `<svg viewBox="0 0 ${W} ${Hh}" height="${Hh}" role="img" aria-label="Skill per night">`;
+  for (const v of [0, 0.5, 1]) svg += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
+  series.forEach(([k, mo], si) => mo.nights.forEach(n => {
+    if (n.fss_05_11km == null) return;
+    const ok = n.useful != null && n.fss_05_11km >= n.useful, x = X(new Date(n.cycle).getTime()) + si * 6, y = Y(n.fss_05_11km);
+    svg += si ? `<rect x="${x - 4}" y="${y - 4}" width="8" height="8" fill="none" stroke="${ok ? "var(--good)" : "var(--critical)"}" stroke-width="2"><title>${esc(mo.label)} ${n.cycle.slice(0, 10)}: ${fmt(n.fss_05_11km)} (${n.wet_hours} rainy h)</title></rect>`
+              : `<circle cx="${x}" cy="${y}" r="5" fill="${ok ? "var(--good)" : "var(--critical)"}" stroke="var(--surface)" stroke-width="2"><title>${esc(mo.label)} ${n.cycle.slice(0, 10)}: ${fmt(n.fss_05_11km)} (${n.wet_hours} rainy h)</title></circle>`;
+  }));
+  const first = new Date(t0), last = new Date(t1 - 864e5);
+  svg += `<text x="${m.l}" y="${Hh - 6}">${first.toISOString().slice(5, 10)}</text><text x="${W - m.r}" y="${Hh - 6}" text-anchor="end">${last.toISOString().slice(5, 10)}</text></svg>`;
+  box.innerHTML = svg + (series.length > 1 ? `<div class="legend">${series.map(([, mo], si) => `<span>${si ? '<i style="border:2px solid var(--text-2);background:none"></i>' : '<i style="border-radius:50%;background:var(--text-2)"></i>'}${esc(mo.label)}</span>`).join("")}</div>` : "");
+}
+function showTip(ev, html) { const t = $("#tip"); t.innerHTML = html; t.style.display = "block"; t.style.left = (ev.clientX + 12) + "px"; t.style.top = (ev.clientY + 12) + "px"; }
+function hideTip() { $("#tip").style.display = "none"; }
+$("#hour").oninput = (e) => { stop(); fetchHour(Number(e.target.value)); };
+function stop() { clearInterval(S.timer); S.timer = null; $("#play").textContent = "Play"; }
+$("#play").onclick = () => {
+  if (S.timer) return stop();
+  $("#play").textContent = "Pause";
+  S.timer = setInterval(() => { const n = S.hour ? S.hour.n : 1; fetchHour(((S.i || 0) + 1) % n); }, 900);
+};
+window.addEventListener("resize", () => { if (S.hour) drawMap(S.hour); if (S.sum && S.sum.areas) { const a = S.sum.areas[S.area]; drawFss(a); drawNights(a); } });
+load();
+</script>
+</body>
+</html>

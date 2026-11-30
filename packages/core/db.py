@@ -554,6 +554,25 @@ class Database:
             )
             c.commit()
 
+    def wrf_fields_since(self, since: datetime) -> list[dict]:
+        """PEAK's maps for cycles from `since` (1 km verification)."""
+        with self.conn() as c, c.cursor(row_factory=dict_row) as cur:
+            cur.execute("SELECT * FROM wrf_field WHERE cycle >= %s ORDER BY cycle", (since,))
+            return cur.fetchall()
+
+    def wrf_verify_fields_since(self, since: datetime) -> list[dict]:
+        """Downscale maps (Guadeloupe 1 km and its 3 km) from `since`."""
+        with self.conn() as c, c.cursor(row_factory=dict_row) as cur:
+            cur.execute("SELECT * FROM wrf_verify_field WHERE cycle >= %s ORDER BY cycle, model", (since,))
+            return cur.fetchall()
+
+    def wrf_map(self, table: str, model: str, cycle: datetime) -> dict | None:
+        if table not in ("wrf_field", "wrf_verify_field"):
+            raise ValueError(table)
+        with self.conn() as c, c.cursor(row_factory=dict_row) as cur:
+            cur.execute(f"SELECT * FROM {table} WHERE model = %s AND cycle = %s", (model, cycle))
+            return cur.fetchone()
+
     def latest_wrf_field(self) -> dict | None:
         with self.conn() as c, c.cursor(row_factory=dict_row) as cur:
             cur.execute("SELECT * FROM wrf_field ORDER BY cycle DESC LIMIT 1")

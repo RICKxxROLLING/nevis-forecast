@@ -211,3 +211,19 @@ def test_day_total_is_blank_for_a_model_missing_hours(demo_db, tmp_path):
     # demo's own horizon blanks the 4th day for every model).
     last = [d for d in f["days"] if d["complete_day"] and d["by_model"]["gfs_seamless"] is not None][-1]
     assert last["by_model"]["arome_antilles"] is None
+
+
+def test_onekm_page_and_its_endpoints(demo_db, tmp_path):
+    s = S.model_copy(deep=True)
+    s.storage.data_path = str(tmp_path)
+    c = TestClient(create_app(s, demo_db, status_path=tmp_path / "status.json", reports_dir=tmp_path))
+    r = c.get("/1km")
+    assert r.status_code == 200 and "1 km model check" in r.text and 'href="/"' in r.text
+    assert c.get("/api/onekm").json() == {"status": "none"}            # before the first scoring run
+    import json as _json
+    (tmp_path / "onekm").mkdir()
+    (tmp_path / "onekm" / "summary.json").write_text(_json.dumps({"generated_at": "2026-12-01T00:25:00+00:00", "areas": {}}))
+    assert c.get("/api/onekm").json()["generated_at"].startswith("2026-12-01")
+    assert c.get("/api/onekm/hour", params={"area": "mars", "model": "x", "cycle": "2026-12-01T00:00:00+00:00", "i": 0}
+                 ).json() == {"error": "unknown area or model"}
+    assert 'href="/1km"' in c.get("/").text

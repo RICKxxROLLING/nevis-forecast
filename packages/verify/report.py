@@ -223,6 +223,33 @@ def load_radar_nowcast(settings: Settings, db, start: datetime, end: datetime, p
     return None if runs.empty else runs
 
 
+def onekm_section(settings: Settings) -> str:
+    """Our 1 km maps against the Météo-France radar (the /1km page), from
+    the hourly job's summary: day 1, rain over 0.5 mm in the hour."""
+    from . import onekm
+
+    sm = onekm.load_summary(settings)
+    if not sm or not sm.get("areas"):
+        return ""
+    scales = sm["scales_km"]
+    out = ["", "## 1 km maps against the radar (verification only)", "",
+           f"Day 1 (6–30 h), rain over 0.5 mm in the hour, last {sm['days']} days; skill = fractions skill score "
+           "for each window size, \"useful\" = 0.5 + half the rainy fraction. Details at /1km.", "",
+           "| area | model | hours | rainy hours | " + " | ".join(f"skill {k} km" for k in scales)
+           + " | useful mark | rain area ÷ seen |",
+           "|" + "---|" * (6 + len(scales))]
+    for a in sm["areas"].values():
+        for m in a["models"].values():
+            d = m["leads"].get("day 1 (6–30 h)")
+            if not d or not d.get("hours"):
+                continue
+            f = d["fss"]["0.5"]
+            cells = [_f(f["by_scale"].get(str(k))) for k in scales]
+            out.append(f"| {a['label']} | {m['label']} | {d['hours']} | {d['wet_hours']} | " + " | ".join(cells)
+                       + f" | {_f(f['useful'])} | {_f(f['area_bias'])} |")
+    return chr(10).join(out) + chr(10) if len(out) > 6 else ""
+
+
 def run(settings: Settings, db: Database, start: datetime, end: datetime, out_dir: str | None = None) -> tuple[str, Path | None]:
     rain_key = settings.pairing.get("precipitation", RAIN_KEY)
     hourly = db.load_obs_hourly(rain_key, start, end)
@@ -273,6 +300,7 @@ def run(settings: Settings, db: Database, start: datetime, end: datetime, out_di
             for w in settings.verification.windows:
                 results[f"{w.name} · at {st.name}"] = score_window(h2, model_fc, w, settings, nc2, rd2, hy2)
         md = render_markdown(results, settings, start, end, notes)
+        md += onekm_section(settings)
     path = None
     out_dir = out_dir or settings.verification.reports_dir
     if out_dir:
