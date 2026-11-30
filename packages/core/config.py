@@ -503,6 +503,32 @@ class Climate(BaseModel):
     update_minute: int = 25
 
 
+class MfRadarProduct(BaseModel):
+    observation: Literal["LAME_D_EAU", "REFLECTIVITE"]
+    maille: int
+    suffix: Literal[".h5", ".gz"]
+
+
+class MfRadar(BaseModel):
+    """Archive Météo-France's Antilles radar mosaic (Guadeloupe + Martinique
+    radars) every frame. Runs only where the site lies inside the mosaic and
+    METEOFRANCE_API_KEY is set, so Beach never fetches it."""
+
+    enabled: bool = True
+    base_url: str = "https://public-api.meteofrance.fr/public/DPRadar/v1"
+    zone: str = "ANTILLES"
+    products: list[MfRadarProduct] = [
+        MfRadarProduct(observation="LAME_D_EAU", maille=500, suffix=".h5"),
+        MfRadarProduct(observation="REFLECTIVITE", maille=1000, suffix=".gz"),
+    ]
+    archive_dir: str = "/data/mfradar"
+    # Frames are 5 min apart and only the newest is served: check every
+    # minute so a late frame is never skipped.
+    check_seconds: int = 60
+    timeout_s: float = 30
+    min_bytes: int = 1000
+
+
 class Mqtt(BaseModel):
     enabled: bool = True
     discovery_prefix: str = "homeassistant"
@@ -548,6 +574,7 @@ class Settings(BaseModel):
     goes: Goes | None = None
     nowcast: NowcastParams = NowcastParams()
     mqtt: Mqtt = Mqtt()
+    mf_radar: MfRadar = Field(default_factory=MfRadar)
 
 
 class Secrets(BaseSettings):
@@ -566,6 +593,8 @@ class Secrets(BaseSettings):
     # service on start when the password is set).
     nevis_web_db_user: str = "nevis_web"
     nevis_web_db_password: SecretStr | None = None
+    # Météo-France "Données Radar" API key (portail-api.meteofrance.fr).
+    meteofrance_api_key: SecretStr | None = None
 
     def require_ha(self) -> tuple[str, str]:
         if not self.ha_url or not self.ha_token or not self.ha_token.get_secret_value():

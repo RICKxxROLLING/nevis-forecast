@@ -172,6 +172,7 @@ class Service:
         sched.add_job(self._job, "cron", day_of_week="mon", hour=6, minute=0,
                       args=["verify", lambda: str(report.run(self.s, self.db, utcnow() - timedelta(days=90), utcnow())[1])],
                       id="verify")
+        self._mf_radar_job(sched)
         nowcast, publisher = self._nowcast_job()
         if publisher is not None:
             # Independent of the nowcast job, so a hung cycle still shows its age.
@@ -235,6 +236,22 @@ class Service:
             log.info("read-only database login %s ready for the web container", self.secrets.nevis_web_db_user)
         except Exception as e:  # never block ingest over the web's login
             log.error("could not set up the read-only web login: %s", e)
+
+    def _mf_radar_job(self, sched) -> bool:
+        """Antilles radar archive: only inside the mosaic, only with a key."""
+        from . import mfradar
+
+        cfg = self.s.mf_radar
+        key = self.secrets.meteofrance_api_key
+        if not cfg.enabled or not mfradar.covers(self.s.site):
+            return False
+        if key is None or not key.get_secret_value():
+            log.warning("Antilles radar archive off: METEOFRANCE_API_KEY is not set")
+            return False
+        sched.add_job(self._job, "interval", seconds=cfg.check_seconds,
+                      args=["mf_radar", mfradar.archive_once, cfg, self.secrets],
+                      id="mf_radar", max_instances=1, coalesce=True, next_run_time=utcnow())
+        return True
 
     def _nowcast_job(self):
         """The nowcast, if configured, and the MQTT publisher, if configured;

@@ -40,6 +40,10 @@ Météo-France's **AROME Outre-Mer Antilles** is a regional model at about 2.5 k
 - **Latency.** Météo-France publishes each run 6.5–7 h after it starts, so by the time it arrives its first hours are already past. It competes on the day-ahead totals, not the next few hours.
 - **Storage.** A run is stored once, when all 48 hours are present: `model_init_time` is the run, and `fetched_at` (the issue time for scoring) is when we had it. It is never back-filled from an older run, and never stored if under 90% of its values could be read. Each field is checked by GRIB short name, because Météo-France encodes accumulated rain at code 0/1/52, not the WMO 0/1/8.
 - **Why it matters.** If AROME doesn't beat the global models at Nevis, a home-run 1 km WRF very likely won't either, and Phase 3 stays shelved. Its scores are the evidence the plan's gate asks for.
+- **Antilles radar archive (from 2026-11-30).** Météo-France's Antilles radar mosaic, from Le Moule (Guadeloupe) and Diamant (Martinique), is saved every 5 minutes as delivered. Each frame is a 500 m rain map (ODIM HDF5, with a per-pixel quality index) and a 1 km reflectivity map, about 90 MB a day under `/data/mfradar/YYYY/MM/DD/`.
+  - The API only serves the newest frame, so anything not saved is lost. It needs a free key, `METEOFRANCE_API_KEY` in `.env`, and runs only at sites inside the mosaic.
+  - Checked on 2026-11-30: Nevis is 161 km from Le Moule, inside its 256 km range. The beam's centre is about 1.6 km up over Nevis, and the quality index is about 62 there, 68–73 over the sea upwind, and about 34 at the far north-west of the 1 km model's domain.
+  - It's for checking where and when showers fall. The gauges stay the measure of how much.
 - **Hardware for Phase 3,** recorded 2026-11-11: the Unraid box is an i7-4790K (4 cores / 8 threads, 2014, DDR3) with 31 GB RAM. The plan's 9/3/1 km WRF would need about 5–8 h per 48 h run there, so the box is not suitable. That socket has no faster CPU to swap in, so any upgrade means a new board, CPU and RAM.
 
 ### Phase 3 plan (decided 2026-11-11)
