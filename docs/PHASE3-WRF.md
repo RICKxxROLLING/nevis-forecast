@@ -113,7 +113,7 @@ after the first full run: 32 GB. The log records `pruned_mb` and
 `scripts/wrf-nightly.sh` picks the newest 00 UTC cycle (the day before's
 before 04 UTC), pulls `main`, loads `.env`, and runs every step through
 `store`. It skips a cycle that is already stored, and it never runs twice
-at once. It finishes around 11:30 UTC, before the 12 UTC issue time the day-ahead table scores. Each night stores a
+at once. It finishes around 11:00 UTC (10:53–11:06 on 24–30 Nov), about an hour before the 12 UTC issue time the day-ahead table scores; a run finishing after 12 UTC drops that day from the table (the previous run is too short to cover it). Each night stores a
 `forecast_run` (`wrf-home` / `wrf_1km`, the house point) and a `wrf_field`
 row (the map). The page (an image from 2026-11-24 or later) shows the map
 card once the first row exists; the card says "stale" after 36 h without

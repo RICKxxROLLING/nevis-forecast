@@ -242,7 +242,7 @@ def run(settings: Settings, db: Database, start: datetime, end: datetime, out_di
         model_fc = with_trial_models(db, model_fc, "precipitation", start, end)
         if "wrf_1km" in model_fc:
             notes.append("`wrf-home wrf_1km` is PEAK, our own 1 km model (trial; Precipitation Estimates At 1 Km): one run a night from 00 UTC GFS, "
-                         "issued when it finishes (~11:30 UTC), so every case uses a run at least ~12 h old. "
+                         "issued when it finishes (~11:00 UTC, measured 24–30 Nov), so every case uses a run at least ~11 h old. "
                          "It has far fewer cases than the other models; read its row as provisional.")
         nowcast = load_nowcast(settings, db, start, end, notes)
         radar = load_radar_nowcast(settings, db, start, end)
