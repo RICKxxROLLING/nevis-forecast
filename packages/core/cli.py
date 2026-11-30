@@ -291,6 +291,13 @@ def _wrf(a, settings, secrets) -> int:
         for w in lay.work(cfg.run.lead_hours, cfg.run.e_vert):
             print(f"  work {w['domain']}: {w['columns']} columns x {w['steps']} steps = {w['share']:.0%} of the run")
         print(f"  kill criterion: compute under {cfg.run.lead_hours * cfg.run.max_wall_fraction:g} h")
+        from nevis_forecast.wrf.domain import place
+
+        for ds in cfg.downscale:
+            g = place(cfg.downscale_layout_config(ds)).domains[-1]
+            print(f"  downscale {ds.domain.name} ({ds.model}, after the forecast is stored{'' if ds.enabled else ', off'}): "
+                  f"{g.spec.dx_km:g} km {g.spec.e_we}x{g.spec.e_sn} from d{ds.parent:02d}, parent start "
+                  f"({g.i_parent_start},{g.j_parent_start}) {g.bounds(lay.projection)}")
         return 0
 
     if a.action == "namelists":
@@ -327,6 +334,15 @@ def _wrf(a, settings, secrets) -> int:
                                                 run["model"], {"compute_seconds": compute}))
             print("stored the map for the page")
 
+    def store_extra(ddir: Path, ds) -> None:
+        from nevis_forecast.wrf import post as wpost
+
+        log = json.loads((r.log_path).read_text(encoding="utf-8")) if r.log_path.is_file() else {}
+        secs = (log.get("downscale") or {}).get(ds.domain.name, {}).get("steps")
+        _db(secrets).insert_wrf_verify_field(wpost.field_row(ddir / "fields.npz", cycle, utcnow(), ds.model,
+                                                             {"domain": ds.domain.name, "steps": secs}))
+        print(f"stored the {ds.domain.name} map ({ds.model}, verification only)")
+
     if a.action == "fetch":
         r.run(lat, lon, steps=["fetch"])
         print(f"GFS files in {r.run_dir / 'gfs'}")
@@ -335,7 +351,9 @@ def _wrf(a, settings, secrets) -> int:
         store(r.run_dir)
         return 0
     steps = a.steps.split(",") if a.steps else None
-    rec = r.run(lat, lon, steps=steps, store=store if secrets.nevis_dsn or a.dry_run else None)
+    can_store = bool(secrets.nevis_dsn) or a.dry_run
+    rec = r.run(lat, lon, steps=steps, store=store if can_store else None,
+                store_extra=store_extra if can_store else None)
     if a.dry_run:
         print("\n".join(r.commands))
     print(json.dumps({k: rec[k] for k in ("status", "compute_seconds", "limit_seconds", "within_limit")}))

@@ -292,3 +292,21 @@ CREATE TABLE IF NOT EXISTS wrf_field (
     land_gz       bytea NOT NULL,
     detail        jsonb
 );
+
+-- WRF downscale grids (2026-11-30): extra 1 km rain maps run after the
+-- forecast (Guadeloupe), for verification against the Météo-France radar
+-- and gauges only. Same encoding as wrf_field; one row per cycle and model.
+CREATE TABLE IF NOT EXISTS wrf_verify_field (
+    cycle         timestamptz NOT NULL,
+    model         text NOT NULL,
+    issued_at     timestamptz NOT NULL,
+    bounds        jsonb NOT NULL,
+    step_deg      double precision NOT NULL,
+    shape         int[] NOT NULL,
+    valid_end     timestamptz[] NOT NULL,
+    rain_u8       bytea NOT NULL,
+    terrain_gz    bytea NOT NULL,
+    land_gz       bytea NOT NULL,
+    detail        jsonb,
+    PRIMARY KEY (cycle, model)
+);

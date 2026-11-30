@@ -262,9 +262,67 @@ def test_store_sends_the_run_and_map_to_the_database(cfg, tmp_path, monkeypatch)
     assert db.fields[0]["detail"]["compute_seconds"] == 22564.2
 
 
-def test_outer_domains_save_every_three_hours(cfg):
+def test_outer_domain_every_three_hours_the_3km_hourly_for_downscaling(cfg):
     i = namelist.wrf_input(cfg, place(cfg), CYCLE, 34, 4)
-    assert "history_interval             = 180, 180, 60," in i
+    assert "history_interval             = 180, 60, 60," in i
+
+
+def test_layout_id_ignores_output_settings(cfg):
+    d = [x.model_copy(update={"history_minutes": 15}) for x in cfg.domains]
+    assert runner.layout_id(cfg) == runner.layout_id(cfg.model_copy(update={"domains": d}))
+
+
+def test_guadeloupe_downscale_namelists(cfg):
+    ds = cfg.downscale[0]
+    gl = place(cfg.downscale_layout_config(ds))
+    assert [x.spec.name for x in gl.domains] == ["parent-9km", "leewards-3km", "guadeloupe-1km"]
+    g = gl.domains[-1]
+    b = g.bounds(gl.projection)
+    assert b["south"] < 15.85 and b["north"] > 16.55 and b["west"] < -61.8 and b["east"] > -60.8   # all of Guadeloupe
+    assert g.contains(gl.projection, 16.314, -61.349)                                             # Le Moule radar
+    parent = place(cfg).domains[1]
+    nd = namelist.ndown_input(cfg, parent, g, CYCLE, 34, 4)
+    assert "max_dom                      = 2," in nd and "e_we                         = 151, 121," in nd
+    assert f"i_parent_start               = 1, {g.i_parent_start}," in nd and "time_step                    = 15," in nd
+    assert "interval_seconds             = 3600," in nd and "io_form_auxinput2            = 2," in nd
+    assert "dx                           = 3000, 1000," in nd and "parent_grid_ratio            = 1, 3," in nd
+    one = namelist.downscaled_input(cfg, parent, g, CYCLE, 34, 4)
+    assert "max_dom                      = 1," in one and "time_step                    = 5," in one
+    assert "e_we                         = 121," in one and "interval_seconds             = 3600," in one
+    assert "cu_physics                   = 0," in one and "specified                    = .true.," in one
+
+
+def test_dry_run_downscales_after_the_store_and_outside_the_limit(cfg):
+    stored = []
+    r = runner.Runner(cfg, CYCLE, dry_run=True)
+    rec = r.run(*ISLAND, store=lambda d: stored.append("main"), store_extra=lambda d, ds: stored.append(ds.model))
+    joined = chr(10).join(r.commands)
+    assert joined.index("post d03") < joined.index("ndown.exe") < joined.rindex("wrf.exe")
+    assert "ln -sf ../../FILE:*" in joined and "wrfout_d01_${f#../wrfout_d02_}" in joined
+    assert joined.index("-delete") < joined.rindex("wrf.exe")          # links gone before wrf.exe writes
+    assert rec["downscale"]["guadeloupe-1km"]["status"] == "ok"
+    assert [s["step"] for s in rec["steps"]][-2:] == ["store", "downscale"]
+
+
+def test_a_failed_downscale_never_fails_the_run(cfg, monkeypatch):
+    def boom(self, ds, store_extra=None):
+        raise RuntimeError("ndown failed")
+    monkeypatch.setattr(runner.Runner, "step_downscale", boom)
+    r = runner.Runner(cfg, CYCLE, dry_run=True)
+    rec = r.run(*ISLAND, store=lambda d: None)
+    assert rec["status"] == "ok" and rec["downscale"]["guadeloupe-1km"] == {"status": "failed", "error": "ndown failed"}
+
+
+def test_prune_keeps_only_the_downscale_map(tmp_path):
+    d = tmp_path / "ds_guadeloupe-1km"
+    (d / "real").mkdir(parents=True)
+    for n in ("wrfout_d01_x", "wrfinput_d01", "wrfbdy_d01", "fields.npz", "namelist.input", "rsl.error.0000"):
+        (d / n).write_bytes(b"x" * 10)
+    (d / "real" / "met_em.d03.x.nc").write_bytes(b"x" * 10)
+    (tmp_path / "wrfout_d02_x").write_bytes(b"x" * 10)
+    runner.prune(tmp_path)
+    assert sorted(p.name for p in d.iterdir()) == ["fields.npz", "namelist.input", "real", "rsl.error.0000"]
+    assert not list((d / "real").iterdir()) and not (tmp_path / "wrfout_d02_x").exists()
 
 
 def test_map_fields_hourly_rain_and_terrain(tmp_path):

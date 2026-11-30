@@ -542,6 +542,18 @@ class Database:
             )
             c.commit()
 
+    def insert_wrf_verify_field(self, row: dict) -> None:
+        """A downscale grid's map (verification only); a re-run replaces it."""
+        cols = list(row)
+        with self.conn() as c:
+            c.execute(
+                f"INSERT INTO wrf_verify_field ({', '.join(cols)}) VALUES ({', '.join('%s' for _ in cols)}) "
+                f"ON CONFLICT (cycle, model) DO UPDATE SET "
+                f"{', '.join(f'{k} = EXCLUDED.{k}' for k in cols if k not in ('cycle', 'model'))}",
+                [Jsonb(row[k]) if k in ("bounds", "detail") and row[k] is not None else row[k] for k in cols],
+            )
+            c.commit()
+
     def latest_wrf_field(self) -> dict | None:
         with self.conn() as c, c.cursor(row_factory=dict_row) as cur:
             cur.execute("SELECT * FROM wrf_field ORDER BY cycle DESC LIMIT 1")

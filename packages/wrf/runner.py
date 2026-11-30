@@ -9,6 +9,8 @@
     wrf       the forecast
     post      house point → FetchedRun JSON in the run dir
     store     into the database (needs NEVIS_DSN on the PC)
+    downscale extra 1 km grids (Guadeloupe) from the hourly 3 km output,
+              after the forecast is stored: verification only
 
 Each external step runs in the WRF image (`executor: docker`) with the work
 dir at /work and the static geography at /geog, or as-is when this already
@@ -30,7 +32,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from . import gfs, namelist, post
-from .config import WrfConfig
+from .config import Downscale, WrfConfig
 from .domain import Layout, place
 from .ncio import NcFile
 
@@ -38,14 +40,15 @@ log = logging.getLogger(__name__)
 
 WORK_MOUNT = "/work"
 WRF_HOME = "/opt/WRF"
-STEPS = ["fetch", "geogrid", "ungrib", "metgrid", "real", "wrf", "post", "store"]
+STEPS = ["fetch", "geogrid", "ungrib", "metgrid", "real", "wrf", "post", "store", "downscale"]
 THOMPSON_TABLES = ["freezeH2O.dat", "qr_acr_qg_V4.dat", "qr_acr_qsV2.dat"]
 
 
 def layout_id(cfg: WrfConfig) -> str:
     """Geogrid output depends only on the domains; a changed layout gets a
     new static dir instead of reusing the wrong geo_em files."""
-    raw = json.dumps([d.model_dump() for d in cfg.domains], sort_keys=True)
+    # Output settings don't change the static fields.
+    raw = json.dumps([d.model_dump(exclude={"history_minutes"}) for d in cfg.domains], sort_keys=True)
     return hashlib.sha256(raw.encode()).hexdigest()[:10]
 
 
@@ -164,10 +167,109 @@ class Runner:
         out.write_text(json.dumps({"run": run, "values": fr.values}, default=str, indent=1), encoding="utf-8")
         return out
 
+    # --- downscaling, after the forecast is stored ----------------------------
+    def downscale_dir(self, ds: Downscale) -> Path:
+        return self.run_dir / f"ds_{ds.domain.name}"
+
+    def _run_files(self) -> str:
+        """Shell to link WRF's run tables and the cached Thompson tables here."""
+        cache = self.cpath(self.work / "static" / "thompson")
+        links = " ".join(f"[ -f {cache}/{t} ] && ln -sf {cache}/{t} {t};" for t in THOMPSON_TABLES)
+        return (f"for f in {WRF_HOME}/run/*; do b=$(basename $f); "
+                f"[ \"$b\" = namelist.input ] || ln -sf $f $b; done && {links} true")
+
+    def step_downscale(self, ds: Downscale, store_extra=None) -> dict:
+        """One downscale grid from this run's hourly 3 km output (ndown):
+        geogrid once for its layout, metgrid + real.exe for its initial
+        state, ndown.exe for initial and boundary files, then wrf.exe on it
+        alone, then its rain map. Returns sub-step timings."""
+        gcfg = self.cfg.downscale_layout_config(ds)
+        glay = place(gcfg)
+        parent, child = self.layout.domains[ds.parent - 1], glay.domains[-1]
+        gstatic = self.work / "static" / layout_id(gcfg)
+        ddir = self.downscale_dir(ds)
+        real_dir = ddir / "real"
+        times: dict[str, float] = {}
+
+        def timed(name, fn):
+            t0 = time.monotonic()
+            fn()
+            times[name] = round(time.monotonic() - t0, 1)
+
+        nd = len(glay.domains)
+
+        def geogrid():
+            if (gstatic / f"geo_em.d{nd:02d}.nc").is_file():
+                return
+            text = namelist.wps(gcfg, glay, self.cycle, self.cpath(gstatic))
+            if not self.dry_run:
+                gstatic.mkdir(parents=True, exist_ok=True)
+                (gstatic / "namelist.wps").write_text(text, encoding="utf-8")
+            self.exec(f"{namelist.WPS_HOME}/geogrid.exe", gstatic)
+
+        def init():
+            text = namelist.wps(gcfg, glay, self.cycle, self.cpath(gstatic))
+            if not self.dry_run:
+                real_dir.mkdir(parents=True, exist_ok=True)
+                (real_dir / "namelist.wps").write_text(text, encoding="utf-8")
+            # The main run's ungribbed GFS, on this layout.
+            self.exec(f"ln -sf ../../FILE:* . && {namelist.WPS_HOME}/metgrid.exe", real_dir)
+            levels, soil = (34, 4) if self.dry_run else _levels(real_dir)
+            if not self.dry_run:
+                (real_dir / "namelist.input").write_text(
+                    namelist.wrf_input(gcfg, glay, self.cycle, levels, soil), encoding="utf-8")
+            n = self.cfg.run.mpi_ranks
+            self.exec(f"{self._run_files()} && mpirun --allow-run-as-root -np {n} ./real.exe && "
+                      f"grep -q 'SUCCESS COMPLETE REAL_EM' rsl.error.0000", real_dir)
+            init.levels = (levels, soil)
+
+        def ndown():
+            levels, soil = init.levels
+            if not self.dry_run:
+                (ddir / "namelist.input").write_text(
+                    namelist.ndown_input(self.cfg, parent, child, self.cycle, levels, soil), encoding="utf-8")
+            n = self.cfg.run.mpi_ranks
+            p = f"{ds.parent:02d}"
+            # ndown reads the parent's output as wrfout_d01_* and the 1 km
+            # initial state as wrfndi_d02; it writes wrfinput_d02/wrfbdy_d02.
+            self.exec(f"{self._run_files()} && ln -sf real/wrfinput_d{nd:02d} wrfndi_d02 && "
+                      f"for f in ../wrfout_d{p}_*; do ln -sf \"$f\" \"wrfout_d01_${{f#../wrfout_d{p}_}}\"; done && "
+                      f"mpirun --allow-run-as-root -np {n} ./ndown.exe && grep -q 'SUCCESS COMPLETE' rsl.error.0000 && "
+                      # The links must go before wrf.exe writes its own wrfout_d01_*
+                      # (it would write through them into the 3 km output).
+                      f"find . -maxdepth 1 -type l -name 'wrfout_d01_*' -delete && "
+                      f"mv -f wrfinput_d02 wrfinput_d01 && mv -f wrfbdy_d02 wrfbdy_d01 && rm -f rsl.*", ddir)
+
+        def forecast():
+            levels, soil = init.levels
+            if not self.dry_run:
+                (ddir / "namelist.input").write_text(
+                    namelist.downscaled_input(self.cfg, parent, child, self.cycle, levels, soil), encoding="utf-8")
+            n = self.cfg.run.mpi_ranks
+            self.exec(f"mpirun --allow-run-as-root -np {n} ./wrf.exe && grep -q 'SUCCESS COMPLETE WRF' rsl.error.0000",
+                      ddir)
+
+        def postproc():
+            if self.dry_run:
+                self.commands.append(f"post downscale {ds.domain.name} -> {ddir / 'fields.npz'}")
+                return
+            post.save_fields(post.read_fields(post.out_files(ddir, "d01"), ds.map), ddir / "fields.npz")
+
+        def store():
+            if store_extra is not None and not self.dry_run:
+                store_extra(ddir, ds)
+
+        for name, fn in (("geogrid", geogrid), ("init", init), ("ndown", ndown), ("wrf", forecast),
+                         ("post", postproc), ("store", store)):
+            timed(name, fn)
+        return times
+
     # --- the whole cycle ------------------------------------------------------
-    def run(self, lat: float, lon: float, steps: list[str] | None = None, store=None) -> dict:
+    def run(self, lat: float, lon: float, steps: list[str] | None = None, store=None, store_extra=None) -> dict:
         """`store(run_dir)` stores forecast.json; None leaves it for
-        `nevis wrf store`. Returns the run log."""
+        `nevis wrf store`. The downscale grids run last, after the forecast
+        is stored; `store_extra(dir, downscale)` stores each one's map, and
+        a failure there never fails the run. Returns the run log."""
         steps = steps or [s for s in STEPS if s != "store" or store is not None]
         if not self.dry_run:
             # Room for this run before it starts (it counts as one of keep_runs).
@@ -175,17 +277,28 @@ class Runner:
             self.run_dir.mkdir(parents=True, exist_ok=True)
         rec = {"cycle": self.cycle.isoformat(), "layout": layout_id(self.cfg), "steps": [], "status": "running",
                "started_at": self.clock().isoformat()}
+        posted = False
         try:
             for s in steps:
                 t0 = time.monotonic()
                 if s == "post":
                     self.step_post(lat, lon)
+                    posted = True
                     if not self.dry_run:
                         cache_tables(self.run_dir, self.work / "static" / "thompson")
-                        rec["pruned_mb"] = round(prune(self.run_dir) / 1e6, 1)
                 elif s == "store":
                     if not self.dry_run:
                         store(self.run_dir)
+                elif s == "downscale":
+                    rec["downscale"] = {}
+                    for ds in (d for d in self.cfg.downscale if d.enabled):
+                        try:
+                            rec["downscale"][ds.domain.name] = {"status": "ok",
+                                                                "steps": self.step_downscale(ds, store_extra)}
+                        except Exception as e:   # verification only: the forecast is already stored
+                            log.exception("downscale %s failed", ds.domain.name)
+                            rec["downscale"][ds.domain.name] = {"status": "failed", "error": str(e)}
+                        self._save(rec)
                 else:
                     getattr(self, f"step_{s}")()
                 rec["steps"].append({"step": s, "seconds": round(time.monotonic() - t0, 1)})
@@ -196,6 +309,10 @@ class Runner:
             rec["error"] = str(e)
             raise
         finally:
+            if posted and not self.dry_run:
+                # Only now: the downscale grids need the GFS files, the 3 km
+                # output and the met_em files the main run made.
+                rec["pruned_mb"] = round(prune(self.run_dir) / 1e6, 1)
             rec["finished_at"] = self.clock().isoformat()
             rec.update(self.verdict(rec))
             if not self.dry_run:
@@ -206,8 +323,9 @@ class Runner:
         return rec
 
     def verdict(self, rec: dict) -> dict:
-        """Kill criterion: compute time against half the lead."""
-        compute = sum(s["seconds"] for s in rec["steps"])
+        """Kill criterion: the forecast's compute time against half the lead
+        (the downscale grids run after it and don't count)."""
+        compute = sum(s["seconds"] for s in rec["steps"] if s["step"] != "downscale")
         limit = self.cfg.run.lead_hours * 3600 * self.cfg.run.max_wall_fraction
         return {"compute_seconds": round(compute, 1), "limit_seconds": limit,
                 "within_limit": compute <= limit if rec.get("status") == "ok" else None}
@@ -220,16 +338,29 @@ class Runner:
 def prune(run_dir: Path) -> int:
     """After a good post: drop what can be re-made (GRIB, intermediate and
     met_em files, outer-domain output). Keeps the 1 km output, the log and
-    the namelists. Returns bytes freed."""
+    the namelists; in each downscale folder only its map, logs and
+    namelists. Returns bytes freed."""
     freed = 0
     patterns = ["GRIBFILE.*", "FILE:*", "met_em.*", "wrfout_d01_*", "wrfout_d02_*", "wrfbdy_*", "wrfinput_*",
-                "gfs/*", *THOMPSON_TABLES]
+                "gfs/*", *THOMPSON_TABLES,
+                "ds_*/real/*.nc", "ds_*/real/FILE:*", "ds_*/real/wrf*", "ds_*/wrfout_*", "ds_*/wrfinput_*",
+                "ds_*/wrfbdy_*", "ds_*/wrfndi_*"]
     for pat in patterns:
         for p in run_dir.glob(pat):
-            if p.is_file():
+            if p.is_symlink():
+                p.unlink()
+            elif p.is_file():
                 freed += p.stat().st_size
                 p.unlink()
     return freed
+
+
+def _levels(d: Path) -> tuple[int, int]:
+    first = sorted(d.glob("met_em.d01.*.nc"))
+    if not first:
+        raise RuntimeError(f"no met_em files in {d}: metgrid did not run")
+    with NcFile(first[0]) as f:
+        return int(f.shape("PRES")[1]), int(f.attrs["NUM_METGRID_SOIL_LEVELS"])
 
 
 def dir_bytes(p: Path) -> int:

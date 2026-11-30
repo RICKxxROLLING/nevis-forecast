@@ -19,7 +19,8 @@ domains:
   - {name: parent-9km, dx_km: 9, e_we: 121, e_sn: 101, center: [17.0, -62.0], cumulus: true,
      history_minutes: 180}
   # 3 km, ~450 km: the northern Leewards and the sea upwind of them.
-  - {name: leewards-3km, dx_km: 3, e_we: 151, e_sn: 151, center: [17.1, -62.3], history_minutes: 180}
+  # Hourly output (not 3-hourly): it is the boundary for the downscale grids.
+  - {name: leewards-3km, dx_km: 3, e_we: 151, e_sn: 151, center: [17.1, -62.3], history_minutes: 60}
   # 1 km, ~120 × 90 km: St Kitts, Nevis and ~30 km of open sea upwind (east),
   # so showers form and organise before they reach the islands. Hourly
   # output here only: it is the forecast. The outer two save every 3 h.
@@ -54,6 +55,19 @@ run:
   # runs and at most max_runs_gb. Setup (~33 GB) + 15 GB ≈ 48 GB total.
   keep_runs: 7
   max_runs_gb: 15
+
+# Extra 1 km grids run AFTER the forecast is stored (WRF ndown from the
+# hourly 3 km output), for verification and calibration only; never scored
+# as a forecast and never on the page. Guadeloupe: tall terrain (1467 m),
+# close to the Le Moule radar (quality 90+) and Météo-France gauges, so it
+# tests the 1 km model over high ground. ~121 × 90 km: Basse-Terre,
+# Grande-Terre, Marie-Galante, La Désirade and ~25 km of sea upwind.
+# About 2.7 h after the store (~13:45 UTC); a failure never fails the run.
+downscale:
+  - domain: {name: guadeloupe-1km, dx_km: 1, e_we: 121, e_sn: 91, center: [16.21, -61.33]}
+    parent: 2
+    model: wrf_1km_gp
+    map: {lat_min: 15.82, lat_max: 16.58, lon_min: -61.86, lon_max: -60.84, step_deg: 0.01}
 
 store:
   provider: wrf-home

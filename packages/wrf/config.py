@@ -96,6 +96,19 @@ class Store(BaseModel):
         "precipitation", "temperature_2m", "relative_humidity_2m", "wind_speed_10m", "wind_direction_10m"]
 
 
+class Downscale(BaseModel):
+    """A 1 km grid run after the main forecast is stored, from the main
+    run's 3 km output (WRF's ndown: one-way, hourly boundaries). For
+    verification and calibration only (Guadeloupe: tall terrain, close to
+    the Le Moule radar), so it never delays the forecast."""
+
+    domain: Domain
+    parent: int = 2                   # which main domain feeds it (1-based; the 3 km)
+    model: str
+    map: MapView
+    enabled: bool = True
+
+
 class WrfConfig(BaseModel):
     enabled: bool = False
     # In WSL2's own Linux file system, not /mnt/c or /mnt/d: WPS and WRF
@@ -113,6 +126,7 @@ class WrfConfig(BaseModel):
     gfs: Gfs = Field(default_factory=Gfs)
     run: Run = Field(default_factory=Run)
     store: Store = Field(default_factory=Store)
+    downscale: list[Downscale] = []
 
     @model_validator(mode="after")
     def _nests(self) -> "WrfConfig":
@@ -127,7 +141,22 @@ class WrfConfig(BaseModel):
                     raise ValueError(f"wrf.domains: {child.name} {side}−1 must be a multiple of the ratio {round(r)}")
         if self.store.domain not in {f"d{i + 1:02d}" for i in range(len(self.domains))}:
             raise ValueError(f"wrf.store.domain {self.store.domain} is not one of the domains")
+        for ds in self.downscale:
+            if not 1 <= ds.parent <= len(self.domains):
+                raise ValueError(f"wrf.downscale {ds.domain.name}: parent {ds.parent} is not a domain")
+            par = self.domains[ds.parent - 1]
+            r = par.dx_km / ds.domain.dx_km
+            if abs(r - round(r)) > 1e-6 or round(r) < 2:
+                raise ValueError(f"wrf.downscale {ds.domain.name}: dx must be its parent's divided by a whole number ≥ 2")
+            if (ds.domain.e_we - 1) % round(r) or (ds.domain.e_sn - 1) % round(r):
+                raise ValueError(f"wrf.downscale {ds.domain.name}: e_we−1 and e_sn−1 must be multiples of {round(r)}")
         return self
+
+    def downscale_layout_config(self, ds: "Downscale") -> "WrfConfig":
+        """The main domains down to the parent, then the downscale grid as
+        its nest: what geogrid, metgrid and real.exe need to make the 1 km
+        initial state that ndown starts from."""
+        return self.model_copy(update={"domains": [*self.domains[:ds.parent], ds.domain], "downscale": []})
 
 
 def default_path() -> Path:

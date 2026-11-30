@@ -8,10 +8,11 @@ in vertical levels cannot silently break real.exe.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 from .config import WrfConfig
-from .domain import Layout
+from .domain import Layout, Placed
 
 GEOG_MOUNT = "/geog"
 WPS_HOME = "/opt/WPS"
@@ -82,19 +83,60 @@ def wps(cfg: WrfConfig, layout: Layout, cycle: datetime, static_dir: str) -> str
     })
 
 
-def wrf_input(cfg: WrfConfig, layout: Layout, cycle: datetime, metgrid_levels: int, soil_levels: int) -> str:
-    d = layout.domains
+def wrf_input(cfg: WrfConfig, layout: Layout, cycle: datetime, metgrid_levels: int, soil_levels: int,
+              domains: list[Placed] | None = None, interval_seconds: int | None = None,
+              time_control_extra: dict | None = None) -> str:
+    """namelist.input for `layout` (real.exe and wrf.exe), or for `domains`
+    given explicitly (ndown and the downscaled run, where the grids are
+    renumbered). `interval_seconds` defaults to the GFS interval."""
+    d = domains if domains is not None else layout.domains
     n = len(d)
     end = cycle + timedelta(hours=cfg.run.lead_hours)
     ph = cfg.physics
     per = lambda v: [v] * n
-    return render({
+    interval = interval_seconds or cfg.gfs.interval_hours * 3600
+    groups = _wrf_groups(cfg, d, n, cycle, end, ph, per, interval, metgrid_levels, soil_levels)
+    if time_control_extra:
+        groups["time_control"].update(time_control_extra)
+    return render(groups)
+
+
+def renumber(domains: list[Placed]) -> list[Placed]:
+    """The same grids as a stand-alone set: the first becomes d01 (no parent),
+    each later one keeps its own ratio and parent start, renumbered."""
+    out = []
+    for k, x in enumerate(domains, start=1):
+        if k == 1:
+            out.append(replace(x, index=1, parent=1, ratio=1, i_parent_start=1, j_parent_start=1))
+        else:
+            out.append(replace(x, index=k, parent=k - 1))
+    return out
+
+
+def ndown_input(cfg: WrfConfig, parent: Placed, child: Placed, cycle: datetime, metgrid_levels: int,
+                soil_levels: int) -> str:
+    """ndown.exe: the parent's hourly output as d01, the downscale grid as
+    d02 (its parent start as placed under that parent)."""
+    return wrf_input(cfg, None, cycle, metgrid_levels, soil_levels, domains=renumber([parent, child]),
+                     interval_seconds=parent.spec.history_minutes * 60,
+                     time_control_extra={"io_form_auxinput2": 2})
+
+
+def downscaled_input(cfg: WrfConfig, parent: Placed, child: Placed, cycle: datetime, metgrid_levels: int,
+                     soil_levels: int) -> str:
+    """wrf.exe for the downscale grid alone, on ndown's initial and boundary files."""
+    return wrf_input(cfg, None, cycle, metgrid_levels, soil_levels, domains=renumber([child]),
+                     interval_seconds=parent.spec.history_minutes * 60)
+
+
+def _wrf_groups(cfg, d, n, cycle, end, ph, per, interval, metgrid_levels, soil_levels) -> dict:
+    return ({
         "time_control": {
             "run_days": 0, "run_hours": cfg.run.lead_hours, "run_minutes": 0, "run_seconds": 0,
             "start_year": per(cycle.year), "start_month": per(cycle.month), "start_day": per(cycle.day),
             "start_hour": per(cycle.hour),
             "end_year": per(end.year), "end_month": per(end.month), "end_day": per(end.day), "end_hour": per(end.hour),
-            "interval_seconds": cfg.gfs.interval_hours * 3600,
+            "interval_seconds": interval,
             "input_from_file": per(True),
             "history_interval": [x.spec.history_minutes for x in d],
             "frames_per_outfile": per(1),
