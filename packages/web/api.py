@@ -630,10 +630,22 @@ class WebData:
             "steps": [{"t": _iso(t), "prob": np.round(r["prob"][k], 2).tolist(), "rate": np.round(r["rate"][k], 1).tolist()}
                       for k, t in enumerate(r["valid_end"])],
             "points": self._points(),
-            "source": "radar" if self.radar_source else "satellite",
+            "source": "radar" if self.radar_source else r.get("source", "satellite"),
+            # Hybrid: the last hour as measured by Météo-France's radar (mm/h; null = no usable data).
+            "observed": [{"t": _iso(o["t"]),
+                          "rate": [[None if not np.isfinite(v) else round(float(v), 1) for v in row]
+                                   for row in o["rate"]]}
+                         for o in r.get("observed", [])],
             "label": ("Radar nowcast: not a measurement. Each square shows the chance of rain in that 10 minutes, "
                       "from the radar rain moved forward along its own motion."
                       if self.radar_source else
+                      "Hybrid radar. The first frames are measured: the last hour of rain seen by Météo-France's "
+                      "radars on Guadeloupe and Martinique (161 km away, so very shallow showers can be missed). "
+                      "After that it is a forecast, not a measurement: the radar rain moved forward along its own "
+                      "motion, plus model background showers and showers carried in from the stations, the last "
+                      "two strengthened on windward slopes and high ground and weakened in the lee. Each forecast "
+                      "square shows the chance of rain in that 10 minutes."
+                      if r.get("source") == "hybrid" else
                       "Synthetic radar: not a measurement. Each square shows the nowcast's chance of rain in that "
                       "10 minutes: satellite, model background showers and showers carried in from the stations, "
                       "the last two strengthened on windward slopes and high ground and weakened in the lee."),
@@ -828,8 +840,9 @@ class WebData:
         model_fc = with_trial_models(self.db, model_fc, PRECIP, start, now)
         nowcast = load_nowcast(self.s, self.db, start, now)
         radar = load_radar_nowcast(self.s, self.db, start, now)
+        hybrid = load_radar_nowcast(self.s, self.db, start, now, variant="hybrid")
         for w in self.s.verification.windows:
-            rows = score_window(hourly, model_fc, w, self.s, nowcast, radar)
+            rows = score_window(hourly, model_fc, w, self.s, nowcast, radar, hybrid)
             base["windows"].append({
                 "name": w.name, "start_h": w.start_h, "length_h": w.length_h,
                 "rows": [{

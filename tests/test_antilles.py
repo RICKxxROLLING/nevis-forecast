@@ -112,6 +112,16 @@ def test_radar_variant_is_stored_beside_the_run_and_is_not_a_layer(tmp_path):
     _, pts = job.db.runs[-1]
     assert "house|radar" in pts and pts["house|radar"][2] is None
     assert np.asarray(pts["house|radar"][1]).shape[0] == s.nowcast.members
+    # Hybrid: the warm-shower layers on top of the radar, never below it.
+    assert info.get("hybrid") and "house|hybrid" in pts
+    assert (np.asarray(pts["house|hybrid"][1]) >= np.asarray(pts["house|radar"][1]) - 1e-6).all()
+    # The map is the hybrid, with the measured frames before it.
+    job._save_radar(res)
+    from nevis_forecast.goes.tiles import load_radar
+    m = load_radar(s.goes.tiles_dir)
+    assert m["source"] == "hybrid" and len(m["observed"]) == 3
+    assert m["observed"][-1]["t"] == m["valid_end"][0] - timedelta(minutes=10)
+    assert m["observed"][0]["rate"].shape == m["prob"].shape[1:]
 
 
 def test_radar_row_is_scored_only_in_short_windows():

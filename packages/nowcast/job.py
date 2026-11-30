@@ -86,6 +86,7 @@ class NowcastJob:
         self.publisher = publisher
         self.last: NowcastResult | None = None
         self.mf_archive = None
+        self.mf_map_archive = None
         mf = settings.mf_radar
         if mf.enabled and mf.nowcast and not self.radar_frames:
             from nevis_forecast.goes.antilles import AntillesArchive
@@ -93,6 +94,10 @@ class NowcastJob:
 
             if covers(settings.site):
                 self.mf_archive = AntillesArchive(mf.archive_dir, self.grid, mf.min_quality)
+                rg = radar_grid_from(settings)
+                # The same frames on the map's ~1 km grid, for its measured part.
+                self.mf_map_archive = AntillesArchive(mf.archive_dir, rg, mf.min_quality) if rg else None
+        self.hybrid: NowcastResult | None = None
 
     # -- ingest -----------------------------------------------------------------
 
@@ -228,7 +233,7 @@ class NowcastJob:
             except Exception as e:  # the satellite nowcast still stands on its own
                 log.exception("warm-shower layers failed")
                 res.layers = {"error": str(e)}
-        self._radar_variant(res, now)
+        self._radar_variant(res, now, frames)
         self.last = res
         self._store(res)
         self._save_motion(res)
@@ -250,11 +255,15 @@ class NowcastJob:
         log.info("nowcast %s (%s) frame %s; ingest %s", res.status, res.method, res.frame_time, ingest)
         return out
 
-    def _radar_variant(self, res: NowcastResult, now: datetime) -> None:
-        """The same ensemble run on Météo-France's Antilles radar alone (no
-        satellite, no warm-shower layers), so the scores can show whether
-        measured rain beats the cold-top proxy and its layers. Never
-        published; a failure only leaves the variant out."""
+    def _radar_variant(self, res: NowcastResult, now: datetime,
+                       sat_frames: list[tuple[datetime, np.ndarray]] | None = None) -> None:
+        """The same ensemble run on Météo-France's Antilles radar: alone
+        ("radar"), and with the warm-shower layers added on top ("hybrid":
+        measured rain in place of the cold-top proxy). Both are stored and
+        scored; the hybrid also draws the map. Neither is published to Home
+        Assistant until it beats the satellite nowcast; a failure only
+        leaves them out."""
+        self.hybrid = None
         if self.mf_archive is None:
             return
         p = self.s.nowcast
@@ -264,14 +273,25 @@ class NowcastJob:
             frames = self.mf_archive.frames(now - lookback, now, p.step_minutes)
             cover = float(np.isfinite(frames[-1][1]).mean()) if frames else None
             filled = [(t, np.nan_to_num(x, nan=0.0)) for t, x in frames]   # out of range = no rain seen
-            rr = compute(filled, self.grid, self.points, p, now, frames_are_rain=True)
+            rr = compute(filled, self.grid, self.points, p, now, radar_grid=radar_grid_from(self.s),
+                         frames_are_rain=True)
             info = {"status": rr.status, "method": rr.method, "n_frames": rr.n_frames,
                     "frame_time": rr.frame_time.isoformat() if rr.frame_time else None,
                     "wet_fraction": None if rr.wet_fraction is None else round(rr.wet_fraction, 4),
                     "coverage": None if cover is None else round(cover, 3),
                     "motion": rr.motion or None, "detail": rr.detail or None}
             if rr.current:
-                res.variants["radar"] = (rr.valid_end, rr.points)
+                try:
+                    self.add_layers(rr, now, sat_frames or [])
+                except Exception as e:   # radar alone still stands
+                    log.warning("layers on the radar nowcast failed: %s", e)
+                    rr.layers = {"error": str(e)}
+                radar_only = rr.sat_points or rr.points          # add_layers keeps the base part here
+                res.variants["radar"] = (rr.valid_end, radar_only)
+                if rr.sat_points and "error" not in rr.layers:
+                    res.variants["hybrid"] = (rr.valid_end, rr.points)
+                    info["hybrid"] = True
+                self.hybrid = rr
         except Exception as e:
             log.exception("Antilles radar nowcast failed")
             info = {"status": "error", "detail": str(e)}
@@ -534,23 +554,42 @@ class NowcastJob:
     def _save_radar(self, res: NowcastResult) -> None:
         """The synthetic radar for the page: chance of rain and mean rate per
         cell and step. Only for a current run; otherwise the page shows the
-        last one as stale (its issue time says so)."""
-        if res.radar is None or res.radar_grid is None or not res.current:
+        last one as stale (its issue time says so).
+
+        With Météo-France radar (Nevis) the map is a hybrid: the last hour
+        of measured radar, then the radar nowcast with the warm-shower layers
+        on top. Without it, the satellite nowcast and its layers, as before."""
+        src, m = "satellite", res
+        h = self.hybrid
+        if h is not None and h.current and h.radar is not None and h.radar_grid is not None:
+            src, m = "hybrid", h
+        if m.radar is None or m.radar_grid is None or not m.current:
             return
         thr = self.s.nowcast.radar.wet_mm_per_step
-        prob = (res.radar >= thr).mean(axis=0)                         # steps × rows × cols
-        rate = res.radar.mean(axis=0) * 60 / res.step_minutes           # mm/h
-        g = res.radar_grid
+        prob = (m.radar >= thr).mean(axis=0)                           # steps × rows × cols
+        rate = m.radar.mean(axis=0) * 60 / m.step_minutes               # mm/h
+        g = m.radar_grid
+        obs_t, obs = [], np.zeros((0,) + g.shape, dtype="uint16")
+        if src == "hybrid" and self.mf_map_archive is not None:
+            try:
+                fr = self.mf_map_archive.frames(m.frame_time - timedelta(minutes=60), m.frame_time, m.step_minutes)
+                if fr and fr[0][1].shape == g.shape:
+                    obs_t = [t.isoformat() for t, _ in fr]
+                    obs = np.stack([np.where(np.isfinite(x), np.round(np.clip(x, 0, 600) * 100), 65535)
+                                    for _, x in fr]).astype("uint16")
+            except Exception as e:   # the forecast part still stands
+                log.warning("measured radar frames for the map unavailable: %s", e)
         p = Path(self.s.goes.tiles_dir) / "radar_latest.npz"
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_suffix(".tmp.npz")
         np.savez_compressed(tmp, prob=np.round(prob * 200).astype("uint8"),
                             rate_cmh=np.round(np.clip(rate, 0, 600) * 100).astype("uint16"),
-                            valid_end=np.array([v.isoformat() for v in res.valid_end]),
-                            issued_at=np.array(res.issued_at.isoformat()), status=np.array(res.status),
+                            valid_end=np.array([v.isoformat() for v in m.valid_end]),
+                            issued_at=np.array(m.issued_at.isoformat()), status=np.array(m.status),
                             grid=np.array([g.lat_min, g.lat_max, g.lon_min, g.lon_max, g.step_deg]),
-                            step_minutes=np.array(res.step_minutes),
-                            layered=np.array(bool(warm_layers(res.layers)) and "error" not in res.layers))
+                            step_minutes=np.array(m.step_minutes),
+                            layered=np.array(bool(warm_layers(m.layers)) and "error" not in m.layers),
+                            source=np.array(src), obs_rate_cmh=obs, obs_time=np.array(obs_t, dtype=str))
         tmp.replace(p)
 
     def _save_motion(self, res: NowcastResult) -> None:

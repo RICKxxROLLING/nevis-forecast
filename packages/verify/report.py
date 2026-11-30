@@ -49,10 +49,13 @@ class Row:
 
 RADAR_VARIANT = "radar"
 RADAR_ROW = "nowcast, radar only (Météo-France)"
+HYBRID_VARIANT = "hybrid"
+HYBRID_ROW = "nowcast, hybrid (radar + layers)"
 
 
 def score_window(hourly: pd.DataFrame, model_fc: dict[str, pd.DataFrame], w: Window, settings: Settings,
-                 nowcast: pd.DataFrame | None = None, radar_nowcast: pd.DataFrame | None = None) -> list[Row]:
+                 nowcast: pd.DataFrame | None = None, radar_nowcast: pd.DataFrame | None = None,
+                 hybrid_nowcast: pd.DataFrame | None = None) -> list[Row]:
     v = settings.verification
     thr = v.rain_threshold_mm
     targets = window_totals(hourly, w.start_h, w.length_h)
@@ -87,6 +90,9 @@ def score_window(hourly: pd.DataFrame, model_fc: dict[str, pd.DataFrame], w: Win
     if radar_nowcast is not None and not radar_nowcast.empty and w.start_h + w.length_h <= 3:
         amt3, pr3 = nowcast_window_forecast(radar_nowcast, targets.index, w.start_h, w.length_h, thr)
         forecasts[RADAR_ROW] = ("nowcast variant", amt3, pr3)
+    if hybrid_nowcast is not None and not hybrid_nowcast.empty and w.start_h + w.length_h <= 3:
+        amt4, pr4 = nowcast_window_forecast(hybrid_nowcast, targets.index, w.start_h, w.length_h, thr)
+        forecasts[HYBRID_ROW] = ("nowcast variant", amt4, pr4)
 
     rows = []
     for name, (kind, amount, prob) in forecasts.items():
@@ -207,12 +213,13 @@ def load_nowcast(settings: Settings, db, start: datetime, end: datetime, notes: 
     return runs
 
 
-def load_radar_nowcast(settings: Settings, db, start: datetime, end: datetime, point: str | None = None):
-    """The radar-only nowcast variant's runs at the scoring point (stored as
-    "<point>|radar"), or None where it isn't run."""
+def load_radar_nowcast(settings: Settings, db, start: datetime, end: datetime, point: str | None = None,
+                       variant: str = RADAR_VARIANT):
+    """A Météo-France radar nowcast variant's runs at the scoring point
+    (stored as "<point>|radar" or "<point>|hybrid"), or None where it isn't run."""
     if not settings.mf_radar.enabled or not settings.mf_radar.nowcast:
         return None
-    runs = db.nowcast_points(f"{point or settings.scoring_point()}|{RADAR_VARIANT}", start, end)
+    runs = db.nowcast_points(f"{point or settings.scoring_point()}|{variant}", start, end)
     return None if runs.empty else runs
 
 
@@ -239,12 +246,17 @@ def run(settings: Settings, db: Database, start: datetime, end: datetime, out_di
                          "It has far fewer cases than the other models; read its row as provisional.")
         nowcast = load_nowcast(settings, db, start, end, notes)
         radar = load_radar_nowcast(settings, db, start, end)
+        hybrid = load_radar_nowcast(settings, db, start, end, variant=HYBRID_VARIANT)
+        if hybrid is not None:
+            notes.append(f"\"{HYBRID_ROW}\" (from 2026-11-30) is the radar nowcast with the warm-shower layers "
+                         "(model background, station nearcast, terrain) added on top: measured rain in place of the "
+                         "satellite proxy. It draws the page's map; Home Assistant still gets the satellite nowcast.")
         if radar is not None:
             notes.append(f"\"{RADAR_ROW}\" is a candidate (from 2026-11-30): the same ensemble run on Météo-France's "
                          "Antilles radar mosaic (Le Moule and Diamant, 500 m) alone, without the satellite or the "
                          "warm-shower layers. Nevis is 161 km from Le Moule (quality ~62 of 100). It is not published; "
                          "it would replace the satellite nowcast only if it beats it here.")
-        results = {w.name: score_window(hourly, model_fc, w, settings, nowcast, radar)
+        results = {w.name: score_window(hourly, model_fc, w, settings, nowcast, radar, hybrid)
                    for w in settings.verification.windows}
         # Every other station with a rain gauge in HA gets its own tables:
         # how much the island's rain differs over a few km is itself evidence.
@@ -257,8 +269,9 @@ def run(settings: Settings, db: Database, start: datetime, end: datetime, out_di
                 continue
             nc2 = load_nowcast(settings, db, start, end, None, st.name)
             rd2 = load_radar_nowcast(settings, db, start, end, st.name)
+            hy2 = load_radar_nowcast(settings, db, start, end, st.name, HYBRID_VARIANT)
             for w in settings.verification.windows:
-                results[f"{w.name} · at {st.name}"] = score_window(h2, model_fc, w, settings, nc2, rd2)
+                results[f"{w.name} · at {st.name}"] = score_window(h2, model_fc, w, settings, nc2, rd2, hy2)
         md = render_markdown(results, settings, start, end, notes)
     path = None
     out_dir = out_dir or settings.verification.reports_dir

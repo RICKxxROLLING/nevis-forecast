@@ -1059,23 +1059,30 @@ function drawRadar(r) {
   card.classList.remove("hidden"); applyView();
   $("#radar-sub").textContent = r.label || "";
   if (r.source === "radar") $("#h-radar").textContent = `Radar nowcast around ${STATE.siteName || "the house"}, next 3½ hours`;
+  if (r.source === "hybrid") $("#h-radar").textContent = "Hybrid radar over Nevis: the last hour measured, the next 3½ hours forecast";
+  // Measured frames (hybrid) play first: solid where rain was seen, at its rate.
+  if (r.steps) r.frames = (r.observed || []).map(o => ({
+    t: o.t, measured: true,
+    prob: o.rate.map(row => row.map(v => v != null && v >= 0.2 ? 1 : 0)),
+    rate: o.rate.map(row => row.map(v => v == null ? 0 : v)), raw: o.rate,
+  })).concat(r.steps);
   if (r.status === "none" || !r.steps) {
     $("#radar-status").innerHTML = statusBadge("none", "No synthetic radar yet") + ' <span class="muted">— it is drawn with each current nowcast, every 10 minutes.</span>';
     return;
   }
   $("#radar-status").innerHTML = r.status === "ok"
-    ? statusBadge("good", "Current") + ` <span class="muted">— from the nowcast ${esc(ago(r.age_min))}${r.source === "radar" ? ", from radar" : r.layered ? ", all three layers" : ", satellite only (the warm-shower layers did not run)"}.</span>`
+    ? statusBadge("good", "Current") + ` <span class="muted">— from the nowcast ${esc(ago(r.age_min))}${r.source === "radar" ? ", from radar" : r.source === "hybrid" ? `, hybrid: Météo-France radar plus the warm-shower layers${(r.observed || []).length ? `, after ${r.observed.length} measured frame${r.observed.length === 1 ? "" : "s"}` : ""}` : r.layered ? ", all three layers" : ", satellite only (the warm-shower layers did not run)"}.</span>`
     : statusBadge("critical", "Stale — not a current forecast") + ` <span class="muted">— the last run was ${esc(ago(r.age_min))}. Shown for reference only.</span>`;
   $("#radar-ramp").style.background = `linear-gradient(90deg, ${RADAR_RAMP.map(([, c], k) => `rgb(${c.join(",")}) ${Math.round(100 * k / (RADAR_RAMP.length - 1))}%`).join(", ")})`;
-  const pos = $("#radar-pos"); pos.max = r.steps.length - 1;
-  radarFrame(Math.min(RADAR.i, r.steps.length - 1));
+  const pos = $("#radar-pos"); pos.max = r.frames.length - 1;
+  radarFrame(Math.min(RADAR.i, r.frames.length - 1));
   radarPlay(RADAR.playing);
   drawRadarHouse(r);
 }
 function radarFrame(i) {
-  const r = RADAR.data; if (!r || !r.steps) return;
+  const r = RADAR.data; if (!r || !r.frames) return;
   RADAR.i = i; $("#radar-pos").value = i;
-  const cv = $("#radar"), st = r.steps[i];
+  const cv = $("#radar"), st = r.frames[i];
   const v = radarView(r, cv.parentElement.clientWidth || 400), dpr = window.devicePixelRatio || 1;
   cv.width = v.W * dpr; cv.height = v.H * dpr; cv.style.width = `${v.W}px`; cv.style.height = `${v.H}px`;
   const ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1095,25 +1102,35 @@ function radarFrame(i) {
     if (k === "house") { ctx.fillStyle = "#fff"; ctx.font = "600 12px system-ui, sans-serif"; ctx.fillText(STATE.siteName || "House", x + 8, y - 9); ctx.font = "11px system-ui, sans-serif"; }
   }
   const mins = Math.round((new Date(st.t) - new Date(r.issued_at)) / 60000);
-  $("#radar-time").textContent = `${fmtHour(st.t)} ${TZA()} · +${mins} min`;
+  $("#radar-time").textContent = st.measured ? `${fmtHour(st.t)} ${TZA()} · measured` : `${fmtHour(st.t)} ${TZA()} · +${mins} min forecast`;
+  if (r.source === "hybrid") {
+    const tag = st.measured ? "MEASURED" : "FORECAST";
+    ctx.font = "600 11px system-ui, sans-serif"; ctx.textBaseline = "top";
+    const w = ctx.measureText(tag).width + 12;
+    ctx.fillStyle = st.measured ? "rgba(255,255,255,0.9)" : "rgba(17,17,17,0.75)"; ctx.fillRect(8, 8, w, 18);
+    ctx.fillStyle = st.measured ? "#111" : "#fff"; ctx.fillText(tag, 14, 11);
+  }
   RADAR.geom = { W: v.W, H: v.H, cw: v.W / r.shape[1], ch: v.H / r.shape[0], nr: r.shape[0], nc: r.shape[1] };
 }
 function radarPlay(on) {
   RADAR.playing = on; $("#radar-play").textContent = on ? "Pause" : "Play";
   clearInterval(RADAR.timer);
-  if (on && RADAR.data && RADAR.data.steps && RADAR.data.steps.length > 1)
-    RADAR.timer = setInterval(() => radarFrame((RADAR.i + 1) % RADAR.data.steps.length), 600);
+  if (on && RADAR.data && RADAR.data.frames && RADAR.data.frames.length > 1)
+    RADAR.timer = setInterval(() => radarFrame((RADAR.i + 1) % RADAR.data.frames.length), 600);
 }
 $("#radar-play").addEventListener("click", () => radarPlay(!RADAR.playing));
 $("#radar-pos").addEventListener("input", (e) => { radarPlay(false); radarFrame(Number(e.target.value)); });
 $("#radar-box").addEventListener("pointermove", (ev) => {
-  const r = RADAR.data, g = RADAR.geom; if (!r || !g || !r.steps) return;
+  const r = RADAR.data, g = RADAR.geom; if (!r || !g || !r.frames) return;
   const rect = $("#radar").getBoundingClientRect();
   const c2 = Math.floor((ev.clientX - rect.left) / g.cw), a = Math.floor((ev.clientY - rect.top) / g.ch);
   if (a < 0 || a >= g.nr || c2 < 0 || c2 >= g.nc) { hideTip(); return; }
-  const st = r.steps[RADAR.i], p = st.prob[a][c2];
+  const st = r.frames[RADAR.i], p = st.prob[a][c2];
+  const body = st.measured
+    ? (st.raw[a][c2] == null ? "no usable radar data here" : st.raw[a][c2] >= 0.2 ? `measured: ${fmt(st.raw[a][c2], 1)} mm/h` : "measured: no rain")
+    : `${pct(p)} chance of rain${p >= 0.04 ? ` · about ${fmt(st.rate[a][c2] / Math.max(p, 0.05), 1)} mm/h if it rains` : ""}`;
   showTip($("#radar-box"), ev.clientX - rect.left, ev.clientY - rect.top,
-    `<div style="font-weight:600">${esc(fmtHour(st.t))} ${TZA()}</div>${pct(p)} chance of rain${p >= 0.04 ? ` · about ${fmt(st.rate[a][c2] / Math.max(p, 0.05), 1)} mm/h if it rains` : ""}`);
+    `<div style="font-weight:600">${esc(fmtHour(st.t))} ${TZA()}${st.measured ? " · measured" : ""}</div>${body}`);
 });
 $("#radar-box").addEventListener("pointerleave", hideTip);
 function drawRadarHouse(r) {
@@ -1631,7 +1648,7 @@ function drawScores() {
   }</tbody></table>` + (w.rows.some(r => r.kind === "trial model")
     ? `<p class="muted" style="font-size:12px;margin:6px 0 0">PEAK (our 1 km trial) runs once a night and is issued around 07:30 ${TZA()}, so every case uses a run at least ~12 h old; it is not in the headline or the median.</p>` : "")
     + (w.rows.some(r => r.kind === "nowcast variant")
-    ? `<p class="muted" style="font-size:12px;margin:6px 0 0">"Radar only" is a candidate nowcast (from 30 Nov 2026): the same ensemble run on Météo-France's Guadeloupe and Martinique radars instead of the satellite, with no warm-shower layers. It isn't shown above or sent to Home Assistant; it would replace the satellite nowcast only if it beats it here.</p>` : "");
+    ? `<p class="muted" style="font-size:12px;margin:6px 0 0">"Radar only" and "hybrid" are candidate nowcasts (from 30 Nov 2026): the same ensemble run on Météo-France's Guadeloupe and Martinique radars instead of the satellite, alone or with the warm-shower layers on top. The hybrid draws the radar map; Home Assistant and the headline still use the satellite nowcast until one of these beats it here.</p>` : "");
 }
 function skillLine() {
   const sc = STATE.scores, p = $("#next-skill");

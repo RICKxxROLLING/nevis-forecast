@@ -148,7 +148,13 @@ def load_radar(root: str | Path) -> dict | None:
                     "valid_end": [datetime.fromisoformat(str(v)) for v in z["valid_end"]],
                     "issued_at": datetime.fromisoformat(str(z["issued_at"])), "status": str(z["status"]),
                     "grid": [float(x) for x in z["grid"]], "step_minutes": int(z["step_minutes"]),
-                    "layered": bool(z["layered"])}
+                    "layered": bool(z["layered"]),
+                    # Hybrid map (Météo-France radar): measured frames before the forecast.
+                    "source": str(z["source"]) if "source" in z.files else "satellite",
+                    "observed": ([{"t": datetime.fromisoformat(str(t)),
+                                   "rate": np.where(o == 65535, np.nan, o.astype("float32") / 100)}
+                                  for t, o in zip(z["obs_time"], z["obs_rate_cmh"])]
+                                 if "obs_time" in z.files else [])}
     except (OSError, KeyError, ValueError):
         return None
 
