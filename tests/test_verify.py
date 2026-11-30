@@ -94,6 +94,24 @@ def test_report_end_to_end_without_db():
     assert "<table>" in markdown_to_html(md, "t")
 
 
+def test_trial_model_is_scored_as_its_own_kind_only_when_it_has_runs():
+    from nevis_forecast.verify.report import with_trial_models
+
+    hr = hourly([0.0, 1.0] * 24 * 5)
+    t0 = T0 - pd.Timedelta(hours=12)
+    vt = pd.date_range(T0 + pd.Timedelta(hours=1), periods=24 * 10, freq="h", tz="UTC")
+    wrf = pd.DataFrame({"fetched_at": t0, "valid_time": vt, "value": 0.5})
+
+    class DB:
+        def __init__(self, fc): self.fc = fc
+        def load_forecast_values(self, m, *a): return self.fc if m == "wrf_1km" else pd.DataFrame()
+
+    assert with_trial_models(DB(pd.DataFrame()), {}, "precipitation", T0, T0) == {}   # Beach: no row at all
+    fc = with_trial_models(DB(wrf), {}, "precipitation", T0, T0)
+    rows = {r.forecast: r for r in score_window(hr, fc, Window(name="next_1h", start_h=0, length_h=1), S)}
+    assert rows["wrf-home wrf_1km"].kind == "trial model" and rows["wrf-home wrf_1km"].s.n > 100
+
+
 def test_gap_report():
     t0 = datetime(2026, 11, 1, tzinfo=UTC)
     end = t0 + timedelta(days=1)

@@ -1,5 +1,9 @@
 # Phase 3 trial: WRF 9 / 3 / 1 km on the personal PC
 
+On the page and in the reports the model is called **PEAK** (Precipitation
+Estimates At 1 Km, after Nevis Peak). In the database it stays model
+`wrf_1km`, provider `wrf-home`.
+
 **Status (2026-11-23): in development on the PC (WSL2 Ubuntu 24.04 +
 Docker). Not deployed, not scheduled, not scored.** Development started ahead of the PLAN §7 gate by the owner's
 choice; the gate still decides whether it is ever *used*: it needs ~6 months
@@ -222,8 +226,13 @@ Arpège – Résolution 0,25°"; AWS registry "Met Office Global Deterministic
 10km"; WRF forum "ungrib does not understand projections of ICON model
 data". Checked 2026-11-24; check again before building.
 
+**Scored (from 2026-11-30)** in the Scores table, the weekly reports (every
+window and station, as type "trial model", provider `wrf-home`) and the
+resolution chart beside AROME. Its cases always use a run at least ~12 h
+old. It is still kept out of the forecast median, the correction and the
+headline "best model" lines.
+
 ## Not built yet
 
-- `wrf_1km` in `Settings.forecast_models()`, so the reports score it.
 - Rain at the three stations as well as the house (the 1 km grid has them
   all; storing them needs one forecast run per point, like Open-Meteo).

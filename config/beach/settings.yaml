@@ -41,9 +41,12 @@ open_meteo:
   base_url: https://api.open-meteo.com/v1/forecast
   # Each model separately, never best_match. HRRR (3 km, hourly runs, ~48–60 h
   # ahead) and NBM (the NWS's bias-corrected blend) exist only for the US.
+  # GFS is gfs_global, not gfs_seamless: in the US Open-Meteo's "seamless"
+  # GFS is HRRR for as far as HRRR reaches, so it duplicated the HRRR row
+  # (found 2026-11-30; gfs_seamless runs before then are HRRR+GFS).
   models:
     - ecmwf_ifs025
-    - gfs_seamless
+    - gfs_global
     - icon_seamless
     - gem_seamless
     - ncep_hrrr_conus
@@ -64,7 +67,7 @@ open_meteo:
   fetch_minute: 9
   metadata_dirs:
     ecmwf_ifs025: ecmwf_ifs025
-    gfs_seamless: ncep_gfs025
+    gfs_global: ncep_gfs025
     icon_seamless: dwd_icon
   store_raw_response: true
 

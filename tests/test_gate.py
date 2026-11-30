@@ -60,7 +60,7 @@ def test_trial_model_gets_its_own_resolution_test_outside_the_verdict():
     with um.patch.object(g, "day_ahead_cases", return_value=cases):
         out = g.evaluate(h, {}, ["gfs", "icon"], "arome", TZ, c=C, trial=["wrf_1km"])
     t = out["resolution_trial"]["wrf_1km"]
-    assert t["state"] == "helps" and "1 km" in t["text"]
+    assert t["state"] == "helps" and "PEAK" in t["text"]
     assert out["resolution"]["state"] != "helps"      # the verdict still uses AROME only
     assert "the 2.5 km model" not in t["text"]
 

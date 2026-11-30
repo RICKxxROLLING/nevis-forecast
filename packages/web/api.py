@@ -24,7 +24,7 @@ from nevis_forecast.nowcast.engine import window_stats
 from nevis_forecast.obs.ingest import catchment_missing_keys
 from nevis_forecast.obs.series import covered_seconds
 from nevis_forecast.timeutil import utcnow
-from nevis_forecast.verify.report import load_nowcast, score_window
+from nevis_forecast.verify.report import TRIAL_MODELS, load_nowcast, score_window, with_trial_models
 from nevis_forecast.verify import calibrate
 from nevis_forecast.verify.scores import brier_skill
 
@@ -32,7 +32,6 @@ log = logging.getLogger(__name__)
 
 PRECIP = "precipitation"
 # Models on trial: shown and scored beside the others, never in the consensus.
-TRIAL_MODELS = ["wrf_1km"]
 
 
 def _iso(ts) -> str | None:
@@ -691,8 +690,8 @@ class WebData:
             # the model builds its showers (the first run showed ~4 h).
             "spinup_hours": self.WRF_SPINUP_HOURS,
             "house": house, "points": self._points(), "lagged": lagged,
-            "label": ("Trial: our own 1 km weather model (WRF), run once a night on a PC from the 00 UTC GFS. "
-                      "Each square is the rain it forecasts in that hour. Not scored yet, so not used in the "
+            "label": ("Trial: PEAK (Precipitation Estimates At 1 Km), our own weather model (WRF), run once a night on a PC from the 00 UTC GFS. "
+                      "Each square is the rain it forecasts in that hour. Scored in the tables further down, but not used in the "
                       "forecast above; a shower in the wrong place by a few km is normal."),
         }
 
@@ -824,6 +823,7 @@ class WebData:
             base["note"] = "No hourly observations yet — nothing can be scored."
             return base
         model_fc = {m: self.db.load_forecast_values(m, PRECIP, start, now) for m in self.s.forecast_models()}
+        model_fc = with_trial_models(self.db, model_fc, PRECIP, start, now)
         nowcast = load_nowcast(self.s, self.db, start, now)
         for w in self.s.verification.windows:
             rows = score_window(hourly, model_fc, w, self.s, nowcast)

@@ -237,7 +237,7 @@ details.more[open] > summary { padding-bottom: 6px; }
     <div class="chart" id="chart-days"></div>
     <div class="scroll hidden" id="table-days"></div>
     <div class="radar-main wrf hidden" aria-labelledby="h-wrf" id="wrf-card">
-      <h3 id="h-wrf">Our own 1 km model, next 2 days <span class="trial">Trial</span></h3>
+      <h3 id="h-wrf">PEAK, our own 1 km model, next 2 days <span class="trial">Trial</span></h3>
       <p class="sub" id="wrf-sub"></p>
       <p class="skill" id="wrf-status"></p>
       <div class="two">
@@ -337,8 +337,8 @@ details.more[open] > summary { padding-bottom: 6px; }
         <p class="skill hidden" id="gate-note"></p>
         <div class="gate-sub">Day-ahead totals by model</div>
         <div class="scroll" id="gate-models"></div>
-        <p class="muted" style="font-size:12px;margin:6px 0 0">Forecast ÷ observed below 100% means the model under-forecasts; a large, steady under-forecast is the kind of bias the correction above removes. Our own 1 km model (trial) gains a day each night its run is ready by 08:00; it is not in the forecast median.</p>
-        <div class="gate-sub">Does higher resolution help here? AROME-Antilles (2.5 km) and our 1 km model against the best global model</div>
+        <p class="muted" style="font-size:12px;margin:6px 0 0">Forecast ÷ observed below 100% means the model under-forecasts; a large, steady under-forecast is the kind of bias the correction above removes. PEAK, our own 1 km model (trial), gains a day each night its run is ready by 08:00; it is not in the forecast median.</p>
+        <div class="gate-sub">Does higher resolution help here? AROME-Antilles (2.5 km) and PEAK (1 km) against the best global model</div>
         <p class="muted" style="font-size:12px;margin:0 0 6px">Each row on the days that model and the globals all have, against the best global model on those days. Each bar is the 95% range of the difference in average error; left of zero means the finer model is better. A row is drawn from 10 paired days.</p>
         <div class="chart" id="gate-ci"></div>
         <p class="skill" id="gate-res"></p>
@@ -406,7 +406,7 @@ const fmtHour = (iso) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, weekda
 const fmtDay = (iso) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, weekday: "short", day: "numeric", month: "short" }).format(new Date(iso));
 const fmtDayShort = (iso) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, weekday: "short", day: "numeric" }).format(new Date(iso));
 const localHour = (iso) => Number(new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", hourCycle: "h23" }).format(new Date(iso)));
-const modelName = (m) => m.replace("_seamless", "").replace("ecmwf_ifs025", "ECMWF IFS").replace(/^gfs$/, "GFS").replace(/^icon$/, "ICON").replace(/^ukmo$/, "UKMO").replace(/^meteofrance$/, "Météo-France").replace(/^arome_antilles$/, "AROME Antilles").replace(/^ncep_hrrr_conus$/, "HRRR").replace(/^ncep_nbm_conus$/, "NBM").replace(/^gem$/, "GEM").replace(/^wrf_1km$/, "Our 1 km (trial)");
+const modelName = (m) => m.replace("_seamless", "").replace(/^gfs_global$/, "gfs").replace("ecmwf_ifs025", "ECMWF IFS").replace(/^gfs$/, "GFS").replace(/^icon$/, "ICON").replace(/^ukmo$/, "UKMO").replace(/^meteofrance$/, "Météo-France").replace(/^arome_antilles$/, "AROME Antilles").replace(/^ncep_hrrr_conus$/, "HRRR").replace(/^ncep_nbm_conus$/, "NBM").replace(/^gem$/, "GEM").replace(/^wrf_1km$/, "PEAK 1 km (trial)");
 // Models on trial (our own WRF): outlined in the text colour rather than a
 // seventh series colour, and never in the median or the headline.
 const TRIAL_MODELS = new Set(["wrf_1km"]);
@@ -694,7 +694,7 @@ function drawGate(gt) {
   const r = gt.resolution, box = $("#gate-ci");
   const rows = [{ key: "arome", name: "AROME", full: "AROME-Antilles (2.5 km)", res: r, col: color(5), dash: null }];
   for (const [mk, tr] of Object.entries(gt.resolution_trial || {}))
-    rows.push({ key: mk, name: "Our 1 km", full: "Our 1 km (trial)", res: tr, col: "var(--text)", dash: true });
+    rows.push({ key: mk, name: "PEAK", full: "PEAK 1 km (trial)", res: tr, col: "var(--text)", dash: true });
   const drawn = rows.filter(row => row.res && row.res.ci95_mm);
   box.innerHTML = "";
   if (drawn.length) {
@@ -1627,8 +1627,9 @@ function drawScores() {
   const w = sc.windows.find(x => x.name === STATE.window) || sc.windows[0];
   if (!w) { box.innerHTML = `<div class="empty">${esc(sc.note || "Nothing to score yet.")}</div>`; return; }
   box.innerHTML = `<table class="data"><thead><tr><th>Forecast</th><th>Cases</th><th>Rain rate</th><th>CSI</th><th>CSI persistence</th><th>BSS vs climatology</th><th>Brier</th><th>MAE mm</th><th style="text-align:left">Result</th></tr></thead><tbody>${
-    w.rows.map(r => `<tr><td>${esc(r.forecast.replace(/^(open-meteo|meteo-france) /, "").replace(/^(\w+)/, (s) => r.kind === "raw model" ? modelName(s) : s))}</td><td>${r.n}</td><td>${r.base_rate == null ? "—" : (r.base_rate * 100).toFixed(0) + "%"}</td><td>${fmt(r.csi, 2)}</td><td>${fmt(r.persistence_csi, 2)}</td><td>${fmt(r.bss_vs_climatology, 2)}</td><td>${fmt(r.brier, 3)}</td><td>${fmt(r.mae_mm, 2)}</td><td style="text-align:left">${verdict(r)}</td></tr>`).join("")
-  }</tbody></table>`;
+    w.rows.map(r => `<tr><td>${esc(r.forecast.replace(/^(open-meteo|meteo-france|wrf-home) /, "").replace(/^(\w+)/, (s) => r.kind === "raw model" || r.kind === "trial model" ? modelName(s) : s))}</td><td>${r.n}</td><td>${r.base_rate == null ? "—" : (r.base_rate * 100).toFixed(0) + "%"}</td><td>${fmt(r.csi, 2)}</td><td>${fmt(r.persistence_csi, 2)}</td><td>${fmt(r.bss_vs_climatology, 2)}</td><td>${fmt(r.brier, 3)}</td><td>${fmt(r.mae_mm, 2)}</td><td style="text-align:left">${verdict(r)}</td></tr>`).join("")
+  }</tbody></table>` + (w.rows.some(r => r.kind === "trial model")
+    ? `<p class="muted" style="font-size:12px;margin:6px 0 0">PEAK (our 1 km trial) runs once a night and is issued around 07:30 ${TZA()}, so every case uses a run at least ~12 h old; it is not in the headline or the median.</p>` : "");
 }
 function skillLine() {
   const sc = STATE.scores, p = $("#next-skill");
@@ -1722,7 +1723,7 @@ function layerLines(ly) {
   if (tr && tw && tw.status === "ok" && tr.wrf != null) {
     const n = (tw.runs || []).length, wt = tw.weight == null ? 0.5 : tw.weight;
     const share = wt === 0.5 ? ["half", "half"] : [`${Math.round(wt * 100)}%`, `${Math.round((1 - wt) * 100)}%`];
-    out.push(`<strong>Terrain:</strong> warm showers are ×${fmt(tr.factor, 2)} as likely at the house as over the open sea: ${share[0]} from our 1 km model (×${fmt(tr.wrf, 2)}, its rain over the last ${n === 1 ? "run" : `${n} nightly runs`}), ${share[1]} from the slope formula (×${fmt(tr.formula, 2)}). The map's squares are shaped the same way. <span class="muted">The 1 km model says where; the satellite and models say when.</span>`);
+    out.push(`<strong>Terrain:</strong> warm showers are ×${fmt(tr.factor, 2)} as likely at the house as over the open sea: ${share[0]} from PEAK, our 1 km model (×${fmt(tr.wrf, 2)}, its rain over the last ${n === 1 ? "run" : `${n} nightly runs`}), ${share[1]} from the slope formula (×${fmt(tr.formula, 2)}). The map's squares are shaped the same way. <span class="muted">The 1 km model says where; the satellite and models say when.</span>`);
   } else if (tr && tr.height_m != null) {
     const side = tr.uplift_ms > 0.15 ? "on the windward side" : tr.uplift_ms < -0.15 ? "in the lee" : "on fairly level ground for this wind";
     const why = tw && tw.status === "dry" ? " (the 1 km model is dry for these hours, so the slope formula is used)" : "";

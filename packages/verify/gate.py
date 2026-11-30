@@ -214,7 +214,7 @@ def evaluate(hourly: pd.DataFrame, fc_by_model: dict[str, pd.DataFrame], globals
            else {"state": "unknown", "n": 0, "text": "no day-ahead cases yet"})
     # The same test for our own trial models, shown beside AROME; never fed
     # to the verdict.
-    trial_res = {m: paired_resolution_test(cases, m, globals_, c, label="our 1 km model")
+    trial_res = {m: paired_resolution_test(cases, m, globals_, c, label="PEAK (our 1 km model)")
                  for m in (trial or []) if not cases.empty}
     contrast = None
     if second_station is not None:

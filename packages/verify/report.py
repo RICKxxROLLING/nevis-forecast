@@ -22,6 +22,20 @@ from .baselines import climatology_prob, model_window_forecast, nowcast_window_f
 from .scores import Scores, brier_skill, score
 
 RAIN_KEY = "rain_today"
+# Our own models on trial: scored beside the others once they have runs,
+# never in the forecast median or the correction.
+TRIAL_MODELS = ["wrf_1km"]
+
+
+def with_trial_models(db, model_fc: dict[str, pd.DataFrame], variable: str, start: datetime,
+                      end: datetime) -> dict[str, pd.DataFrame]:
+    """Add each trial model that has runs in the period (none at Beach)."""
+    out = dict(model_fc)
+    for m in TRIAL_MODELS:
+        fc = db.load_forecast_values(m, variable, start, end)
+        if not fc.empty:
+            out[m] = fc
+    return out
 
 
 @dataclass
@@ -47,8 +61,12 @@ def score_window(hourly: pd.DataFrame, model_fc: dict[str, pd.DataFrame], w: Win
         "climatology": ("baseline", None, clim),
     }
     for model, fc in model_fc.items():
-        prefix = "meteo-france" if settings.arome is not None and model == settings.arome.model else "open-meteo"
-        forecasts[f"{prefix} {model}"] = ("raw model", model_window_forecast(fc, targets.index, w.start_h, w.length_h), None)
+        if model in TRIAL_MODELS:
+            prefix, kind = "wrf-home", "trial model"
+        else:
+            prefix = "meteo-france" if settings.arome is not None and model == settings.arome.model else "open-meteo"
+            kind = "raw model"
+        forecasts[f"{prefix} {model}"] = (kind, model_window_forecast(fc, targets.index, w.start_h, w.length_h), None)
     # The nowcast reaches 3.5 h, so it is scored on the 0–3 h windows only.
     if nowcast is not None and w.start_h + w.length_h <= 3:
         amt, pr = nowcast_window_forecast(nowcast, targets.index, w.start_h, w.length_h, thr)
@@ -197,6 +215,11 @@ def run(settings: Settings, db: Database, start: datetime, end: datetime, out_di
         for m, fc in model_fc.items():
             if fc.empty:
                 notes.append(f"No logged forecasts for {m} in this period.")
+        model_fc = with_trial_models(db, model_fc, "precipitation", start, end)
+        if "wrf_1km" in model_fc:
+            notes.append("`wrf-home wrf_1km` is PEAK, our own 1 km model (trial; Precipitation Estimates At 1 Km): one run a night from 00 UTC GFS, "
+                         "issued when it finishes (~11:30 UTC), so every case uses a run at least ~12 h old. "
+                         "It has far fewer cases than the other models; read its row as provisional.")
         nowcast = load_nowcast(settings, db, start, end, notes)
         results = {w.name: score_window(hourly, model_fc, w, settings, nowcast) for w in settings.verification.windows}
         # Every other station with a rain gauge in HA gets its own tables:
