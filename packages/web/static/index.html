@@ -330,7 +330,7 @@ details.more[open] > summary { padding-bottom: 6px; }
           <div class="seg" role="group" aria-label="Window" id="score-windows"></div>
         </div>
         <div class="scroll" id="scores-table"></div>
-        <p class="muted" style="font-size:12px;margin:10px 0 0">CSI: how many rain events were caught, net of false alarms (1 is perfect). A forecast beats persistence ("what just happened will happen again") when its CSI is above the persistence column on the same cases. BSS above 0 beats climatology (the usual chance for that month and hour).</p>
+        <p class="muted" style="font-size:12px;margin:10px 0 0">CSI: how many rain events were caught, net of false alarms (1 is perfect). A forecast beats persistence ("what just happened will happen again") when its CSI is above the persistence column on the same cases. BSS above 0 beats climatology (the usual chance for that month and hour). The two baselines stay at the top; the rest are sorted best first by CSI and BSS together, and rows with too few cases go last.</p>
       </div>
       <div class="inner" aria-labelledby="h-gate" id="gate-card">
         <h3 id="h-gate">Which models do best here?</h3>
@@ -338,7 +338,7 @@ details.more[open] > summary { padding-bottom: 6px; }
         <p class="skill hidden" id="gate-note"></p>
         <div class="gate-sub">Day-ahead totals by model</div>
         <div class="scroll" id="gate-models"></div>
-        <p class="muted" style="font-size:12px;margin:6px 0 0">Forecast ÷ observed below 100% means the model under-forecasts; a large, steady under-forecast is the kind of bias the correction above removes. PEAK, our own 1 km model (trial), gains a day each night its run is ready by 08:00; it is not in the forecast median.</p>
+        <p class="muted" style="font-size:12px;margin:6px 0 0">Forecast ÷ observed below 100% means the model under-forecasts; a large, steady under-forecast is the kind of bias the correction above removes. PEAK, our own 1 km model (trial), gains a day each night its run is ready by 08:00; it is not in the forecast median. Sorted best first by average error and CSI together.</p>
         <div class="gate-sub">Does higher resolution help here? AROME-Antilles (2.5 km) and PEAK (1 km) against the best global model</div>
         <p class="muted" style="font-size:12px;margin:0 0 6px">Each row on the days that model and the globals all have, against the best global model on those days. Each bar is the 95% range of the difference in average error; left of zero means the finer model is better. A row is drawn from 10 paired days.</p>
         <div class="chart" id="gate-ci"></div>
@@ -734,7 +734,8 @@ function drawGate(gt) {
   const models = gt.models || [];
   const order = STATE.models.length ? STATE.models : models.map(x => x.model);
   $("#gate-models").innerHTML = models.length ? `<table class="data"><thead><tr><th>Model</th><th>Days</th><th>Average error, mm</th><th>Forecast ÷ observed</th><th>CSI (≥ ${gt.criteria.rain_day_mm} mm)</th></tr></thead><tbody>${
-    models.map(x => { const i = order.indexOf(x.model); return `<tr><td><span class="chip" style="${swatch(x.model, i < 0 ? 0 : i)}"></span>${esc(modelName(x.model))}</td><td>${x.n}</td><td>${fmt(x.mae_mm, 2)}</td><td>${x.bias_ratio == null ? "—" : Math.round(x.bias_ratio * 100) + "%"}</td><td>${fmt(x.csi, 2)}</td></tr>`; }).join("")
+    rankSort(models, [{ get: x => x.mae_mm, higher: false }, { get: x => x.csi, higher: true }], x => x.n > 0 && x.mae_mm != null)
+      .map(x => { const i = order.indexOf(x.model); return `<tr><td><span class="chip" style="${swatch(x.model, i < 0 ? 0 : i)}"></span>${esc(modelName(x.model))}</td><td>${x.n}</td><td>${fmt(x.mae_mm, 2)}</td><td>${x.bias_ratio == null ? "—" : Math.round(x.bias_ratio * 100) + "%"}</td><td>${fmt(x.csi, 2)}</td></tr>`; }).join("")
   }</tbody></table>` : '<div class="empty">No day-ahead cases yet.</div>';
 
   const c = gt.contrast;
@@ -1634,6 +1635,19 @@ function verdict(r, persistence) {
   if (beatsP || beatsC) return statusBadge("warning", beatsP ? "beats persistence only" : "beats climatology only");
   return statusBadge("critical", "beats neither");
 }
+// Best first by several scores at once: each row's rank in each column,
+// averaged (ties: the first column). Rows `ok` rejects go last, as they were.
+function rankSort(rows, cols, ok) {
+  const good = rows.filter(ok), rest = rows.filter(r => !ok(r));
+  const rank = new Map(good.map(r => [r, 0]));
+  for (const { get, higher } of cols) {
+    const v = (r) => { const x = get(r); return x == null || !isFinite(x) ? (higher ? -Infinity : Infinity) : x; };
+    [...good].sort((a, b) => higher ? v(b) - v(a) : v(a) - v(b)).forEach((r, k) => rank.set(r, rank.get(r) + k));
+  }
+  const first = (r) => { const x = cols[0].get(r); return x == null ? (cols[0].higher ? -Infinity : Infinity) : x; };
+  good.sort((a, b) => rank.get(a) - rank.get(b) || (cols[0].higher ? first(b) - first(a) : first(a) - first(b)));
+  return [...good, ...rest];
+}
 function drawScores() {
   const sc = STATE.scores;
   const box = $("#scores-table");
@@ -1645,7 +1659,11 @@ function drawScores() {
   const w = sc.windows.find(x => x.name === STATE.window) || sc.windows[0];
   if (!w) { box.innerHTML = `<div class="empty">${esc(sc.note || "Nothing to score yet.")}</div>`; return; }
   box.innerHTML = `<table class="data"><thead><tr><th>Forecast</th><th>Cases</th><th>Rain rate</th><th>CSI</th><th>CSI persistence</th><th>BSS vs climatology</th><th>Brier</th><th>MAE mm</th><th style="text-align:left">Result</th></tr></thead><tbody>${
-    w.rows.map(r => `<tr><td>${esc(r.forecast.replace(/^(open-meteo|meteo-france|wrf-home) /, "").replace(/^(\w+)/, (s) => r.kind === "raw model" || r.kind === "trial model" ? modelName(s) : s))}</td><td>${r.n}</td><td>${r.base_rate == null ? "—" : (r.base_rate * 100).toFixed(0) + "%"}</td><td>${fmt(r.csi, 2)}</td><td>${fmt(r.persistence_csi, 2)}</td><td>${fmt(r.bss_vs_climatology, 2)}</td><td>${fmt(r.brier, 3)}</td><td>${fmt(r.mae_mm, 2)}</td><td style="text-align:left">${verdict(r)}</td></tr>`).join("")
+    [...w.rows.filter(r => r.kind === "baseline"),
+     ...rankSort(w.rows.filter(r => r.kind !== "baseline"),
+                 [{ get: r => r.csi, higher: true }, { get: r => r.bss_vs_climatology, higher: true }],
+                 r => r.n >= MIN_CASES && r.csi != null)]
+    .map(r => `<tr><td>${esc(r.forecast.replace(/^(open-meteo|meteo-france|wrf-home) /, "").replace(/^(\w+)/, (s) => r.kind === "raw model" || r.kind === "trial model" ? modelName(s) : s))}</td><td>${r.n}</td><td>${r.base_rate == null ? "—" : (r.base_rate * 100).toFixed(0) + "%"}</td><td>${fmt(r.csi, 2)}</td><td>${fmt(r.persistence_csi, 2)}</td><td>${fmt(r.bss_vs_climatology, 2)}</td><td>${fmt(r.brier, 3)}</td><td>${fmt(r.mae_mm, 2)}</td><td style="text-align:left">${verdict(r)}</td></tr>`).join("")
   }</tbody></table>` + (w.rows.some(r => r.kind === "trial model")
     ? `<p class="muted" style="font-size:12px;margin:6px 0 0">PEAK (our 1 km trial) runs once a night and is issued around 07:00 ${TZA()} (11:00 UTC), so every case uses a run at least ~11 h old; it is not in the headline or the median.</p>` : "")
     + (w.rows.some(r => r.kind === "nowcast variant")
