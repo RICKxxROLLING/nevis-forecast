@@ -334,13 +334,11 @@ def _wrf(a, settings, secrets) -> int:
                                                 run["model"], {"compute_seconds": compute}))
             print("stored the map for the page")
 
-    def store_extra(ddir: Path, ds) -> None:
+    def store_extra(ddir: Path, ds, timings: dict) -> None:
         from nevis_forecast.wrf import post as wpost
 
-        log = json.loads((r.log_path).read_text(encoding="utf-8")) if r.log_path.is_file() else {}
-        secs = (log.get("downscale") or {}).get(ds.domain.name, {}).get("steps")
         _db(secrets).insert_wrf_verify_field(wpost.field_row(ddir / "fields.npz", cycle, utcnow(), ds.model,
-                                                             {"domain": ds.domain.name, "steps": secs}))
+                                                             {"domain": ds.domain.name, "seconds": timings}))
         print(f"stored the {ds.domain.name} map ({ds.model}, verification only)")
 
     if a.action == "fetch":

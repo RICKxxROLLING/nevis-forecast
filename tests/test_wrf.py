@@ -295,7 +295,7 @@ def test_guadeloupe_downscale_namelists(cfg):
 def test_dry_run_downscales_after_the_store_and_outside_the_limit(cfg):
     stored = []
     r = runner.Runner(cfg, CYCLE, dry_run=True)
-    rec = r.run(*ISLAND, store=lambda d: stored.append("main"), store_extra=lambda d, ds: stored.append(ds.model))
+    rec = r.run(*ISLAND, store=lambda d: stored.append("main"), store_extra=lambda d, ds, t: stored.append(ds.model))
     joined = chr(10).join(r.commands)
     assert joined.index("post d03") < joined.index("ndown.exe") < joined.rindex("wrf.exe")
     assert "ln -sf ../../FILE:*" in joined and "wrfout_d01_${f#../wrfout_d02_}" in joined

@@ -257,7 +257,7 @@ class Runner:
 
         def store():
             if store_extra is not None and not self.dry_run:
-                store_extra(ddir, ds)
+                store_extra(ddir, ds, dict(times))
 
         for name, fn in (("geogrid", geogrid), ("init", init), ("ndown", ndown), ("wrf", forecast),
                          ("post", postproc), ("store", store)):
@@ -268,7 +268,7 @@ class Runner:
     def run(self, lat: float, lon: float, steps: list[str] | None = None, store=None, store_extra=None) -> dict:
         """`store(run_dir)` stores forecast.json; None leaves it for
         `nevis wrf store`. The downscale grids run last, after the forecast
-        is stored; `store_extra(dir, downscale)` stores each one's map, and
+        is stored; `store_extra(dir, downscale, timings)` stores each one's map, and
         a failure there never fails the run. Returns the run log."""
         steps = steps or [s for s in STEPS if s != "store" or store is not None]
         if not self.dry_run:

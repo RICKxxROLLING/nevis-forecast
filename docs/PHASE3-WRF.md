@@ -146,6 +146,33 @@ uncorrelated with the terrain. `terrain.wrf_weight` (0.5) moves it toward
 the 1 km pattern once the scores say so; layer runs record `oro-v1+wrf`.
 First live cycle: house x1.48 (1 km x1.33, formula x1.65).
 
+## Guadeloupe 1 km (verification only, from 2026-12-01)
+
+A second 1 km grid over Guadeloupe (121 × 90 km: Basse-Terre, Grande-Terre,
+Marie-Galante, La Désirade and ~25 km of sea upwind; 15.81–16.62 °N,
+61.89–60.76 °W) runs **after** the forecast is stored, so Nevis's scoring
+never waits for it.
+
+- **How:** WRF's `ndown`. The main run's 3 km output, now saved hourly instead
+  of every 3 h, gives the boundaries. metgrid and real.exe on the layout
+  9 → 3 → Guadeloupe give its 1 km initial state. ndown.exe makes the initial
+  and boundary files, then wrf.exe runs it alone. It works in
+  `runs/<cycle>/ds_guadeloupe-1km/`, and pruning waits until it's done.
+- **Why Guadeloupe:** tall terrain (La Soufrière, 1467 m) right beside the
+  Le Moule radar (quality 90+) and Météo-France gauges. It tests whether the
+  1 km model gets rain over high ground right, which the Nevis gauges are too
+  few to show.
+- **Cost:** measured 2026-11-30 on a 3 h test: its wrf.exe took 578 s
+  against 1330 s for the whole 9/3/1 km main run. That's ~2.9 h for 54 h, so
+  it's done around 14:00 UTC. ndown and its setup take under 20 s. It isn't
+  counted in the kill criterion.
+- **Stored:** hourly rain, terrain and land on a 0.01° grid, one row per
+  cycle in `wrf_verify_field` (model `wrf_1km_gp`). Not on the page, not
+  scored as a forecast. A failure is logged in `run_log.json` →
+  `downscale` and never fails the run.
+- **Not built yet:** scoring it against the archived radar (`/data/mfradar`)
+  and Guadeloupe's gauges.
+
 ## Milestones
 
 1. Image builds; `geogrid.exe`, `ungrib.exe`, `metgrid.exe`, `real.exe`,
