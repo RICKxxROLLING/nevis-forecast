@@ -47,8 +47,12 @@ class Row:
     climatology_brier: float | None
 
 
+RADAR_VARIANT = "radar"
+RADAR_ROW = "nowcast, radar only (Météo-France)"
+
+
 def score_window(hourly: pd.DataFrame, model_fc: dict[str, pd.DataFrame], w: Window, settings: Settings,
-                 nowcast: pd.DataFrame | None = None) -> list[Row]:
+                 nowcast: pd.DataFrame | None = None, radar_nowcast: pd.DataFrame | None = None) -> list[Row]:
     v = settings.verification
     thr = v.rain_threshold_mm
     targets = window_totals(hourly, w.start_h, w.length_h)
@@ -79,6 +83,10 @@ def score_window(hourly: pd.DataFrame, model_fc: dict[str, pd.DataFrame], w: Win
                                                                           nowcast["member_mm"]))
             amt2, pr2 = nowcast_window_forecast(sat, targets.index, w.start_h, w.length_h, thr)
             forecasts["nowcast, satellite only"] = ("nowcast part", amt2, pr2)
+    # The same ensemble on Météo-France radar alone: a candidate, not published.
+    if radar_nowcast is not None and not radar_nowcast.empty and w.start_h + w.length_h <= 3:
+        amt3, pr3 = nowcast_window_forecast(radar_nowcast, targets.index, w.start_h, w.length_h, thr)
+        forecasts[RADAR_ROW] = ("nowcast variant", amt3, pr3)
 
     rows = []
     for name, (kind, amount, prob) in forecasts.items():
@@ -199,6 +207,15 @@ def load_nowcast(settings: Settings, db, start: datetime, end: datetime, notes: 
     return runs
 
 
+def load_radar_nowcast(settings: Settings, db, start: datetime, end: datetime, point: str | None = None):
+    """The radar-only nowcast variant's runs at the scoring point (stored as
+    "<point>|radar"), or None where it isn't run."""
+    if not settings.mf_radar.enabled or not settings.mf_radar.nowcast:
+        return None
+    runs = db.nowcast_points(f"{point or settings.scoring_point()}|{RADAR_VARIANT}", start, end)
+    return None if runs.empty else runs
+
+
 def run(settings: Settings, db: Database, start: datetime, end: datetime, out_dir: str | None = None) -> tuple[str, Path | None]:
     rain_key = settings.pairing.get("precipitation", RAIN_KEY)
     hourly = db.load_obs_hourly(rain_key, start, end)
@@ -221,7 +238,14 @@ def run(settings: Settings, db: Database, start: datetime, end: datetime, out_di
                          "issued when it finishes (~11:30 UTC), so every case uses a run at least ~12 h old. "
                          "It has far fewer cases than the other models; read its row as provisional.")
         nowcast = load_nowcast(settings, db, start, end, notes)
-        results = {w.name: score_window(hourly, model_fc, w, settings, nowcast) for w in settings.verification.windows}
+        radar = load_radar_nowcast(settings, db, start, end)
+        if radar is not None:
+            notes.append(f"\"{RADAR_ROW}\" is a candidate (from 2026-11-30): the same ensemble run on Météo-France's "
+                         "Antilles radar mosaic (Le Moule and Diamant, 500 m) alone, without the satellite or the "
+                         "warm-shower layers. Nevis is 161 km from Le Moule (quality ~62 of 100). It is not published; "
+                         "it would replace the satellite nowcast only if it beats it here.")
+        results = {w.name: score_window(hourly, model_fc, w, settings, nowcast, radar)
+                   for w in settings.verification.windows}
         # Every other station with a rain gauge in HA gets its own tables:
         # how much the island's rain differs over a few km is itself evidence.
         for st in settings.stations:
@@ -232,8 +256,9 @@ def run(settings: Settings, db: Database, start: datetime, end: datetime, out_di
                 notes.append(f"No hourly observations yet from {st.name} (`{st.rain_key}`).")
                 continue
             nc2 = load_nowcast(settings, db, start, end, None, st.name)
+            rd2 = load_radar_nowcast(settings, db, start, end, st.name)
             for w in settings.verification.windows:
-                results[f"{w.name} · at {st.name}"] = score_window(h2, model_fc, w, settings, nc2)
+                results[f"{w.name} · at {st.name}"] = score_window(h2, model_fc, w, settings, nc2, rd2)
         md = render_markdown(results, settings, start, end, notes)
     path = None
     out_dir = out_dir or settings.verification.reports_dir

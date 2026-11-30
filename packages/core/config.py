@@ -527,6 +527,11 @@ class MfRadar(BaseModel):
     check_seconds: int = 60
     timeout_s: float = 30
     min_bytes: int = 1000
+    # A second nowcast from these frames alone, stored beside the main one
+    # as `<point>|radar` and scored as its own row; never published.
+    nowcast: bool = True
+    # Pixels below this quality index (0–100) are left out.
+    min_quality: float = 20
 
 
 class Mqtt(BaseModel):

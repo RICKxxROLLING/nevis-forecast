@@ -56,6 +56,9 @@ class NowcastResult:
     # other layers add; empty when no layer ran (then it equals `points`)
     sat_points: dict[str, np.ndarray] = field(default_factory=dict)
     layers: dict = field(default_factory=dict)
+    # Variants scored beside this run but not published: name →
+    # (valid_end, point name → members × steps mm). Stored as "<point>|<name>".
+    variants: dict = field(default_factory=dict)
     # synthetic radar: (members × steps × rows × cols) rain in mm per step on
     # the radar grid; satellite part from compute(), layers added by the job
     # adopted calibration per window (hours → {a, b}); empty until the gate opens

@@ -24,7 +24,8 @@ from nevis_forecast.nowcast.engine import window_stats
 from nevis_forecast.obs.ingest import catchment_missing_keys
 from nevis_forecast.obs.series import covered_seconds
 from nevis_forecast.timeutil import utcnow
-from nevis_forecast.verify.report import TRIAL_MODELS, load_nowcast, score_window, with_trial_models
+from nevis_forecast.verify.report import (TRIAL_MODELS, load_nowcast, load_radar_nowcast, score_window,
+                                          with_trial_models)
 from nevis_forecast.verify import calibrate
 from nevis_forecast.verify.scores import brier_skill
 
@@ -75,6 +76,7 @@ def convergence_verdict(changes_24h: list[float], latest: list[float], tol_mm: f
 def _layers_summary(layers: dict | None) -> dict | None:
     """What the page needs from a run's warm-shower layers: the house's
     hourly background chances, arrivals at any point, steering, low cloud."""
+    layers = {k: v for k, v in (layers or {}).items() if k != "mf_radar"}   # the radar variant's note
     if not layers:
         return None
     out = {k: layers.get(k) for k in ("low_cloud", "steering", "version")}
@@ -825,8 +827,9 @@ class WebData:
         model_fc = {m: self.db.load_forecast_values(m, PRECIP, start, now) for m in self.s.forecast_models()}
         model_fc = with_trial_models(self.db, model_fc, PRECIP, start, now)
         nowcast = load_nowcast(self.s, self.db, start, now)
+        radar = load_radar_nowcast(self.s, self.db, start, now)
         for w in self.s.verification.windows:
-            rows = score_window(hourly, model_fc, w, self.s, nowcast)
+            rows = score_window(hourly, model_fc, w, self.s, nowcast, radar)
             base["windows"].append({
                 "name": w.name, "start_h": w.start_h, "length_h": w.length_h,
                 "rows": [{

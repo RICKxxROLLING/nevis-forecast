@@ -44,6 +44,10 @@ Météo-France's **AROME Outre-Mer Antilles** is a regional model at about 2.5 k
   - The API only serves the newest frame, so anything not saved is lost. It needs a free key, `METEOFRANCE_API_KEY` in `.env`, and runs only at sites inside the mosaic.
   - Checked on 2026-11-30: Nevis is 161 km from Le Moule, inside its 256 km range. The beam's centre is about 1.6 km up over Nevis, and the quality index is about 62 there, 68–73 over the sea upwind, and about 34 at the far north-west of the 1 km model's domain.
   - It's for checking where and when showers fall. The gauges stay the measure of how much.
+  - **Radar-only nowcast (candidate, from 2026-11-30).** Each 10-minute cycle also runs the same ensemble on these frames alone: 500 m pixels averaged onto the nowcast grid, pixels below quality 20 left out, every other frame so steps stay 10 min apart.
+    - It has no satellite input and no warm-shower layers.
+    - It's stored beside the main run as `<point>|radar` and scored as "nowcast, radar only (Météo-France)" in the Scores table and weekly reports.
+    - It isn't published. It replaces the satellite nowcast only if it beats it on the gauges.
 - **Hardware for Phase 3,** recorded 2026-11-11: the Unraid box is an i7-4790K (4 cores / 8 threads, 2014, DDR3) with 31 GB RAM. The plan's 9/3/1 km WRF would need about 5–8 h per 48 h run there, so the box is not suitable. That socket has no faster CPU to swap in, so any upgrade means a new board, CPU and RAM.
 
 ### Phase 3 plan (decided 2026-11-11)

@@ -49,6 +49,12 @@ def radar_grid_from(settings: Settings) -> Grid | None:
     return Grid(d.lat_min, d.lat_max, d.lon_min, d.lon_max, d.step_deg)
 
 
+def warm_layers(layers: dict | None) -> dict:
+    """A run's warm-shower layers, without the radar variant's note (which
+    is stored alongside them but is not a layer of the published forecast)."""
+    return {k: v for k, v in (layers or {}).items() if k != "mf_radar"}
+
+
 def points_from(settings: Settings) -> dict[str, tuple[float, float]]:
     pts = {"house": (settings.site.latitude, settings.site.longitude)}
     for st in settings.stations:
@@ -79,6 +85,14 @@ class NowcastJob:
             S3Source(settings.goes.bucket_url, v.product, v.band) if v.enabled and not self.radar_frames else None)
         self.publisher = publisher
         self.last: NowcastResult | None = None
+        self.mf_archive = None
+        mf = settings.mf_radar
+        if mf.enabled and mf.nowcast and not self.radar_frames:
+            from nevis_forecast.goes.antilles import AntillesArchive
+            from nevis_forecast.obs.mfradar import covers
+
+            if covers(settings.site):
+                self.mf_archive = AntillesArchive(mf.archive_dir, self.grid, mf.min_quality)
 
     # -- ingest -----------------------------------------------------------------
 
@@ -214,6 +228,7 @@ class NowcastJob:
             except Exception as e:  # the satellite nowcast still stands on its own
                 log.exception("warm-shower layers failed")
                 res.layers = {"error": str(e)}
+        self._radar_variant(res, now)
         self.last = res
         self._store(res)
         self._save_motion(res)
@@ -234,6 +249,35 @@ class NowcastJob:
                "ingest": ingest, "detail": res.detail}
         log.info("nowcast %s (%s) frame %s; ingest %s", res.status, res.method, res.frame_time, ingest)
         return out
+
+    def _radar_variant(self, res: NowcastResult, now: datetime) -> None:
+        """The same ensemble run on Météo-France's Antilles radar alone (no
+        satellite, no warm-shower layers), so the scores can show whether
+        measured rain beats the cold-top proxy and its layers. Never
+        published; a failure only leaves the variant out."""
+        if self.mf_archive is None:
+            return
+        p = self.s.nowcast
+        info: dict = {}
+        try:
+            lookback = timedelta(minutes=p.step_minutes * (p.motion_frames + 3) + p.max_frame_age_minutes)
+            frames = self.mf_archive.frames(now - lookback, now, p.step_minutes)
+            cover = float(np.isfinite(frames[-1][1]).mean()) if frames else None
+            filled = [(t, np.nan_to_num(x, nan=0.0)) for t, x in frames]   # out of range = no rain seen
+            rr = compute(filled, self.grid, self.points, p, now, frames_are_rain=True)
+            info = {"status": rr.status, "method": rr.method, "n_frames": rr.n_frames,
+                    "frame_time": rr.frame_time.isoformat() if rr.frame_time else None,
+                    "wet_fraction": None if rr.wet_fraction is None else round(rr.wet_fraction, 4),
+                    "coverage": None if cover is None else round(cover, 3),
+                    "motion": rr.motion or None, "detail": rr.detail or None}
+            if rr.current:
+                res.variants["radar"] = (rr.valid_end, rr.points)
+        except Exception as e:
+            log.exception("Antilles radar nowcast failed")
+            info = {"status": "error", "detail": str(e)}
+        if res.layers is None:
+            res.layers = {}
+        res.layers["mf_radar"] = info
 
     # -- warm-shower layers -----------------------------------------------------
 
@@ -482,6 +526,9 @@ class NowcastJob:
         pts = {n: (res.valid_end, np.round(m, 3).tolist(),
                    np.round(res.sat_points[n], 3).tolist() if n in res.sat_points else None)
                for n, m in res.points.items()}
+        for vname, (ve, vpts) in res.variants.items():
+            for n, m in vpts.items():
+                pts[f"{n}|{vname}"] = (ve, np.round(m, 3).tolist(), None)
         self.db.insert_nowcast(run, pts)
 
     def _save_radar(self, res: NowcastResult) -> None:
@@ -503,7 +550,7 @@ class NowcastJob:
                             issued_at=np.array(res.issued_at.isoformat()), status=np.array(res.status),
                             grid=np.array([g.lat_min, g.lat_max, g.lon_min, g.lon_max, g.step_deg]),
                             step_minutes=np.array(res.step_minutes),
-                            layered=np.array(bool(res.layers) and "error" not in res.layers))
+                            layered=np.array(bool(warm_layers(res.layers)) and "error" not in res.layers))
         tmp.replace(p)
 
     def _save_motion(self, res: NowcastResult) -> None:
