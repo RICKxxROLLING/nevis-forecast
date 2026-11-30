@@ -32,9 +32,11 @@ _DEFS_SET = False
 
 
 def _use_mf_tables() -> None:
-    """Put the Météo-France local tables ahead of ecCodes' own, once."""
+    """Put the Météo-France local tables ahead of ecCodes' own, once. Normally
+    done before ecCodes starts (nevis_forecast/__init__); this is the
+    fallback for a process that set its own ECCODES_EXTRA_DEFINITION_PATH."""
     global _DEFS_SET
-    if _DEFS_SET:
+    if _DEFS_SET or "mf_bufr" in os.environ.get("ECCODES_EXTRA_DEFINITION_PATH", ""):
         return
     import eccodes
 
