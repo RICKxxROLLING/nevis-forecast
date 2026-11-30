@@ -17,7 +17,12 @@ Files are stored as delivered, so nothing is lost to cropping:
     {archive_dir}/YYYY/MM/DD/LAME_D_EAU_500_YYYYMMDDHHMM.h5        ODIM HDF5, 5-min accumulation, 0.01 mm
     {archive_dir}/YYYY/MM/DD/REFLECTIVITE_1000_YYYYMMDDHHMM.gz     as served (gzip)
 
-~310 kB per 5 min, ~90 MB a day.
+~310 kB per 5 min, ~90 MB a day. Plus each configured radar's individual
+sweeps (Le Moule's six, PAG: clutter-corrected reflectivity, spread and
+radial velocity, polar BUFR with Météo-France local tables, not yet
+decoded), ~330 kB per 5 min, ~95 MB a day:
+
+    {archive_dir}/YYYY/MM/DD/st90_PAG_<tour A–F>_YYYYMMDDHHMM.bufr.gz
 """
 
 from __future__ import annotations
@@ -28,7 +33,7 @@ from pathlib import Path
 
 import httpx
 
-from nevis_forecast.config import MfRadar, Secrets, Site
+from nevis_forecast.config import MfRadar, MfRadarSweeps, Secrets, Site
 
 log = logging.getLogger(__name__)
 
@@ -56,6 +61,43 @@ def _latest(client: httpx.Client, base: str, zone: str, observation: str, maille
         if vt and f"maille={maille}" in href:
             return href, datetime.fromisoformat(vt.replace("Z", "+00:00"))
     return None
+
+
+def _write(path: Path, body: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".part")
+    tmp.write_bytes(body)
+    tmp.replace(path)
+
+
+def sweep_path(root: Path, station: int, observation: str, tour: str, valid: datetime) -> Path:
+    return root / f"{valid:%Y/%m/%d}" / f"st{station}_{observation}_{tour}_{valid:%Y%m%d%H%M}.bufr.gz"
+
+
+def _sweeps(client: httpx.Client, cfg: MfRadar, sw: MfRadarSweeps, root: Path) -> tuple[int, list[str]]:
+    """One radar's sweeps: a listing, then each new antenna turn."""
+    r = client.get(f"{cfg.base_url}/stations/{sw.station}/observations/{sw.observation}")
+    r.raise_for_status()
+    have, saved = 0, []
+    for link in r.json().get("links", []):
+        href, vt = link.get("href", ""), link.get("validity_time")
+        tour = href.rsplit("tour_antenne=", 1)[-1] if "tour_antenne=" in href else None
+        if not vt or tour not in sw.tours:
+            continue
+        valid = datetime.fromisoformat(vt.replace("Z", "+00:00"))
+        path = sweep_path(root, sw.station, sw.observation, tour, valid)
+        if path.exists():
+            have += 1
+            continue
+        resp = client.get(href)
+        resp.raise_for_status()
+        body = resp.content
+        if len(body) < cfg.min_bytes or not body.startswith(MAGIC[".gz"]):
+            raise RuntimeError(f"station {sw.station} {sw.observation} {tour} {valid:%H:%M}: unexpected response "
+                               f"({len(body)} bytes, {resp.headers.get('content-type')})")
+        _write(path, body)
+        saved.append(path.name)
+    return have, saved
 
 
 def archive_once(cfg: MfRadar, secrets: Secrets, root: Path | None = None,
@@ -87,11 +129,12 @@ def archive_once(cfg: MfRadar, secrets: Secrets, root: Path | None = None,
             if len(body) < cfg.min_bytes or not body.startswith(MAGIC[p.suffix]):
                 raise RuntimeError(f"{p.observation} {valid:%H:%M}: unexpected response "
                                    f"({len(body)} bytes, {r.headers.get('content-type')})")
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_name(path.name + ".part")
-            tmp.write_bytes(body)
-            tmp.replace(path)
+            _write(path, body)
             saved.append(path.name)
+        for sw in cfg.sweeps:
+            have_sw, got = _sweeps(client, cfg, sw, root)
+            have += have_sw
+            saved += got
     finally:
         if own:
             client.close()

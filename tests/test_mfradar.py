@@ -20,6 +20,12 @@ def _client(valid: str, calls: list, lame_body=H5):
         calls.append(str(req.url))
         assert req.headers["apikey"] == "k"
         path = req.url.path
+        if path.endswith("/stations/90/observations/PAG"):
+            return httpx.Response(200, json={"links": [{"href": f"{BASE}/stations/90/observations/PAG", "rel": "self"}] + [
+                {"href": f"{BASE}/stations/90/observations/PAG/produit?tour_antenne={t}", "validity_time": valid}
+                for t in "ABCDEFH"]})
+        if path.endswith("/stations/90/observations/PAG/produit"):
+            return httpx.Response(200, content=GZ)
         if path.endswith("/observations/LAME_D_EAU") or path.endswith("/observations/REFLECTIVITE"):
             obs = path.rsplit("/", 1)[1]
             return httpx.Response(200, json={"links": [
@@ -41,13 +47,14 @@ def test_saves_each_frame_once(tmp_path):
     calls: list = []
     sec = Secrets(meteofrance_api_key=SecretStr("k"))
     out = mfradar.archive_once(MfRadar(), sec, tmp_path, _client("2026-11-30T16:30:00Z", calls))
-    assert sorted(out["saved"]) == ["LAME_D_EAU_500_202611301630.h5", "REFLECTIVITE_1000_202611301630.gz"]
+    assert sorted(out["saved"])[:2] == ["LAME_D_EAU_500_202611301630.h5", "REFLECTIVITE_1000_202611301630.gz"]
+    assert sorted(out["saved"])[2:] == [f"st90_PAG_{t}_202611301630.bufr.gz" for t in "ABCDEF"]   # H isn't Le Moule's
     p = mfradar.frame_path(tmp_path, "LAME_D_EAU", 500, datetime(2026, 11, 30, 16, 30, tzinfo=UTC), ".h5")
     assert p.read_bytes() == H5 and p.parent == tmp_path / "2026" / "11" / "30"
     n = len(calls)
     again = mfradar.archive_once(MfRadar(), sec, tmp_path, _client("2026-11-30T16:30:00Z", calls))
-    assert again == {"saved": [], "already_had": 2}
-    assert len(calls) - n == 2                      # listings only, no downloads
+    assert again == {"saved": [], "already_had": 8}
+    assert len(calls) - n == 3                      # listings only, no downloads
     assert not list(tmp_path.rglob("*.part"))
 
 

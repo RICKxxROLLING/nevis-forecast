@@ -509,6 +509,17 @@ class MfRadarProduct(BaseModel):
     suffix: Literal[".h5", ".gz"]
 
 
+class MfRadarSweeps(BaseModel):
+    """One radar's individual sweeps (polar, BUFR with Météo-France local
+    tables), saved as served. Le Moule (90) scans 6.0/4.4/3.0/1.6/0.8/0.0°;
+    which antenna-turn letter is which angle is not documented, so all are
+    kept until the BUFR can be decoded."""
+
+    station: int
+    observation: Literal["PAG", "PAM"] = "PAG"
+    tours: str = "ABCDEF"
+
+
 class MfRadar(BaseModel):
     """Archive Météo-France's Antilles radar mosaic (Guadeloupe + Martinique
     radars) every frame. Runs only where the site lies inside the mosaic and
@@ -521,6 +532,9 @@ class MfRadar(BaseModel):
         MfRadarProduct(observation="LAME_D_EAU", maille=500, suffix=".h5"),
         MfRadarProduct(observation="REFLECTIVITE", maille=1000, suffix=".gz"),
     ]
+    # PAG = clutter-corrected reflectivity, its spread and radial velocity,
+    # per sweep: ~55 kB each, ~95 MB a day for all six of Le Moule's.
+    sweeps: list[MfRadarSweeps] = [MfRadarSweeps(station=90)]
     archive_dir: str = "/data/mfradar"
     # Frames are 5 min apart and only the newest is served: check every
     # minute so a late frame is never skipped.
