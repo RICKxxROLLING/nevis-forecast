@@ -1,0 +1,29 @@
+ecCodes local BUFR tables for Météo-France (centre 85, local table version 12),
+used to decode the individual radar sweeps (PAG/PAM) from the Météo-France
+"Données Radar" API.
+
+Generated 2026-11-30 from the CSV copies of Météo-France's descriptor tables
+in https://github.com/theperk08/Meteo_France_Radars (tables/localtabb_85_12.csv
+and tables/localtabd_85_12.csv), which reformat the official
+https://donneespubliques.meteofrance.fr/client/document/tables_bufr_361.zip.
+
+Météo-France tables: Licence Ouverte / Open Licence 2.0 (Etalab).
+CSV reformatting: MIT License, Copyright (c) 2025 theperk08.
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.

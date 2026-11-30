@@ -1,0 +1,373 @@
+#code|abbreviation|type|name|unit|scale|reference|width|crex_unit|crex_scale|crex_width
+001192|mfIndicateurDesComposites|table|Indicateur des composites|CODE TABLE|0|0|8|CODE TABLE|0|2
+001193|mfTableDesIdentificateursDesDonneesCombinees|table|Table des identificateurs des donnees combinees|CODE TABLE|0|0|8|CODE TABLE|0|2
+001194|mfCarrierBalloonDropTemp|string|CARRIER BALLOON/DROP TEMP|CCITT IA5|0|0|72|CCITT IA5|0|21
+001195|mfMobilLandStationIdentifier|string|MOBIL LAND STATION IDENTIFIER|CCITT IA5|0|0|72|CCITT IA5|0|21
+001196|mfNumeroDeDepartement|long|NUMERO DE DEPARTEMENT|NUMERIC|0|0|8|NUMERIC|0|2
+001197|mfNumeroDeCommuneEtNumeroDeStationDansLaCommune|long|NUMERO DE COMMUNE ET NUMERO DE  STATION DANS LA COMMUNE|NUMERIC|0|0|21|NUMERIC|0|6
+001198|mfTypeDeSpemet|table|TYPE DE SPEMET|CODE TABLE|0|0|2|CODE TABLE|0|1
+001199|mfObjetPrincipalDuSpemet|table|OBJET PRINCIPAL DU SPEMET|CODE TABLE|0|0|4|CODE TABLE|0|1
+001200|mfWmoRegionSubArea|long|Wmo region sub-area|NUMERIC|0|0|4|NUMERIC|0|1
+001201|mfIdentifiantDeMassifMontagneux|long|Identifiant de massif montagneux|NUMERIC|0|0|7|NUMERIC|0|2
+001202|mfNumeroDeDepartementElargi|long|Numero de departement elargi|NUMERIC|0|0|10|NUMERIC|0|3
+001208|mfXVelocityFromEarthSCentreInDirection0Est|double|X-velocity from earth's centre in direction 0 est|m/s|5|-1073741824|31|m/s|5|9
+001209|mfYVelocityFromEarthSCentreInDirection90Est|double|Y-velocity from earth's centre in direction 90 est|m/s|5|-1073741824|31|m/s|5|9
+001210|mfZVelocityFromEarthSCentreInDirectionNorthPole|double|Z-velocity from earth's centre in direction north pole|m/s|5|-1073741824|31|m/s|5|9
+001220|mfIdentificationMarkOfACloudSystemFormatYyyymmddhhmmTbLatLonOr|string|Identification mark of a cloud system ( format YYYYMMDDhhmm_Tb_lat_lon or FIRST)|CCITT IA5|0|0|248|CCITT IA5|0|74
+001221|mfModeleDeReferenceReferenceProducteur|string|Modele de reference - reference producteur|CCITT IA5|0|0|104|CCITT IA5|0|31
+002192|mfSarAzimuthAngle|long|SAR azimuth angle|Degree|0|0|9|Degree|0|2
+002193|mfTypeDeCalculateur|table|Type de calculateur|CODE TABLE|0|0|8|CODE TABLE|0|2
+002194|mfIndicateurDuDernierEtalonnage|table|Indicateur du dernier etalonnage|CODE TABLE|0|0|8|CODE TABLE|0|2
+002195|mfFrequenceDuDernierEtalonnage|long|Frequence du dernier etalonnage|Hz|-6|0|16|Hz|-6|4
+002196|mfReglageBasDuDernierEtalonnage|long|Reglage bas du dernier etalonnage|NUMERIC|0|0|16|NUMERIC|0|4
+002197|mfReglageHautDuDernierEtalonnage|long|Reglage haut du dernier etalonnage|NUMERIC|0|0|16|NUMERIC|0|4
+002198|mfIndicateurDArretOuDePanne|table|Indicateur d'arret ou de panne|CODE TABLE|0|0|8|CODE TABLE|0|2
+002199|mfConstanteRadar|double|Constante radar|dB|1|-1000|16|dB|1|4
+002200|mfIndicateurDeFonctionnementDeLEliminateurEchosFixes|table|Indicateur de fonctionnement de l eliminateur echos fixes|CODE TABLE|0|0|2|CODE TABLE|0|1
+002201|mfIndicatorForMethodOfCalculationOfSpectralData|table|INDICATOR FOR METHOD OF CALCULATION OF SPECTRAL DATA|CODE TABLE|0|0|4|CODE TABLE|0|1
+002202|mfIndicatorForTypeOfPlatform|table|INDICATOR FOR TYPE OF PLATFORM|CODE TABLE|0|0|3|CODE TABLE|0|1
+002203|mfWaveMeasurementInstrumentation|table|WAVE MEASUREMENT INSTRUMENTATION|CODE TABLE|0|0|2|CODE TABLE|0|1
+002204|mfIndicateurDesUnitesDeVitesseDuVentEtDuTypeDInstrumentsUtilis|table|INDICATEUR DES UNITES DE VITESSE DU VENT ET DU TYPE D'INSTRUMENTS UTILISES|CODE TABLE|0|0|3|CODE TABLE|0|1
+002205|mfTypeDeRadar|table|TYPE DE RADAR|CODE TABLE|0|0|8|CODE TABLE|0|2
+002206|mfIndicateurDePositionnementEnSiteInhibe|table|Indicateur de positionnement en site inhibe|CODE TABLE|0|0|2|CODE TABLE|0|1
+002207|mfSensDeBalayageEnAzimut|table|Sens de balayage en azimut|CODE TABLE|0|0|2|CODE TABLE|0|1
+002210|mfTypeDeSitePourLesSynor|long|TYPE DE SITE (pour les SYNOR)|NUMERIC|0|0|6|NUMERIC|0|1
+002211|mfTempsDeBonFonctionnementDeLaStation|long|TEMPS DE BON FONCTIONNEMENT DE LA STATION|HEURE|0|0|8|HEURE|0|2
+002212|mfTempsDeBonFonctionnementDeLaStation002212|long|TEMPS DE BON FONCTIONNEMENT DE LA STATION|MINUTE|0|0|8|MINUTE|0|2
+002213|mfPrecisionDeMesureDeTemperaTureAmdar|long|PRECISION DE MESURE DE TEMPERA  TURE AMDAR|K|0|0|2|K|0|1
+002214|mfRenseignementsSurLEtatDeFonctionnementDeLaBouee|long|RENSEIGNEMENTS SUR L'ETAT DE    FONCTIONNEMENT DE LA BOUEE|NUMERIC|0|0|14|NUMERIC|0|4
+002215|mfIndicateurDuTypeDAncreFlotTante|table|INDICATEUR DU TYPE D'ANCRE FLOT TANTE|CODE TABLE|0|0|1|CODE TABLE|0|1
+002216|mfResolutionDuPluviometre|double|Resolution du pluviometre|m|4|0|3|m|4|1
+004192|mfPeriodeALaquelleSeRapporteLaValeurSuivante|long|PERIODE A LAQUELLE SE RAPPORTE  LA VALEUR SUIVANTE|MINUTE|0|0|8|MINUTE|0|2
+004193|mfHeureEffectiveDuLancementDeLaRadiosonde|long|HEURE EFFECTIVE DU LANCEMENT DE LA RADIOSONDE|HOUR|0|0|5|HOUR|0|1
+004194|mfMinutesEffectivesDuLancementDeLaRadiosonde|long|MINUTES EFFECTIVES DU LANCEMENT DE LA RADIOSONDE|MINUTES|0|0|6|MINUTES|0|1
+004195|mfNombreDHeuresEcouleesEntreLHeureDObservationGgggEtLHeureALaq|long|NOMBRE D'HEURES ECOULEES ENTRE  L'HEURE D'OBSERVATION GGgg ET   L'HEURE A LAQUELLE SE REFERE LA DERNIERE POSITION|HEURE|0|0|4|HEURE|0|1
+004196|mfDureeDesPhenomenes|table|Duree des phenomenes|CODE TABLE|0|0|7|CODE TABLE|0|2
+004197|mfPeriodeDeReferencePourLesCumulsEtExtremums|long|Periode de reference pour les cumuls et extremums|MINUTE|0|-1440|12|MINUTE|0|3
+004198|mfDureePendantLaquelleLHumiditeEst80|long|Duree pendant laquelle l'humidite est >= 80%|MINUTE|0|0|11|MINUTE|0|3
+004199|mfDureePendantLaquelleLHumiditeEst40|long|Duree pendant laquelle l'humidite est <= 40%|MINUTE|0|0|11|MINUTE|0|3
+004200|mfDureeDeGelSousAbri|long|Duree de gel sous abri|MINUTE|0|0|11|MINUTE|0|3
+004201|mfPeriodeDObservation|table|Periode d'observation|CODE TABLE|0|0|3|CODE TABLE|0|1
+005192|mfDistanceOuestEstDuCoinNordOuestDeLImageAuRadar|long|Distance Ouest-Est du coin Nord-Ouest de l'image au radar|m|0|-1024000|24|m|0|7
+005193|mfDistanceWESurLePlanDeProjectionDuCoinNwDeLImage|long|Distance w-e sur le plan de projection du coin nw de l'image|m|0|-1024000|24|m|0|7
+005194|mfIndicateurDuCentreDeProjection|table|Indicateur du centre de projection|CODE TABLE|0|0|8|CODE TABLE|0|2
+005195|mfLatitudeDeReference|double|Latitude de reference|Degree|5|-9000000|25|Degree|5|7
+005196|mfIncrementDeLAzimutEntreChaqueTirDeLImagePolaire|double|Increment de l'azimut entre chaque tir de l'image polaire|Degree|2|0|10|Degree|2|3
+005197|mfIncrementDeLAzimutEntreChaqueTirDeLImagePolaireAvantInterpol|double|Increment de l'azimut entre chaque tir de l'image polaire avant interpolation|Degree|2|0|10|Degree|2|3
+005217|mfXLocationFromEarthSCentreInDirection0Est|double|X-location from earth's centre in direction 0 Est|m|2|-1073741824|31|m|2|9
+005232|mfDirectionSpectral|long|Direction (spectral)|Degree|0|0|12|Degree|0|3
+006192|mfDistanceNordSudDuCoinNordOuestDeLImageAuRadar|long|Distance Nord-Sud du coin Nord-Ouest de l'image au radar|m|0|-1024000|24|m|0|7
+006193|mfDistanceDApplicationDeLaCorrectionEn1R2|long|Distance d application de la correction en 1/r2|m|-3|0|16|m|-3|4
+006194|mfPorteeDeDebutDeTraitementDUnSite|long|Portee de debut de traitement d'un site|m|-3|0|16|m|-3|4
+006195|mfPorteeDeFinDeTraitementDUnSite|long|Portee de fin de traitement d'un site|m|-3|0|16|m|-3|4
+006196|mfDistanceObliqueMaximalDUtilisationDesDonnees|long|Distance oblique maximal d'utilisation des donnees|m|-3|0|16|m|-3|4
+006197|mfDistanceNsSurLePlanDeProjectionDuCoinNwDeLImage|long|Distance NS sur le plan de projection du coin NW de l'image|m|0|-1024000|24|m|0|7
+006198|mfLongitudeDuMeridienParalleleALAxeDesY|double|Longitude du meridien parallele a l'axe des Y|Degree|5|-18000000|26|Degree|5|7
+006199|mfPorteeHydrologiqueUtile|long|Portee hydrologique utile|m|-3|0|10|m|-3|3
+006217|mfYLocationFromEarthSCentreInDirection90Est|double|Y-location from earth's centre in direction 90 est|m|2|-1073741824|31|m|2|9
+006232|mfWavenumberSpectral|double|Wavenumber (spectral)|Rads/m|5|0|13|Rads/m|5|3
+007192|mfHauteurAuDessusDuSol|double|HAUTEUR AU DESSUS DU SOL|M|2|0|15|M|2|4
+007193|mfBrightnessTemperature|double|Brightness temperature|K|1|0|12|K|1|3
+007217|mfZLocationFromEarthSCentreInDirectionNorthPole|double|Z-location from earth's centre in direction north pole|m|2|-1073741824|31|m|2|9
+008192|mfIndicateurDeChangementDUnePrevisionDeTypeTendanceOuDUnePrevi|table|"Indicateur de changement d'une prevision de type ""tendance"" ou d'une prevision d'aerodrome"|CODE TABLE|0|0|4|CODE TABLE|0|1
+008193|mfPhaseOfTheLifeCycleOfTheCloudSystem|table|Phase of the life cycle of the cloud system|CODE TABLE|0|0|5|CODE TABLE|0|1
+008194|mfCaracteristiqueDeLAlerte|flag|Caracteristique de l'alerte|FLAG TABLE|0|0|23|FLAG TABLE|0|6
+008195|mfCaracteristiqueDeLaDonneeQuiSuit|table|Caracteristique de la donnee qui suit|CODE TABLE|0|0|2|CODE TABLE|0|1
+008200|mfNatureConvectiveOrNotOfTheCloudSystem|table|Nature (convective or not) of the cloud system|CODE TABLE|0|0|2|CODE TABLE|0|1
+008201|mfQualitativeValue|table|Qualitative value|CODE TABLE|0|0|3|CODE TABLE|0|1
+008202|mfTypeDePrevision|table|type de prevision|CODE TABLE|0|0|5|CODE TABLE|0|1
+008203|mfCaracteristiqueTemporelleMf|table|Caracteristique temporelle MF|CODE TABLE|0|0|5|CODE TABLE|0|1
+008204|mfCaracteristiqueMeteorologiqueMf|table|Caracteristique meteorologique MF|CODE TABLE|0|0|5|CODE TABLE|0|1
+010192|mfPressionMinimumReduiteAuNiveauDeLaMer|long|Pression minimum reduite au niveau de la mer|Pa|-1|0|14|Pa|-1|4
+010193|mfPressionMaximumReduiteAuNiveauDeLaMer|long|Pression maximum reduite au niveau de la mer|Pa|-1|0|14|Pa|-1|4
+011195|mfForceMaxiDuVentPendantW1w2|long|FORCE MAXI DU VENT PENDANT W1W2|BEAUFORT|0|0|4|BEAUFORT|0|1
+011196|mfDirectionDOuSouffleLeVentEnAltitude|long|DIRECTION D'OU SOUFFLE LE VENT  EN ALTITUDE|DEGRE VRAI|0|0|9|DEGRE VRAI|0|2
+011197|mfVitesseDuVentEnAltitude|double|VITESSE DU VENT EN ALTITUDE|M/S|1|0|12|M/S|1|3
+011198|mfDirectionDuVentMaximalInstantane|long|Direction du vent maximal instantane|Degree|0|0|9|Degree|0|2
+011199|mfVitesseDuVentMaximalInstantane|double|Vitesse du vent maximal instantane|M/S|1|0|12|M/S|1|3
+011200|mfDirectionAssocieeALaVitesseQuiSuit|long|Direction associee a la vitesse qui suit|Degree|0|0|9|Degree|0|2
+011201|mfVitesseMaximaleDuVentInstantaneSur10mn|double|Vitesse maximale du vent instantane sur 10mn|M/S|1|0|12|M/S|1|3
+011202|mfVitesseMaximaleDuVentInstantaneSur24Heures|double|Vitesse maximale du vent instantane sur 24 heures|M/S|1|0|12|M/S|1|3
+011203|mfVitesseDuVentA2m|double|Vitesse du vent a 2m|M/S|1|0|12|M/S|1|3
+012192|mfTemperatureDryBulbTemperature|double|Temperature/dry-bulb temperature|K|2|0|16|K|2|4
+012193|mfWetBulbTemperature|double|Wet-bulb temperature|K|2|0|16|K|2|4
+012194|mfDewPointTemperature|double|Dew-point temperature|K|2|0|16|K|2|4
+012195|mfDryBulbTemperatureAt2m|double|Dry-bulb temperature at 2m|K|2|0|16|K|2|4
+012196|mfWetBulbTemperatureAt2m|double|Wet-bulb temperature at 2m|K|2|0|16|K|2|4
+012197|mfDewPointTemperatureAt2m|double|Dew-point temperature at 2m|K|2|0|16|K|2|4
+012198|mfVirtualTemperature|double|Virtual temperature|K|2|0|16|K|2|4
+012202|mfMaximumTemperatureAtHeightAndOverPeriodSpecified|double|Maximum temperature,at height and over period specified|K|2|0|16|K|2|4
+012203|mfMinimumTemperatureAtHeightAndOverPeriodSpecified|double|Minimum temperature,at height and over period specified|K|2|0|15|K|2|4
+012204|mfGroundMinimumTemperaturePast12Hours|double|Ground minimum temperature, past 12 hours|K|2|0|15|K|2|4
+012205|mfMaximumTemperatureAt2mPast12Hours|double|Maximum temperature at 2m, past 12 hours|K|2|0|16|K|2|4
+012206|mfMinimumTemperatureAt2mPast12Hours|double|Minimum temperature at 2m, past 12 hours|K|2|0|15|K|2|4
+012207|mfMaximumTemperatureAt2mPast24Hours|double|Maximum temperature at 2m, past 24 hours|K|2|0|16|K|2|4
+012208|mfMinimumTemperatureAt2mPast24Hours|double|Minimum temperature at 2m, past 24 hours|K|2|0|15|K|2|4
+012209|mfTemperatureNonSpecifieeVoie1|double|Temperature non specifiee (voie 1)|K|2|0|16|K|2|4
+012210|mfTemperatureNonSpecifieeVoie2|double|Temperature non specifiee (voie 2)|K|2|0|16|K|2|4
+012221|mfMinimumSoilTemperature|double|Minimum soil temperature|K|2|0|16|K|2|4
+012222|mfTemperatureDeLaSurfaceDeLaNeige|double|TEMPERATURE DE LA SURFACE DE LA  NEIGE|K|2|0|15|K|2|4
+012223|mfTemperatureDeLAirMaximale|double|Temperature de l'air maximale|K|2|0|16|K|2|4
+012224|mfTemperatureDeLAirMinimale|double|Temperature de l'air minimale|K|2|0|16|K|2|4
+012225|mfTemperatureDeLAirA10cm|double|Temperature de l'air a -10cm|K|2|0|16|K|2|4
+012226|mfTemperatureDeLAirA20cm|double|Temperature de l'air a -20cm|K|2|0|16|K|2|4
+012227|mfTemperatureDeLAirA50cm|double|Temperature de l'air a -50cm|K|2|0|16|K|2|4
+012228|mfTemperatureDeLAirA100cm|double|Temperature de l'air a -100cm|K|2|0|16|K|2|4
+012229|mfTemperatureMinimaleA50cm|double|Temperature minimale a 50cm|K|2|0|16|K|2|4
+012230|mfTemperatureMinimaleA10cm|double|Temperature minimale a 10cm|K|2|0|16|K|2|4
+012231|mfLargeurDeLIntervalleTmin|double|Largeur de l'intervalle Tmin|NUMERIC|1|0|9|NUMERIC|1|2
+012232|mfLargeurDeLIntervalleTmax|double|Largeur de l'intervalle Tmax|NUMERIC|1|0|9|NUMERIC|1|2
+012250|mfCoolingRateOfTheCloudSystem|double|Cooling rate of the cloud system|K/S|4|-1024|11|K/S|4|3
+012252|mfSkinTemperature|double|Skin temperature|K|2|0|16|K|2|4
+012253|mfEquivalentBlackBodyTemperature|double|Equivalent black body temperature|K|2|0|16|K|2|4
+013192|mfPrecipitationsCodeTr|table|Precipitations code TR|CODE TABLE|0|0|4|CODE TABLE|0|1
+013193|mfCumulDePrecipitationSur6Mn|double|Cumul de precipitation sur 6 mn|Kg/M**2|1|-1|14|Kg/M**2|1|4
+013194|mfQuantiteTotaleDePrecipitationAuCoursDUneCertainePeriode|double|QUANTITE TOTALE DE PRECIPITATION AU COURS D'UNE CERTAINE PERIODE|Kg/M**2|1|-1|14|Kg/M**2|1|4
+013195|mfHauteurTotaleDeLaCoucheDeNeigeAuSolAuPointDeMesureDAltitude|double|HAUTEUR TOTALE DE LA COUCHE DE  NEIGE AU SOL AU POINT DE MESURE D'ALTITUDE|M|2|-2|16|M|2|4
+013196|mfEpaisseurDeLaNeigeFraicheTombeeEnAltitude|double|EPAISSEUR DE LA NEIGE FRAICHE   TOMBEE EN ALTITUDE|M|2|-2|12|M|2|3
+013197|mfTeneurEnEauLiquideVolumiqueDeLaNeige|double|TENEUR EN EAU LIQUIDE VOLUMIQUE DE LA NEIGE|%|1|0|7|%|1|2
+013198|mfMasseVolumiqueDeLaNeige|long|MASSE VOLUMIQUE DE LA NEIGE|KG/M**3|0|0|9|KG/M**3|0|2
+013199|mfDepotDeVerglas|double|Depot de verglas|Kg/M**2|1|0|12|Kg/M**2|1|3
+013200|mfDepotDeGivre|double|Depot de givre|Kg/M**2|1|0|12|Kg/M**2|1|3
+013201|mfHumiditeRelativeMinimale|long|Humidite relative minimale|%|0|0|7|%|0|2
+013202|mfHumiditeRelativeMaximale|long|Humidite relative maximale|%|0|0|7|%|0|2
+013204|mfHauteurMaximaleDeNeigeAuSolMesureeOuEstimee|double|Hauteur maximale de neige au sol mesuree ou estimee|M|2|-2|12|M|2|3
+013209|mfPourcentageDeNeigeDansLesPrecipitations|long|Pourcentage de neige dans les precipitations|%|0|0|7|%|0|2
+014192|mfInsolationHoraire|long|INSOLATION HORAIRE|MINUTES|0|0|6|MINUTES|0|1
+014193|mfInsolationSurLaPeriodeDefinie|long|Insolation sur la periode definie|MINUTES|0|0|11|MINUTES|0|3
+014194|mfRayonnementGlobalTresPrecisIntegreSurUnePeriodeDeterminee|long|Rayonnement global (tres precis) integre sur une periode determinee|J/m**2|-2|0|16|J/m**2|-2|4
+014195|mfRayonnementDiffusTresPrecisIntegreSurUnePeriodeDeterminee|long|Rayonnement diffus (tres precis) integre sur une periode determinee|J/m**2|-2|0|16|J/m**2|-2|4
+014196|mfRayonnementDirectTresPrecisIntegreSurUnePeriodeDeterminee|long|Rayonnement direct (tres precis) integre sur une periode determinee|J/m**2|-2|0|16|J/m**2|-2|4
+014197|mfRayonnementInfraRougeTresPrecisIntegreSurUnePeriodeDetermine|long|Rayonnement infra rouge (tres precis) integre sur une periode determinee|J/m**2|-2|0|16|J/m**2|-2|4
+015202|mfLogOfElectronDensity|double|Log of electron density|LOG M**-2|3|13000|12|LOG M**-2|3|3
+016193|mfNumberOfNegativeCloudToGroundLightningFlashes|long|Number of negative cloud-to-ground lightning flashes|Numeric|0|0|16|Numeric|0|4
+016194|mfNumberOfPositiveCloudToGroundLightningFlashes|long|Number of positive cloud-to-ground lightning flashes|Numeric|0|0|16|Numeric|0|4
+016195|mfNumberOfIntracloudLightningFlashes|long|Number of intracloud lightning flashes|Numeric|0|0|16|Numeric|0|4
+019191|mfLengthOfTheGreatAxisOfTheFittingEllipseOfTheCloudSystem|long|Length of the great axis of the fitting ellipse of the cloud system|M|-3|0|25|M|-3|7
+019192|mfLengthOfTheSmallAxisOfTheFittingEllipseOfTheCloudSystem|long|Length of the small axis of the fitting ellipse of the cloud system|M|-3|0|25|M|-3|7
+019193|mfAngleOfTheFittingEllipseOfTheCloudSystem|long|Angle of the fitting ellipse of the cloud system|Degree true|0|0|9|Degree true|0|2
+019194|mfAreaOfTheCloudSystemAtThisBrightnessTemperatureThreshold|long|Area of the cloud system at this brightness temperature threshold|M**2|-6|0|28|M**2|-6|8
+019200|mfAreaExpansionRateOfTheCloudSystem|double|Area expansion rate of the cloud system|S-1|5|-1048576|21|S-1|5|6
+020192|mfClasseDeNebulositeSympo|table|Classe de nebulosite SYMPO|CODE TABLE|0|0|3|CODE TABLE|0|1
+020193|mfVisibiliteVersLaMerAPartirDUneStationCotiere|long|VISIBILITE VERS LA MER A PARTIR D'UNE STATION COTIERE|M|-1|0|13|M|-1|3
+020194|mfEtatDeLaNeige|table|ETAT DE LA NEIGE|CODE TABLE|0|0|4|CODE TABLE|0|1
+020195|mfProfondeurDePenetrationDeLaSondeDeBattage|double|PROFONDEUR DE PENETRATION DE LA SONDE DE BATTAGE|M|2|0|7|M|2|2
+020196|mfNuagesDansLaVallee|table|NUAGES DANS LA VALLEE|CODE TABLE|0|0|4|CODE TABLE|0|1
+020197|mfChasseNeigeEnAltitude|table|CHASSE-NEIGE EN ALTITUDE|CODE TABLE|0|0|4|CODE TABLE|0|1
+020198|mfDescriptionAvalanchesObservees|table|DESCRIPTION AVALANCHES OBSERVEES|CODE TABLE|0|0|4|CODE TABLE|0|1
+020199|mfGenreDAvalanches|table|GENRE D'AVALANCHES|CODE TABLE|0|0|4|CODE TABLE|0|1
+020200|mfAltitudeDepartDeLAvalanche|table|ALTITUDE DEPART DE L'AVALANCHE|CODE TABLE|0|0|4|CODE TABLE|0|1
+020201|mfExpositionDeLAvalanche|table|EXPOSITION DE L'AVALANCHE|CODE TABLE|0|0|4|CODE TABLE|0|1
+020202|mfEstimationDuRisqueDAvalanche|table|ESTIMATION DU RISQUE D'AVALANCHE|CODE TABLE|0|0|4|CODE TABLE|0|1
+020203|mfTypeDesGrainsDeSurfacePredominantDansLaCouche|table|TYPE DES GRAINS DE SURFACE PREDOMINANT DANS LA COUCHE|CODE TABLE|0|0|4|CODE TABLE|0|1
+020204|mfTypeDesGrainsDeSurfaceLesPlusNombreuxApresLesGrainsPredomina|table|TYPE DES GRAINS DE SURFACE LES  PLUS NOMBREUX APRES LES GRAINS  PREDOMINANTS|CODE TABLE|0|0|4|CODE TABLE|0|1
+020205|mfDiametreMoyenDesGrains|double|DIAMETRE MOYEN DES GRAINS|M|4|0|7|M|4|2
+020206|mfIndicateurDHomogeneiteDeLaCouche|table|INDICATEUR D'HOMOGENEITE DE LA  COUCHE|CODE TABLE|0|0|2|CODE TABLE|0|1
+020207|mfEpaisseurDeLaCouche|table|Epaisseur de la couche|CODE TABLE|0|0|4|CODE TABLE|0|1
+020209|mfClassesDeNebulositePourApproche|table|Classes de nebulosite pour Approche|CODE TABLE|0|0|3|CODE TABLE|0|1
+020210|mfOccurenceDePhenomene|flag|Occurence de phenomene|FLAG TABLE|0|0|16|FLAG TABLE|0|4
+020211|mfNebulositeMaximale48PourUneHauteur300m|table|Nebulosite maximale >4/8 pour une hauteur < 300m|CODE TABLE|0|0|4|CODE TABLE|0|1
+020212|mfHauteur300mDeLaBaseDesNuagesPourUneNebul4|long|Hauteur < 300m de la base des nuages pour une nebul>4|M|-1|-40|7|M|-1|2
+020215|mfIndicateurDeGrain|table|Indicateur de grain|CODE TABLE|0|0|2|CODE TABLE|0|1
+020220|mfW1TempsPresentSympo|table|W1 (Temps present SYMPO)|CODE TABLE|0|0|6|CODE TABLE|0|1
+020221|mfW2W1SympoSimplifie|table|W2 (W1 SYMPO simplifie)|CODE TABLE|0|0|5|CODE TABLE|0|1
+020222|mfTempsSensible|table|Temps sensible|CODE TABLE|0|0|6|CODE TABLE|0|1
+020223|mfEtendueDeLaCoucheNuageuseEnOctas|double|Etendue de la couche nuageuse en octas|NUMERIC|1|0|7|NUMERIC|1|2
+021192|mfRadarBackScatter|double|Radar back scatter|dB|2|-5000|13|dB|2|3
+021193|mfNoiseFigure|long|Noise figure|%|0|0|7|%|0|2
+021194|mfBackgroundNoiseLevel|long|Background noise level|NUMERIC|0|0|8|NUMERIC|0|2
+021195|mfMissingPacketCounter|long|Missing packet counter|NUMERIC|0|-127|8|NUMERIC|0|2
+021196|mfUwaProductConfidence|flag|Uwa product confidence|FLAG TABLE|0|0|12|FLAG TABLE|0|3
+021197|mfUwiProductConfidence|flag|Uwi product confidence|FLAG TABLE|0|0|12|FLAG TABLE|0|3
+021198|mfUraProductConfidence|flag|Ura product confidence|FLAG TABLE|0|0|8|FLAG TABLE|0|2
+021199|mfUatQualityAnalysisTests|flag|Uat quality analysis tests|FLAG TABLE|0|0|7|FLAG TABLE|0|2
+021201|mfPeakiness|long|Peakiness|NUMERIC|0|0|16|NUMERIC|0|4
+021202|mfAltimeterCalibrationStatus|flag|Altimeter calibration status|FLAG TABLE|0|0|4|FLAG TABLE|0|1
+021203|mfAltimeterInstrumentMode|flag|Altimeter instrument mode|FLAG TABLE|0|0|9|FLAG TABLE|0|2
+021204|mfMultiSingleViewDifference|double|Multi/single view difference|K|2|-512|10|K|2|3
+021205|mfSpectralIntensity|long|Spectral intensity|NUMERIC|0|0|8|NUMERIC|0|2
+021206|mfRepresentationOfIntensity|table|Representation of intensity|CODE TABLE|0|0|3|CODE TABLE|0|1
+021207|mfAltitudeCorrectionIonosphere|double|Altitude correction (ionosphere)|m|3|0|14|m|3|4
+021208|mfAltitudeCorrectionDryTroposphere|double|Altitude correction (dry troposphere)|m|3|0|9|m|3|2
+021209|mfAltitudeCorrectionWetTroposphere|double|Altitude correction (wet troposphere)|m|3|2000|10|m|3|3
+021210|mfAltitudeCorrectionCalibrationConstant|double|Altitude correction (calibration constant)|m|3|0|11|m|3|3
+021211|mfOpenLoopCorrectionHtl|double|Open loop correction (htl)|m|3|0|10|m|3|3
+021212|mfOpenLoopCorrectionAgc|double|Open loop correction (agc)|dB|3|-3000|14|dB|3|4
+021214|mfUatQualitySummary|table|Uat quality summary|CODE TABLE|0|0|3|CODE TABLE|0|1
+021215|mfUatAcrossTrackBandNumber|long|Uat across-track band number|NUMERIC|0|0|4|NUMERIC|0|1
+021216|mfReflectivitePourLaValeurDuPixel|double|Reflectivite pour la valeur du pixel|dBZ|1|0|16|dBZ|1|4
+021217|mfReflectiviteTheorique|double|Reflectivite theorique|dBZ|1|0|16|dBZ|1|4
+021218|mfReflectiviteMesuree|double|Reflectivite mesuree|dBZ|1|0|16|dBZ|1|4
+021219|mfReflectiviteMinimalePourLaValeurDuPixel|long|Reflectivite minimale pour la valeur du pixel|dBZ|0|-127|8|dBZ|0|2
+021222|mfDopplerSpectrum0ThMomentAmplitude|long|DOPPLER SPECTRUM 0 TH MOMENT (AMPLITUDE)|dB|0|0|7|dB|0|2
+021225|mfPrescatProductConfidence|flag|PRESCAT PRODUCT CONFIDENCE|FLAG TABLE|0|0|10|FLAG TABLE|0|3
+021226|mfPourcentageDeMasque|long|Pourcentage de masque|%|0|0|7|%|0|2
+022192|mfStateOfTheSea|table|State of the sea|CODE TABLE|0|0|4|CODE TABLE|0|1
+022200|mfSignificantWaveHeightNote1|double|SIGNIFICANT WAVE HEIGHT (NOTE 1)|M|2|0|13|M|2|3
+022201|mfSpectralPeakPeriod|double|SPECTRAL PEAK PERIOD|S|1|0|9|S|1|2
+022202|mfSpectralPeakWaveLength|long|SPECTRAL PEAK WAVE LENGTH|M|0|0|13|M|0|3
+022203|mfMaximumWaveHeight|double|MAXIMUM WAVE HEIGHT|M|2|0|13|M|2|3
+022204|mfAverageWavePeriod|double|AVERAGE WAVE PERIOD|S|1|0|9|S|1|2
+022205|mfAverageWaveLength|long|AVERAGE WAVE LENGTH|M|0|0|12|M|0|3
+022206|mfDirectionOfDominantWaveNote2|long|DIRECTION OF DOMINANT WAVE (NOTE 2)|DEGREE TRUE|0|0|9|DEGREE TRUE|0|2
+022207|mfDirectionnalSpreadOfDominantWaveNote2|long|DIRECTIONNAL SPREAD OF DOMINANT WAVE (NOTE 2)|DEGREE TRUE|0|0|8|DEGREE TRUE|0|2
+022210|mfDurationOfWaveRecord|long|DURATION OF WAVE RECORD|S|0|0|12|S|0|3
+022211|mfLengthOfWaveRecord|long|LENGTH OF WAVE RECORD|M|0|0|16|M|0|4
+022212|mfWavebandCentralFrequency|double|WAVEBAND CENTRAL FREQUENCY|HZ|3|0|10|HZ|3|3
+022213|mfWavebandCentralWaveNumber|double|WAVEBAND CENTRAL WAVE NUMBER|1/M|5|0|13|1/M|5|3
+022214|mfMaximumNonDirectionalSpectralDensityFrequency|double|MAXIMUM NON-DIRECTIONAL SPECTRAL DENSITY FREQUENCY|M**2/HZ|2|0|20|M**2/HZ|2|6
+022215|mfMaximumNonDirectionalSpectralDensityWaveNumber|double|MAXIMUM NON-DIRECTIONAL SPECTRAL DENSITY WAVE NUMBER|M**3|2|0|20|M**3|2|6
+022216|mfNumberOfTheBandInWhichTheMaximumNonDirectionalSpectralDensit|long|NUMBER OF THE BAND IN WHICH THE MAXIMUM NON-DIRECTIONAL SPECTRAL DENSITY LIES|NUMERIC|0|0|7|NUMERIC|0|2
+022217|mfSpectralDensityRatio|long|SPECTRAL DENSITY RATIO|NUMERIC|0|0|7|NUMERIC|0|2
+022218|mfMeanDirectionFromWhichWavesAreComing|long|MEAN DIRECTION FROM WHICH WAVES ARE COMING|DEGREE TRUE|0|0|9|DEGREE TRUE|0|2
+022219|mfPrincipalDirectionFromWhichWavesAreComingNote3|long|PRINCIPAL DIRECTION FROM WHICH WAVES ARE COMING (NOTE 3)|DEGREE TRUE|0|0|9|DEGREE TRUE|0|2
+022220|mfFirstNormalisedPolarCoOrdinateDerivedFromFourierCoefficients|double|FIRST NORMALISED POLAR CO-ORDINATE DERIVED FROM FOURIER COEFFICIENTS|NUMBER|2|0|7|NUMBER|2|2
+022221|mfSecondNormalisedPolarCoOrdinateDerivedFromFourierCoefficient|double|SECOND NORMALISED POLAR CO-ORDINATE DERIVED FROM FOURIER COEFFICIENTS|NUMBER|2|0|7|NUMBER|2|2
+022222|mfNonDirectionalSpectralEstimateOfFrequency|double|NON-DIRECTIONAL SPECTRAL ESTIMATE OF FREQUENCY|M**2/HZ|2|0|20|M**2/HZ|2|6
+022223|mfNonDirectionalSpectralEstimateOfWaveNumber|double|NON-DIRECTIONAL SPECTRAL ESTIMATE OF WAVE NUMBER|M**3|2|2|20|M**3|2|6
+022224|mfDirectionalSpectralEstimateOfFrequency|double|DIRECTIONAL SPECTRAL ESTIMATE OF FREQUENCY|M**2/HZ/RAD|2|0|20|M**2/HZ/RAD|2|6
+022225|mfDirectionalSpectralEstimateOfWaveNumber|double|DIRECTIONAL SPECTRAL ESTIMATE OF WAVE NUMBER|M**4|2|0|20|M**4|2|6
+022226|mfTotalNumberOfBands|long|TOTAL NUMBER OF BANDS|NUMERIC|0|0|7|NUMERIC|0|2
+022227|mfDirectionalSpreadOfIndividualWaves|long|DIRECTIONAL SPREAD OF INDIVIDUAL WAVES|DEGREE TRUE|0|0|8|DEGREE TRUE|0|2
+022228|mfIndicateurDeFond|table|INDICATEUR DE FOND|CODE TABLE|0|0|2|CODE TABLE|0|1
+022230|mfSeuilDeDangerositeParRapportAuNiveauxMoyen|double|Seuil de dangerosite par rapport au niveaux moyen|m|2|-1000|12|m|2|3
+022231|mfHauteurDesMareesParRapportAuNiveauMoyen|double|Hauteur des marees par rapport au niveau moyen|m|2|-1000|12|m|2|3
+022232|mfSommeDeLaMareeAstronomiqueEtDeLaSurcote|double|Somme de la maree astronomique et de la surcote|m|2|-1000|12|m|2|3
+022233|mfSurcoteDecoteParRapportAuNiveauMoyen|double|Surcote-decote par rapport au niveau moyen|m|2|-1000|12|m|2|3
+022243|mfStandardDeviationSignificantWaveHeight|double|Standard deviation significant wave height|m|2|0|10|m|2|3
+025192|mfMethodeDeCompositionDansLesZonesDeRecouvrement|table|Methode de composition dans les zones de recouvrement|CODE TABLE|0|0|8|CODE TABLE|0|2
+025193|mfNumeroDeVersionLogicielleDuCalculateur|double|Numero de version logicielle du calculateur|NUMERIC|2|0|16|NUMERIC|2|4
+025194|mfNumeroDeVersionDeComposite|double|Numero de version de composite|NUMERIC|2|0|16|NUMERIC|2|4
+025195|mfNumeroDeVersionDeCarteUtiliseePourComposition|long|Numero de version de carte utilisee pour composition|NUMERIC|0|0|8|NUMERIC|0|2
+025196|mfMethodeDeCumul|table|Methode de cumul|CODE TABLE|0|0|8|CODE TABLE|0|2
+025197|mfNombreDImagesPrisesEnCompte|long|Nombre d'images prises en compte|Numeric|0|0|24|Numeric|0|7
+025198|mfNombreDePortesParTir|long|Nombre de portes par tir|NUMERIC|0|0|16|NUMERIC|0|4
+025199|mfMethodeDIntegrationDistance|table|Methode d'integration distance|CODE TABLE|0|0|4|CODE TABLE|0|1
+025200|mfMethodeDIntegrationAzimut|table|Methode d'integration azimut|CODE TABLE|0|0|4|CODE TABLE|0|1
+025207|mfCorrectionDIntensiteDePrecipitation|double|Correction d'intensite de precipitation|Kg/M**2|3|0|18|Kg/M**2|3|5
+025208|mfSamplingIntervalTime|double|SAMPLING INTERVAL (TIME)|S|4|0|15|S|4|4
+025209|mfSamplingIntervalSpace|double|SAMPLING INTERVAL (SPACE)|M|2|0|12|M|2|3
+025210|mfFacteurDeCorrectionGlobalPluiePluviometrePluieRadar|double|Facteur de correction global (pluie pluviometre)/(pluie radar)|Numeric|2|0|10|Numeric|2|3
+025211|mfSeuilDeReflectivitePourLeCalculDesDeplacementsDEchosRadar|long|Seuil de reflectivite pour le calcul des deplacements d'echos radar|dBZ|0|0|7|dBZ|0|2
+025212|mfSeuilDOccurrencePourLaDefinitionDesEchosFixes|long|Seuil d'occurrence pour la definition des echos fixes (%)|NUMERIC|0|0|7|NUMERIC|0|2
+025213|mfSeuilDePresenceMinimalDesEchosFixesPourValiderLImage|long|Seuil de presence minimal des echos fixes pour valider l'image (%)|NUMERIC|0|0|7|NUMERIC|0|2
+025214|mfSeuilDeTemperatureDesImagesSatellitalesIrPourLeFiltrage|double|Seuil de temperature des images satellitales IR pour le filtrage|K|1|0|12|K|1|3
+025215|mfMargeDeTemperaturePourLeFiltrageIr|double|Marge de temperature pour le filtrage IR|K|1|0|12|K|1|3
+025216|mfSeuilDeRadianceDesImagesSatellitalesVisiblesPourLeFiltrage|long|Seuil de radiance des images satellitales visibles pour le filtrage|NUMERIC|0|0|8|NUMERIC|0|2
+025217|mfModeDeFonctionnementDuFiltrageDesEchosNonMeteorologiques|table|Mode de fonctionnement du filtrage des echos non meteorologiques|CODE TABLE|0|0|3|CODE TABLE|0|1
+025218|mfCorrectionParUnProfilVerticalDeReflectivite|table|Correction par un profil vertical de reflectivite|CODE TABLE|0|0|4|CODE TABLE|0|1
+025219|mfMethodeDElaborationDuMasqueDEchosFixes|table|Methode d'elaboration du masque d'echos fixes|CODE TABLE|0|0|3|CODE TABLE|0|1
+025228|mfDataUsedForDiagnostic|table|Data used for diagnostic|CODE TABLE|0|0|5|CODE TABLE|0|1
+025229|mfMethodUsedToDiagnoseTheNatureOfACloudSystem|string|Method used to diagnose the nature of a cloud system|CCITT IA5|0|0|24|CCITT IA5|0|7
+026192|mfDureeDHumectation|long|Duree d'humectation|MINUTE|0|0|11|MINUTE|0|3
+030192|mfModeDeBalayage|flag|Mode de balayage|FLAG TABLE|0|0|8|FLAG TABLE|0|2
+031192|mfFacteurSuperElargiDeRepetitionDiffereDuDescripteur|long|Facteur super elargi de repetition differe du descripteur|Numeric|0|0|32|Numeric|0|9
+033192|mfFlagDeQualiteSurParametre|table|FLAG DE QUALITE SUR PARAMETRE|CODE TABLE|0|0|3|CODE TABLE|0|1
+033193|mfAttributDeLaValeurQuiSuit|table|Attribut de la valeur qui suit|CODE TABLE|0|0|2|CODE TABLE|0|1
+033212|mfQualiteDeLaMesureDePression|table|QUALITE DE LA MESURE DE PRESSION|CODE TABLE|0|0|2|CODE TABLE|0|1
+033213|mfQualiteDuParametreTechnologiQueDeuxiemeVariableDuPremierbloc|table|QUALITE DU PARAMETRE TECHNOLOGI QUE(DEUXIEME VARIABLE DU PREMIERBLOC DE DONNEES CAPTEURS DES PLATES-FORMES ARGOS)|CODE TABLE|0|0|2|CODE TABLE|0|1
+033214|mfQualiteDeLaMesureDeLaTemperatureDeLEauEnSurface|table|QUALITE DE LA MESURE DE LA TEMPERATURE DE L'EAU EN SURFACE|CODE TABLE|0|0|2|CODE TABLE|0|1
+033215|mfQualiteDeLaMesureDeLaTemperatureDeLAir|table|QUALITE DE LA MESURE DE LA TEMPERATURE DE L'AIR|CODE TABLE|0|0|2|CODE TABLE|0|1
+033216|mfQualiteDesTransmissionsEntreLaBoueeEtLeSatellite|table|QUALITE DES TRANSMISSIONS ENTRE LA BOUEE ET LE SATELLITE|CODE TABLE|0|0|2|CODE TABLE|0|1
+033217|mfQualiteDeLaPosition|table|QUALITE DE LA POSITION|CODE TABLE|0|0|2|CODE TABLE|0|1
+033218|mfIndicateurControleDeQualiteDesDonneesRelativesALaPosiTion|table|INDICATEUR CONTROLE DE QUALITE  DES DONNEES RELATIVES A LA POSI TION|CODE TABLE|0|0|3|CODE TABLE|0|1
+033219|mfIndicateurControleDeQualiteDesDonneesRelativesALHeure|table|INDICATEUR CONTROLE DE QUALITE  DES DONNEES RELATIVES A L'HEURE|CODE TABLE|0|0|3|CODE TABLE|0|1
+033220|mfIndicateurControleDeQualiteDesDonneesMeteorologiques|table|INDICATEUR CONTROLE DE QUALITE  DES DONNEES METEOROLOGIQUES|CODE TABLE|0|0|3|CODE TABLE|0|1
+033221|mfIndicateurDePositionDuGroupe|table|INDICATEUR DE POSITION DU GROUPE|CODE TABLE|0|0|4|CODE TABLE|0|1
+033222|mfIndicateurControleDeQualiteDesDonneesMarines|table|INDICATEUR CONTROLE DE QUALITE  DES DONNEES MARINES|CODE TABLE|0|0|3|CODE TABLE|0|1
+033223|mfIndicateurDeControleDeQualiTeDesDonneesRelativesAuxProfilsDe|table|INDICATEUR DE CONTROLE DE QUALI TE DES DONNEES RELATIVES AUX PROFILS DE TEMPERATURE ET DE SALINITE|CODE TABLE|0|0|3|CODE TABLE|0|1
+033224|mfIndicateurControleDeQualiteDesDonneesRelativesAuxProfilsDesC|table|INDICATEUR CONTROLE DE QUALITE  DES DONNEES RELATIVES AUX PROFILS DES COURANTS|CODE TABLE|0|0|3|CODE TABLE|0|1
+033230|mfSpatialQualityIndicatorOfTheCloudSystem|table|Spatial quality indicator of the cloud system|CODE TABLE|0|0|3|CODE TABLE|0|1
+033231|mfTemporalQualityIndicatorOfTheTrackingOfTheCloudSystem|table|Temporal quality indicator of the tracking of the cloud system|CODE TABLE|0|0|4|CODE TABLE|0|1
+033232|mfQualityIndicatorOfTheHeightOfTopOfTheCloudSystem|table|Quality indicator of the height of top of the cloud system|CODE TABLE|0|0|3|CODE TABLE|0|1
+033233|mfDegreDeConfianceAssocieAuParametreDefiniParLIntervalleQuiSui|long|Degre de confiance associe au parametre defini par l'intervalle qui suit|%|0|0|7|%|0|2
+033234|mfProbabiliteDOrage|long|Probabilite d'orage|%|0|0|7|%|0|2
+033235|mfProbabiliteDePluieFaible|long|Probabilite de pluie faible|%|0|0|7|%|0|2
+033236|mfProbabiliteDePluieModeree|long|Probabilite de pluie moderee|%|0|0|7|%|0|2
+033237|mfProbabiliteDePluieForte|long|Probabilite de pluie forte|%|0|0|7|%|0|2
+035192|mfNumeroDeLAmendement|long|Numero de l'amendement|NUMERIC|0|0|7|NUMERIC|0|2
+048192|mfBitDeCalage|long|Bit de calage|Numeric|0|0|1|Numeric|0|1
+049192|mfCqIntegriteDuMessage|table|Cq integrite du message|CODE TABLE|0|0|4|CODE TABLE|0|1
+049193|mfCodeDeQualiteArretPanne|table|Code de qualite arret-panne|CODE TABLE|0|0|4|CODE TABLE|0|1
+049194|mfCodeDeQualiteEtalonnage|table|Code de qualite etalonnage|CODE TABLE|0|0|4|CODE TABLE|0|1
+049195|mfCodeDeQualiteEliminateurDEchosFixes|table|Code de qualite eliminateur d'echos fixes|CODE TABLE|0|0|4|CODE TABLE|0|1
+049196|mfCqControleTemporel|table|Cq controle temporel|CODE TABLE|0|0|4|CODE TABLE|0|1
+049197|mfCqControleSpatial|table|Cq controle spatial|CODE TABLE|0|0|4|CODE TABLE|0|1
+049198|mfCqControleDeCoherenceEchosFixes|table|Cq controle de coherence echos fixes|CODE TABLE|0|0|4|CODE TABLE|0|1
+049199|mfCqComparaisonAvecLesDonneesSatellitaires|table|Cq comparaison avec les donnees satellitaires|CODE TABLE|0|0|4|CODE TABLE|0|1
+049200|mfTauxDePixelsIdentifiesPropagationAnormale|double|Taux de pixels identifies propagation anormale|NUMERIC|1|-10|14|NUMERIC|1|4
+049201|mfCodeDetectionDePropagationAnormale|table|Code detection de propagation anormale|CODE TABLE|0|0|4|CODE TABLE|0|1
+049204|mfStatutDeLaDonnee|long|Statut de la donnee|%|0|0|8|%|0|2
+049206|mfValeurDeLaComposanteOuestEstDuVecteurAdvection|double|Valeur de la composante ouest/est du vecteur advection|m/s|1|-600|11|m/s|1|3
+049207|mfValeurDeLaComposanteNordSudDuVecteurAdvection|double|Valeur de la composante nord/sud du vecteur advection|m/s|1|-600|11|m/s|1|3
+049208|mfDonneesAvecSansCorrectionDAdvection|flag|Donnees avec/sans correction d advection|FLAG TABLE|0|0|2|FLAG TABLE|0|1
+049209|mfCodePourLUniteDeMesureDeLaLameDEau|table|Code pour l'unite de mesure de la lame d'eau|CODE TABLE|0|0|8|CODE TABLE|0|2
+049210|mfNumeroDePvr|table|Numero de PVR|CODE TABLE|0|0|2|CODE TABLE|0|1
+049211|mfCptqImagesEmisesParLeCalculateurRadar|table|Cptq images emises par le calculateur radar|CODE TABLE|0|0|16|CODE TABLE|0|4
+049212|mfCptqImagesRecuesParLeConcentrateur|table|Cptq images recues par le concentrateur|CODE TABLE|0|0|16|CODE TABLE|0|4
+049213|mfCptqImagesEmisesParLeConcentrateurRadar|table|Cptq images emises par le concentrateur radar|CODE TABLE|0|0|16|CODE TABLE|0|4
+049214|mfCptqImagesRecuesParLeSystemeDeDiffusion|table|Cptq images recues par le systeme de diffusion|CODE TABLE|0|0|16|CODE TABLE|0|4
+049215|mfCptqImagesEmisesParLeSystemeDeDiffusion|table|Cptq images emises par le systeme de diffusion|CODE TABLE|0|0|16|CODE TABLE|0|4
+049216|mfCptqImagesRecuesParLaMachineDArchivage|table|Cptq images recues par la machine d'archivage|CODE TABLE|0|0|16|CODE TABLE|0|4
+049220|mfAltitudeDeLIsotherme0DegreDuPvr|long|Altitude de l'isotherme 0 degre du PVR|m|-2|0|7|m|-2|2
+049221|mfTauxDeDecroissanceDuPvrAuDessusDeLIsotherme0Degre|double|Taux de decroissance du PVR au dessus de l'isotherme 0 degre|dB/km|1|-100|7|dB/km|1|2
+049222|mfLargeurDeLaBandeBrillanteDuPvr|long|Largeur de la bande brillante du PVR|m|-2|0|5|m|-2|1
+049223|mfFacteurDuRenforcementDuPvr|double|Facteur du renforcement du PVR|Numeric|1|0|7|Numeric|1|2
+049224|mfIndicateurRadarDoppler|flag|Indicateur radar DOPPLER|FLAG TABLE|0|0|2|FLAG TABLE|0|1
+049225|mfIndicateurRadarDoublePolarisation|flag|Indicateur radar double polarisation|FLAG TABLE|0|0|2|FLAG TABLE|0|1
+049227|mfStatutDeLaDonneeDansLesFichiersPourLaPrVisionNumerique|table|Statut de la donnee dans les fichiers pour la pr�vision numerique|CODE TABLE|0|0|8|CODE TABLE|0|2
+049228|mfCodeVitesseRadiale|long|Code vitesse radiale|NUMERIC|0|0|8|NUMERIC|0|2
+049229|mfValeurMinimaleDeLaVitesseRadialeEnMS|double|Valeur minimale de la vitesse radiale en m/s|m/s|1|-600|11|m/s|1|3
+049230|mfValeurMaximaleDeLaVitesseRadialeEnMS|double|Valeur maximale de la vitesse radiale en m/s|m/s|1|-600|11|m/s|1|3
+049231|mfEcartEntreDeuxValeursConsecutivesDesVitessesRadiales|double|Ecart entre deux valeurs consecutives des vitesses radiales|m/s|1|0|8|m/s|1|2
+049235|mfNumeroDeColonneDuPixelDApplicationDuPremierVecteurAdvection|long|Numero de colonne du pixel d'application du premier vecteur advection|NUMERIC|0|0|8|NUMERIC|0|2
+049236|mfNumeroDeLigneDuPixelDApplicationDuPremierVecteurAdvection|long|Numero de ligne du pixel d application du premier vecteur advection|NUMERIC|0|0|8|NUMERIC|0|2
+049237|mfResolutionEnXNombreDeColonnesDuChampDAdvection|long|Resolution en X (nombre de colonnes)du champ d advection|NUMERIC|0|0|8|NUMERIC|0|2
+049238|mfResolutionEnYNombreDeLignesDuChampDAdvection|long|Resolution en Y (nombre de lignes) du champ d advection|NUMERIC|0|0|8|NUMERIC|0|2
+049239|mfCorrectionGlobaleMensuellePluviometreRadarEnDbz|double|Correction globale mensuelle (pluviometre/radar) en dBZ|dBZ|1|-160|9|dBZ|1|2
+049240|mfDonneesAvecSansCorrectionDeLAttenuationParLesPrecipitations|flag|Donnees avec/sans correction de l'attenuation par les precipitations|FLAG TABLE|0|0|2|FLAG TABLE|0|1
+049241|mfValeurMinimaleDeLaVitesseRadialeEnMS049241|double|Valeur minimale de la vitesse radiale en m/s|m/s|1|-700|11|m/s|1|3
+049242|mfValeurMaximaleDeLaVitesseRadialeEnMS049242|double|Valeur maximale de la vitesse radiale en m/s|m/s|1|-700|11|m/s|1|3
+049243|mfValeurDeLaComposanteSudNordDuVecteurAdvectionEnMS|double|Valeur de la composante sud/nord du vecteur advection en m/s|m/s|1|-600|11|m/s|1|3
+055192|mfFiltrageElephant|table|Filtrage Elephant|CODE TABLE|0|0|2|CODE TABLE|0|1
+055193|mfCoefficientPcRassurDuFiltreElephant|double|Coefficient pc_rassur du filtre Elephant|NUMERIC|2|0|9|NUMERIC|2|2
+055194|mfCoefficientPcEcartDuFiltreElephant|double|Coefficient pc_ecart du filtre Elephant|NUMERIC|2|0|9|NUMERIC|2|2
+055195|mfSeuilDOccurrenceDeCaracterisationDesEchosFixes|long|Seuil (% d'occurrence) de caracterisation des echos fixes|NUMERIC|0|0|8|NUMERIC|0|2
+055196|mfNombreDePixelsDetectesAberrants|long|Nombre de pixels detectes aberrants|NUMERIC|0|0|20|NUMERIC|0|6
+055197|mfNombreDePixelsTraitesParLeFiltreValeurSeuilDeTraitement|long|Nombre de pixels traites par le filtre (valeur > seuil de traitement)|NUMERIC|0|0|20|NUMERIC|0|6
+055198|mfSeuilDeTraitementDuFiltre|double|Seuil de traitement du filtre|mm|1|0|16|mm|1|4
+055199|mfPourcentageEnNombreDesValeursSupprimeesParLeFiltre|double|Pourcentage (en nombre) des valeurs supprimees par le filtre|NUMERIC|1|0|9|NUMERIC|1|2
+055200|mfSignalisationDesValeursAberrantesDetecteesParLeFiltre|table|Signalisation des valeurs aberrantes detectees par le filtre|CODE TABLE|0|0|3|CODE TABLE|0|1
+055201|mfValeurDeSignalisationDesPixelsAberrants|long|Valeur de signalisation des pixels aberrants|NUMERIC|0|0|16|NUMERIC|0|4
+055202|mfBitDeSignalisationDesPixelsAberrants|long|Bit de signalisation des pixels aberrants|NUMERIC|0|0|5|NUMERIC|0|1
+055203|mfEtatDeLEliminateurDEchosFixesLorsDeLaConstitutionDuMasqueDEc|table|Etat de l'eliminateur d'echos fixes lors de la constitution du masque d'echos fixes|CODE TABLE|0|0|4|CODE TABLE|0|1
+055204|mfSiteUtiliseLorsDeLaConstitutionDuMasqueDEchosFixes|double|Site utilise lors de la constitution du masque d'echos fixes|Degree|2|0|15|Degree|2|4
+055205|mfPorteeUtiliseeLorsDeLaConstitutionDuMasqueDEchosFixes|long|Portee utilisee lors de la constitution du masque d'echos fixes|m|-3|0|16|m|-3|4
+055206|mfNombreDePortesParTir055206|long|Nombre de portes par tir|NUMERIC|0|0|16|NUMERIC|0|4
+055207|mfNombreDeTirsIntegres|long|Nombre de tirs integres|m|0|0|16|m|0|4
+055208|mfNombreDeTirsDansLImage|long|Nombre de tirs dans l'image|NUMERIC|0|0|16|NUMERIC|0|4
+055209|mfAngleDeSiteReelMoyenSurLaPeriodeDeCumul|double|Angle de site reel moyen sur la periode de cumul|Degree|2|-9000|15|Degree|2|4
+055210|mfAnneeDeFinDeConstitutionDuMasqueDEchosFixes|long|Annee de fin de constitution du masque d'echos fixes|Year|0|0|12|Year|0|3
+055211|mfMoisDeFinDeConstitutionDuMasqueDEchosFixes|long|Mois de fin de constitution du masque d'echos fixes|Month|0|0|4|Month|0|1
+055212|mfJourDeFinDeConstitutionDuMasqueDEchosFixes|long|Jour de fin de constitution du masque d'echos fixes|Day|0|0|6|Day|0|1
+055213|mfHeureDeFinDeConstitutionDuMasqueDEchosFixes|long|Heure de fin de constitution du masque d'echos fixes|Hour|0|0|5|Hour|0|1
+055214|mfMinuteDeFinDeConstitutionDuMasqueDEchosFixes|long|Minute de fin de constitution du masque d'echos fixes|Minute|0|0|6|Minute|0|1
+055215|mfSecondeDeFinDeConstitutionDuMasqueDEchosFixes|long|Seconde de fin de constitution du masque d'echos fixes|Second|0|0|6|Second|0|1
+055216|mfDureeDeConstitutionDuMasqueDEchosFixesJours|long|Duree de constitution du masque d'echos fixes (Jours)|Day|0|-1024|11|Day|0|3
+055217|mfDureeDeConstitutionDuMasqueDEchosFixesHeures|long|Duree de constitution du masque d'echos fixes (Heures)|Hour|0|-1024|11|Hour|0|3
+055218|mfDureeDeConstitutionDuMasqueDEchosFixesMinutes|long|Duree de constitution du masque d'echos fixes (Minutes)|Minute|0|-2048|12|Minute|0|3
+055219|mfNomDuFichierContenantLeMasqueDEchosFixes|string|Nom du fichier contenant le masque d'echos fixes|CCITT IA5|0|0|80|CCITT IA5|0|24
+055220|mfDureeUtiliseePourLeCalculDuprofilVerticalDeReflectivite|long|Duree utilisee pour le calcul duprofil vertical de reflectivite|Minute|0|-2048|12|Minute|0|3
+055221|mfPourcentageDImagesValidesNecessaireAuCalculDuProfilVerticalD|long|Pourcentage d'images valides necessaire au calcul du profil vertical de reflectivite|NUMERIC|0|0|8|NUMERIC|0|2
+055222|mfSeuilDeReflectiviteUtilisePourLeCalculDuChampDeDeplacement|long|Seuil de reflectivite utilise pour le calcul du champ de deplacement|dBZ|0|-64|7|dBZ|0|2
+055223|mfPourcentageMinimumEchosFixesPresentsEchosFixesAttendusPourVa|long|Pourcentage minimum (echos fixes presents/echos fixes attendus) pour valider l'image|NUMERIC|0|0|8|NUMERIC|0|2
+055224|mfFacteurDeCorrectionReflectiviteSolReflectiviteALAltitudeDeMe|double|Facteur de correction (reflectivite sol/reflectivite a l'altitude de mesure)|NUMERIC|2|0|16|NUMERIC|2|4
+055225|mfCorrectionDeReflectivite|double|Correction de reflectivite|dBZ|1|-64|12|dBZ|1|3
+055226|mfSignalisationDesValeursModifiees|table|Signalisation des valeurs modifiees|CODE TABLE|0|0|3|CODE TABLE|0|1
+055227|mfValeurDeSignalisationDesPixelsModifiees|long|Valeur de signalisation des pixels modifiees|NUMERIC|0|0|16|NUMERIC|0|4
+055228|mfBitDeSignalisationDesPixelsModifiees|long|Bit de signalisation des pixels modifiees|NUMERIC|0|0|5|NUMERIC|0|1
+055229|mfFacteurDeLaLoiExprimantAAttenuationEnFonctionDeZReflectivite|double|Facteur de la loi exprimant A (attenuation) en fonction de Z (reflectivite)|NUMERIC|7|0|10|NUMERIC|7|3
+055230|mfExposantDeLaLoiExprimantAAttenuationEnFonctionDeZReflectivit|double|Exposant de la loi exprimant A (attenuation) en fonction de Z (reflectivite)|NUMERIC|2|0|8|NUMERIC|2|2
+055231|mfNombreDImagesCumuleesLorsDeLaConstitutionDuMasqueDEchosFixes|long|Nombre d'images cumulees lors de la constitution du masque d'echos fixes|NUMERIC|0|0|16|NUMERIC|0|4
+055232|mfModeDeConstitutionDuMasqueDEchosFixes|table|Mode de constitution du masque d'echos fixes|CODE TABLE|0|0|3|CODE TABLE|0|1
+055233|mfLongueurDeLaPorteDistanceApresIntegration|long|Longueur de la porte distance apres integration|m|0|0|16|m|0|4
