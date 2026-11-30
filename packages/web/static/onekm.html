@@ -319,7 +319,7 @@ function drawHourScores(h) {
     <p class="small muted">Useful mark this hour: ${fmt(u)}. Radar usable on ${Math.round(100 * h.valid_fraction)}% of the map.</p>`;
 }
 function drawLead(a) {
-  const leads = Object.keys(Object.values(a.models).map(m => m.leads).find(l => Object.keys(l).length) || {});
+  const leads = [...new Set(Object.values(a.models).flatMap(m => Object.keys(m.leads)))].sort();   // day 1 first
   if (!S.lead || !leads.includes(S.lead)) S.lead = leads[0] || null;
   seg($("#lead"), leads.map(l => [l, l]), S.lead, (k) => { S.lead = k; drawLead(a); });
   drawFss(a); drawHeight(a); drawDiurnal(a);
