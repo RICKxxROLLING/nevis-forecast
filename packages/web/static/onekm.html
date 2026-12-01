@@ -98,6 +98,12 @@ table.data td.n, table.data th.n { text-align: right; }
     <div class="prog" id="progress"></div>
   </section>
 
+  <section class="card" id="gauge-card" hidden>
+    <h2>Radar against the Nevis rain gauges</h2>
+    <p class="sub small">Can the radar be trusted over Nevis? Every hour, the radar's square over each home weather station is compared with what that station's gauge caught. "Nearby" is the wettest radar square within about 1 km. If the radar sees much less than the gauges, the map scores above are too hard on the model over land.</p>
+    <div id="gauges"></div>
+  </section>
+
   <section class="card">
     <h2>Forecast against radar, hour by hour</h2>
     <p class="sub small">Each square is about 1 km. <strong>Green</strong>: both had rain (hit). <strong>Orange</strong>: the radar saw rain the model missed. <strong>Purple</strong>: the model rained where the radar saw none (false alarm). The first 6 hours of each run are its spin-up and aren't scored.</p>
@@ -197,7 +203,7 @@ function drawArea() {
   $("#area-note").textContent = a.note;
   const models = Object.entries(a.models);
   if (!S.model || !a.models[S.model]) S.model = (models.find(([, m]) => m.cycles.length) || models[0])[0];
-  drawProgress(a); drawModelPicker(a); drawLead(a); drawNights(a);
+  drawProgress(a); drawGauges(); drawModelPicker(a); drawLead(a); drawNights(a);
 }
 function drawProgress(a) {
   $("#progress").innerHTML = Object.entries(a.models).map(([k, m]) => {
@@ -210,6 +216,25 @@ function drawProgress(a) {
       <div class="k"><span>Hours scored (day 1)</span><span>${p.hours}</span></div>
       <div class="k"><span>Runs stored</span><span>${m.cycles.length}</span></div></div>`;
   }).join("");
+}
+function drawGauges() {
+  const card = $("#gauge-card"), G = S.sum.gauges;
+  card.hidden = S.area !== "nevis" || !G;
+  if (card.hidden) return;
+  if (G.error) { $("#gauges").innerHTML = `<p class="small muted">Gauge check failed: ${esc(G.error)}</p>`; return; }
+  const ratioCell = (v) => v == null ? "—" : `${Math.round(v * 100)}% ${badge(ratioLevel(v), "")}`;
+  const a = G.all;
+  const verdict = !a.gauge_wet_hours ? badge("none", "No rainy gauge hours yet")
+    : a.gauge_wet_hours < 20 ? badge("warning", `Too few to judge: ${a.gauge_wet_hours} rainy gauge hour${a.gauge_wet_hours === 1 ? "" : "s"} (need about 20)`)
+    : badge(ratioLevel(a.radar_near_over_gauge), `The radar sees about ${Math.round(100 * (a.radar_near_over_gauge || 0))}% of the gauges' rain`);
+  const row = (name, x) => `<tr><td>${esc(name)}</td><td class="n">${x.pairs}</td><td class="n">${x.gauge_wet_hours}</td><td class="n">${fmt(x.gauge_mm, 1)}</td><td class="n">${fmt(x.radar_mm, 1)}</td><td class="n">${fmt(x.radar_near_mm, 1)}</td><td class="n">${ratioCell(x.radar_near_over_gauge)}</td><td class="n">${x.caught_fraction == null ? "—" : Math.round(100 * x.caught_fraction) + "%"}</td><td class="n">${fmt(x.peak_mm, 1)}</td></tr>`;
+  $("#gauges").innerHTML = `<p style="margin:0 0 8px">${verdict}</p><div class="wrap"><table class="data"><thead><tr><th>Station</th><th class="n">Hours</th><th class="n">Rainy (gauge)</th><th class="n">Gauge mm</th><th class="n">Radar mm</th><th class="n">Radar nearby mm</th><th class="n">Radar ÷ gauge</th><th class="n">Rainy hours radar caught</th><th class="n">PEAK mm</th></tr></thead><tbody>${
+    G.stations.map(x => row(x.station + (x.elevation_m != null ? ` (${Math.round(x.elevation_m)} m)` : ""), x)).join("") + row("All stations", a)
+  }</tbody></table></div>
+  <p class="small muted">Totals are over hours when the gauge or the radar had rain (≥ ${G.wet_mm} mm, one tip of a home gauge's bucket). "Caught" = the radar showed at least 0.1 mm nearby in an hour the gauge had rain. PEAK = our 1 km model at the gauge, from the run available before the hour. Since ${esc(localTime(G.since))}.</p>
+  ${G.recent.length ? `<details><summary class="small">Rainy hours, newest first</summary><div class="wrap"><table class="data"><thead><tr><th>Hour ending</th><th>Station</th><th class="n">Gauge</th><th class="n">Radar</th><th class="n">Nearby</th><th class="n">PEAK</th></tr></thead><tbody>${
+    G.recent.map(x => `<tr><td>${esc(localTime(x.t))}</td><td>${esc(x.station)}</td><td class="n">${fmt(x.gauge_mm, 2)}</td><td class="n">${fmt(x.radar_mm, 2)}</td><td class="n">${fmt(x.radar_near_mm, 2)}</td><td class="n">${fmt(x.peak_mm, 2)}</td></tr>`).join("")
+  }</tbody></table></div></details>` : ""}`;
 }
 function drawModelPicker(a) {
   seg($("#model"), Object.entries(a.models).map(([k, m]) => [k, m.label]), S.model, (k) => { S.model = k; S.cycle = null; drawModelPicker(a); });

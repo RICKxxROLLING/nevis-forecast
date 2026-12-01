@@ -91,3 +91,30 @@ def test_hour_detail_for_the_page(tmp_path):
     assert d["lead_h"] == 8 and d["valid_fraction"] > 0.9
     f = d["fss"]["0.5"]
     assert f["by_scale"]["1"] > 0.9 and f["hits"] > 0.85 * max(f["radar_px"], f["forecast_px"]) > 0
+
+
+def test_gauge_check_pairs_radar_with_each_gauge(tmp_path):
+    import pandas as pd
+
+    from nevis_forecast.verify import onekm
+    from test_antilles import S as SETTINGS
+
+    st = next(x for x in SETTINGS.stations if x.rain_key)
+    t1, t2 = T0 + timedelta(hours=1), T0 + timedelta(hours=2)
+    # Hour 1: a shower over the gauge, 1 mm per 5 min on radar; hour 2: dry.
+    archive(tmp_path, [t1], shower(st.latitude, st.longitude, mm5=0.1, r=0.03))
+    archive(tmp_path, [t2], lambda la, lo: np.zeros_like(la))
+
+    class DB:
+        def load_obs_hourly(self, key, start, end):
+            if key != st.rain_key:
+                return pd.DataFrame(columns=["hour_end", "value", "complete"])
+            return pd.DataFrame({"hour_end": [t1, t2], "value": [2.4, 0.0], "complete": [True, True]})
+
+    s = SETTINGS.model_copy(update={"stations": [st]})
+    g = onekm.gauge_check(s, DB(), spatial.RadarHours(tmp_path), [], T0 + timedelta(hours=3), 1)
+    a = g["all"]
+    assert a["pairs"] == 2 and a["gauge_wet_hours"] == 1 and a["caught_fraction"] == 1.0
+    assert a["gauge_mm"] == 2.4 and 1.1 < a["radar_near_mm"] < 1.3          # radar saw half the gauge's rain
+    assert 0.45 < a["radar_near_over_gauge"] < 0.55
+    assert g["recent"][0]["station"] == st.name and g["recent"][0]["gauge_mm"] == 2.4
