@@ -68,12 +68,14 @@ def _main(argv: list[str] | None = None) -> int:
     gr.add_argument("--frames", type=int, default=6)
     gr.add_argument("--out", required=True)
     wr = sub.add_parser("wrf", help="Phase 3 trial (in development): WRF 9/3/1 km on the PC")
-    wr.add_argument("action", choices=["plan", "namelists", "fetch", "run", "store"])
+    wr.add_argument("action", choices=["plan", "namelists", "fetch", "run", "store", "experiment", "experiments"])
     wr.add_argument("--wrf-config", help="default config/wrf.yaml")
     wr.add_argument("--cycle", help="cycle as YYYYMMDDHH (default: newest ready one)")
     wr.add_argument("--steps", help="comma-separated subset of: fetch,geogrid,ungrib,metgrid,real,wrf,post,store")
     wr.add_argument("--dry-run", action="store_true", help="print what would run")
     wr.add_argument("--lead", type=int, help="forecast length in hours (default from wrf.yaml; short for a benchmark)")
+    wr.add_argument("--name", help="experiment: which one (default: the next not yet run)")
+    wr.add_argument("--force", action="store_true", help="experiment: start even outside the daytime window")
     sub.add_parser("run", help="run the service: live ingest + scheduled jobs")
     w = sub.add_parser("web", help="serve the web page, JSON API and /health")
     w.add_argument("--host", help="default from settings (0.0.0.0)")
@@ -272,6 +274,8 @@ def _wrf(a, settings, secrets) -> int:
     from nevis_forecast.wrf import config as wcfg, namelist, runner
 
     cfg = wcfg.load(a.wrf_config)
+    if a.action in ("experiment", "experiments"):
+        return _wrf_experiment(a, cfg, settings, secrets)
     if a.lead:
         cfg = cfg.model_copy(update={"run": cfg.run.model_copy(update={"lead_hours": a.lead})})
     cycle = (datetime.strptime(a.cycle, "%Y%m%d%H").replace(tzinfo=UTC) if a.cycle
@@ -354,4 +358,53 @@ def _wrf(a, settings, secrets) -> int:
     if a.dry_run:
         print("\n".join(r.commands))
     print(json.dumps({k: rec[k] for k in ("status", "compute_seconds", "limit_seconds", "within_limit")}))
+    return 0 if rec["status"] == "ok" else 1
+
+
+def _wrf_experiment(a, base, settings, secrets) -> int:
+    """Physics screen: one past night with one change, by day; only its maps
+    are stored (exp:<name>:<model> in wrf_verify_field)."""
+    from datetime import UTC, datetime
+
+    from nevis_forecast.wrf import experiments as wx, post as wpost, runner
+
+    spec = wx.load()
+    if a.action == "experiments":
+        for row in wx.table(base, spec):
+            print(f"{row['name']:22s} {row['cycle']}  {row['status'] or 'not run'}")
+        return 0
+    if a.name and a.cycle:
+        name, cycle = a.name, a.cycle
+    else:
+        nxt = wx.next_pending(base, spec)
+        if nxt is None:
+            print("every experiment has run")
+            return 0
+        name, cycle = nxt
+    now = datetime.now(UTC)
+    if not a.force and not a.dry_run and not wx.can_start(now, spec, name):
+        print(f"not starting {name} {cycle}: it would not finish before {spec.get('finish_by_utc')} UTC")
+        return 3
+    cfg = wx.configure(base, spec, name)
+    cyc = datetime.strptime(cycle, "%Y%m%d%H").replace(tzinfo=UTC)
+    r = runner.Runner(cfg, cyc, dry_run=a.dry_run)
+    lat, lon = settings.site.latitude, settings.site.longitude
+    db = None if a.dry_run or not secrets.nevis_dsn else _db(secrets)
+
+    def store(run_dir):
+        if db is not None:
+            db.insert_wrf_verify_field(wpost.field_row(run_dir / "fields.npz", cyc, utcnow(),
+                                                       wx.model_name(name, cfg.store.model), {"experiment": name}))
+
+    def store_extra(npz, model, detail):
+        if db is not None:
+            db.insert_wrf_verify_field(wpost.field_row(npz, cyc, utcnow(), wx.model_name(name, model),
+                                                       {**detail, "experiment": name}))
+
+    steps = ["fetch", "geogrid", "ungrib", "metgrid", "real", "wrf", "post", "store", "downscale"]
+    print(f"experiment {name} on {cycle}, lead {cfg.run.lead_hours} h, in {cfg.work_dir}")
+    rec = r.run(lat, lon, steps=steps, store=store, store_extra=store_extra)
+    if a.dry_run:
+        print(chr(10).join(r.commands))
+    print(json.dumps({k: rec.get(k) for k in ("status", "compute_seconds", "downscale")}, default=str))
     return 0 if rec["status"] == "ok" else 1

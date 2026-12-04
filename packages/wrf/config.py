@@ -72,6 +72,11 @@ class Run(BaseModel):
     # plus at most max_runs_gb of runs).
     keep_runs: int = Field(default=7, ge=1)
     max_runs_gb: float = Field(default=15, gt=0)
+    # Each cycle's GFS boundary files (~60 MB, already cut to the domain) are
+    # kept here, outside the run folders, so past nights can be re-run with
+    # other settings after NOAA has rolled them off (~10 days).
+    gfs_archive_dir: str = "~/nevis-wrf/gfs-archive"
+    gfs_archive_days: int = Field(default=120, ge=0)
 
 
 class MapView(BaseModel):
@@ -129,6 +134,10 @@ class WrfConfig(BaseModel):
     run: Run = Field(default_factory=Run)
     store: Store = Field(default_factory=Store)
     downscale: list[Downscale] = []
+    # Extra namelist.input entries: {group: {key: value}}. A list gives one
+    # value per main domain (9, 3, 1 km); a grid made from them (ndown, the
+    # downscale) takes the value of the main domain with its grid spacing.
+    namelist: dict[str, dict] = {}
 
     @model_validator(mode="after")
     def _nests(self) -> "WrfConfig":

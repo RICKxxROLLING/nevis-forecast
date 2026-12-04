@@ -5,9 +5,12 @@
 # scores. That is 23:15 at Beach in winter, 00:15 in summer.
 # Only while this user is signed in (so no password is stored); wakes the PC
 # if wake timers are allowed; starts late if the PC was off at the time.
-param([string]$AtUtc = '04:15')
+param([string]$AtUtc = '04:15', [switch]$Experiments)
+# -Experiments: the daytime physics screen instead (14:15 UTC, scripts/wrf-experiments.ps1).
+if ($Experiments -and $AtUtc -eq '04:15') { $AtUtc = '14:15' }
 
-$script = Join-Path $PSScriptRoot 'wrf-nightly.ps1'
+$script = Join-Path $PSScriptRoot ($(if ($Experiments) { 'wrf-experiments.ps1' } else { 'wrf-nightly.ps1' }))
+$name = $(if ($Experiments) { 'Nevis WRF experiments' } else { 'Nevis WRF nightly' })
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' `
     -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$script`""
 $trigger = New-ScheduledTaskTrigger -Daily -At '00:00'
@@ -16,6 +19,6 @@ $trigger.StartBoundary = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd') + "
 $settings = New-ScheduledTaskSettingsSet -WakeToRun -StartWhenAvailable -AllowStartIfOnBatteries `
     -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 14) -MultipleInstances IgnoreNew
 $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
-Register-ScheduledTask -TaskName 'Nevis WRF nightly' -TaskPath '\Nevis\' -Action $action -Trigger $trigger `
+Register-ScheduledTask -TaskName $name -TaskPath '\Nevis\' -Action $action -Trigger $trigger `
     -Settings $settings -Principal $principal `
-    -Description 'Phase 3 trial: WRF 9/3/1 km for Nevis, stored into the Unraid database (docs/PHASE3-WRF.md)' -Force
+    -Description $(if ($Experiments) { 'PEAK physics screen: past nights re-run with one change, by day (docs/PHASE3-WRF.md)' } else { 'Phase 3 trial: WRF 9/3/1 km for Nevis, stored into the Unraid database (docs/PHASE3-WRF.md)' }) -Force

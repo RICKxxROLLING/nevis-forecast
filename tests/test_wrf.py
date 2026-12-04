@@ -488,3 +488,45 @@ def test_the_3km_rain_over_guadeloupe_is_kept_and_stored_first(cfg, tmp_path):
     assert stored == [("parent_fields.npz", "wrf_3km_gp", "d02 over guadeloupe-1km")]
     with np.load(r.downscale_dir(ds) / "parent_fields.npz") as z:
         assert z["rain_u8"].shape[0] == 2
+
+
+def test_namelist_overrides_follow_the_grid_spacing(cfg):
+    c = cfg.model_copy(update={"namelist": {"physics": {"bl_mynn_edmf": [1, 1, 0], "cu_physics": [1, 3, 0]},
+                                            "dynamics": {"epssm": 0.2}}})
+    main = namelist.wrf_input(c, place(c), CYCLE, 34, 4)
+    assert "bl_mynn_edmf                 = 1, 1, 0," in main and "cu_physics                   = 1, 3, 0," in main
+    assert "epssm                        = 0.2," in main
+    gl = place(c.downscale_layout_config(c.downscale[0]))
+    nd = namelist.ndown_input(c, place(c).domains[1], gl.domains[-1], CYCLE, 34, 4)
+    assert "bl_mynn_edmf                 = 1, 0," in nd and "cu_physics                   = 3, 0," in nd
+    one = namelist.downscaled_input(c, place(c).domains[1], gl.domains[-1], CYCLE, 34, 4)
+    assert "bl_mynn_edmf                 = 0," in one
+
+
+def test_experiments_configure_schedule_and_never_touch_the_nightly_folders(cfg):
+    from nevis_forecast.wrf import experiments as wx
+    spec = wx.load()
+    names = list(spec["experiments"])
+    assert len(names) >= 4 and spec["lead_hours"] == 24
+    a = wx.configure(cfg, spec, names[0])
+    assert a.run.lead_hours == 24 and a.work_dir.endswith(names[0]) and a.work_dir != cfg.work_dir
+    assert a.namelist["physics"]["bl_mynn_edmf"] == [1, 1, 0] and cfg.namelist == {}
+    d = wx.configure(cfg, spec, "D_more_levels")
+    assert d.run.e_vert == 60 and cfg.run.e_vert == 45
+    assert wx.next_pending(cfg, spec) == (names[0], spec["cycles"][0])
+    t = lambda h, m=0: datetime(2026, 12, 5, h, m, tzinfo=UTC)
+    assert wx.can_start(t(14, 30), spec) and wx.can_start(t(23, 0), spec)
+    assert not wx.can_start(t(23, 30), spec)            # 4.5 h would end after 03:45
+    assert not wx.can_start(t(8), spec)                 # the nightly run's hours
+    assert not wx.can_start(t(22, 30), spec, "D_more_levels")   # 5.8 h
+    assert wx.model_name("B_gf_3km", "wrf_1km_gp") == "exp:B_gf_3km:wrf_1km_gp"
+
+
+def test_gfs_files_are_archived_and_old_cycles_dropped(tmp_path):
+    root = tmp_path / "arch"
+    (root / "2026070100").mkdir(parents=True)
+    f = tmp_path / "gfs.t00z.pgrb2.0p25.f000"
+    f.write_bytes(b"GRIB" + b"x" * 100 + b"7777")
+    runner.archive_gfs([f], root / "2026120100", root, 120, datetime(2026, 12, 4, tzinfo=UTC))
+    assert (root / "2026120100" / f.name).read_bytes() == f.read_bytes()
+    assert not (root / "2026070100").exists()

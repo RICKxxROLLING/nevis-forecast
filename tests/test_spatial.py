@@ -118,3 +118,40 @@ def test_gauge_check_pairs_radar_with_each_gauge(tmp_path):
     assert a["gauge_mm"] == 2.4 and 1.1 < a["radar_near_mm"] < 1.3          # radar saw half the gauge's rain
     assert 0.45 < a["radar_near_over_gauge"] < 0.55
     assert g["recent"][0]["station"] == st.name and g["recent"][0]["gauge_mm"] == 2.4
+
+
+def test_screen_scores_each_experiment_beside_the_nightly_run(tmp_path):
+    from nevis_forecast.verify import screen
+    from nevis_forecast.wrf.post import field_row, save_fields
+    from test_antilles import S as SETTINGS
+
+    hours = [T0 + timedelta(hours=h) for h in range(7, 13)]
+    archive(tmp_path / "radar", hours, shower(17.15, -62.58))
+
+    def row(model, rain_fn):
+        f = field(rain_fn, hours=12)
+        npz = tmp_path / f"{model.replace(':', '_')}.npz"
+        save_fields({"valid_end": f.valid_end, "rain_mm": f.rain, "terrain_m": f.terrain, "land": f.land,
+                     "bounds": f.bounds, "step_deg": f.step}, npz)
+        return field_row(npz, T0, T0, model)
+
+    rows = [row("wrf_1km_gp", lambda la, lo: shower(17.15, -62.58)(la, lo) * 0.3),     # nightly: too dry
+            row("exp:B_gf_3km:wrf_1km_gp", shower(17.15, -62.58))]                    # experiment: right
+
+    class DB:
+        def wrf_verify_fields_since(self, since):
+            return rows
+
+        def wrf_fields_since(self, since):
+            return []
+
+        def load_obs_hourly(self, *a):
+            return pd.DataFrame(columns=["hour_end", "value", "complete"])
+
+    import pandas as pd
+    out = screen.evaluate(SETTINGS, DB(), spatial.RadarHours(tmp_path / "radar"), T0 + timedelta(days=1),
+                          T0 - timedelta(days=1))
+    by = {r["name"]: r for r in out["rows"]}
+    assert list(by) == ["control", "B_gf_3km"]
+    assert by["control"]["wrf_1km_gp"]["rain_ratio"] < 0.4 < 0.8 < by["B_gf_3km"]["wrf_1km_gp"]["rain_ratio"]
+    assert by["B_gf_3km"]["wrf_1km_gp"]["hours"] == by["control"]["wrf_1km_gp"]["hours"] == 6

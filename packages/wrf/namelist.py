@@ -98,7 +98,25 @@ def wrf_input(cfg: WrfConfig, layout: Layout, cycle: datetime, metgrid_levels: i
     groups = _wrf_groups(cfg, d, n, cycle, end, ph, per, interval, metgrid_levels, soil_levels)
     if time_control_extra:
         groups["time_control"].update(time_control_extra)
+    apply_overrides(groups, cfg, d)
     return render(groups)
+
+
+def apply_overrides(groups: dict, cfg: WrfConfig, d: list[Placed]) -> None:
+    """cfg.namelist on top of the generated namelist (physics experiments).
+    Per-domain lists are matched to the rendered grids by grid spacing."""
+    main_dx = [x.dx_km for x in cfg.domains]
+    for g, items in cfg.namelist.items():
+        grp = groups.setdefault(g, {})
+        for k, v in items.items():
+            if isinstance(v, (list, tuple)):
+                vals = []
+                for x in d:
+                    i = next((j for j, dx in enumerate(main_dx) if abs(dx - x.spec.dx_km) < 1e-9), len(v) - 1)
+                    vals.append(v[min(i, len(v) - 1)])
+                grp[k] = vals
+            else:
+                grp[k] = v
 
 
 def renumber(domains: list[Placed]) -> list[Placed]:

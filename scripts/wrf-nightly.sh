@@ -20,8 +20,10 @@ fi
 LOG="$LOGS/$CYCLE.log"
 
 exec 9>"$LOGS/.lock"
-if ! flock -n 9; then
-    echo "$(date -Is) another run is still going; skipping $CYCLE" >> "$LOGS/skipped.log"
+# A daytime physics experiment should be done by 03:45 UTC; if one overruns,
+# wait for it (up to 2 h) rather than lose the night.
+if ! flock -w 7200 9; then
+    echo "$(date -Is) the PC was busy for 2 h; skipping $CYCLE" >> "$LOGS/skipped.log"
     exit 0
 fi
 

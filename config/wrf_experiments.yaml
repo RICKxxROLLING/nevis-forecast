@@ -1,0 +1,47 @@
+# PEAK physics screen (2026-12-04): why is the 1 km model too dry?
+#
+# Each experiment re-runs past nights with ONE change from config/wrf.yaml,
+# in its own folder (work_dir/<name>), during the day only (never over the
+# 04:15 UTC nightly run). Nothing goes into the forecast or its scores: the
+# maps are stored as `exp:<name>:<model>` in wrf_verify_field, and the
+# Nevis service scores them against the Guadeloupe radar and the Nevis
+# gauges beside the nightly run's own maps for the same hours (/1km).
+#
+# Findings that led here (docs/PHASE3-WRF.md, "Why PEAK is dry"):
+#   - the first 6 h are near rainless (cold start);
+#   - over Guadeloupe's sea the 1 km grid makes 25–40 % less rain than its
+#     own 3 km parent, which is itself 0.6–0.97 of the radar;
+#   - high ground is fine (1.45 × radar above 1000 m).
+
+lead_hours: 24
+cycles: ["2026120100", "2026120200"]
+work_dir: ~/nevis-wrf/experiments
+# A run is only started if it should finish this long before 04:15 UTC.
+finish_by_utc: "03:45"
+expected_hours: 4.5
+
+experiments:
+  A_edmf_off_1km:
+    about: >-
+      MYNN's shallow-cloud mass flux (EDMF) off on the 1 km grid only: its
+      non-raining subgrid clouds may be taking moisture from the showers the
+      grid itself would make.
+    namelist: {physics: {bl_mynn_edmf: [1, 1, 0]}}
+  B_gf_3km:
+    about: >-
+      Grell–Freitas, a cumulus scheme built for 3 km grids (scale-aware), on
+      the 3 km grid: showers too small to resolve there, so the air flowing
+      into the 1 km grid carries them.
+    namelist: {physics: {cu_physics: [1, 3, 0]}}
+  C_thompson_aerosol:
+    about: >-
+      Thompson's aerosol-aware version (with its default maritime aerosol):
+      cloud droplets set by the air rather than a fixed count, which changes
+      how easily shallow clouds rain.
+    namelist: {physics: {mp_physics: [28, 28, 28]}}
+  D_more_levels:
+    about: >-
+      60 vertical levels instead of 45: finer layers below the trade
+      inversion (~2 km), where the showers live. A third more work per step.
+    run: {e_vert: 60}
+    hours: 5.8

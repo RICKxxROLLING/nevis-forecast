@@ -168,6 +168,13 @@ def run(settings: Settings, db, now: datetime | None = None, days: int = DAYS) -
     except Exception as e:                       # the map scores still stand
         log.exception("gauge check failed")
         gauges = {"error": str(e)}
+    try:
+        from . import screen
+
+        screen_res = screen.evaluate(settings, db, radar_hours(settings), now, now - timedelta(days=days))
+    except Exception as e:
+        log.exception("physics screen scoring failed")
+        screen_res = {"error": str(e)}
     areas = {}
     for key, meta in AREAS.items():
         models = {}
@@ -186,7 +193,7 @@ def run(settings: Settings, db, now: datetime | None = None, days: int = DAYS) -
     out = {"generated_at": now.isoformat(), "days": days, "thresholds_mm": list(spatial.THRESHOLDS_MM),
            "scales_km": list(spatial.SCALES_KM), "spinup_h": spatial.SPINUP_H, "areas": areas,
            "radar": {"min_quality": 40, "source": "Météo-France Antilles mosaic (Le Moule, Diamant), 5-min, 500 m"},
-           "gauges": gauges}
+           "gauges": gauges, "screen": screen_res}
     path, _ = paths(settings)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")

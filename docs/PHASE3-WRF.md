@@ -173,6 +173,45 @@ never waits for it.
 - **Not built yet:** scoring it against the archived radar (`/data/mfradar`)
   and Guadeloupe's gauges.
 
+## Why PEAK is dry (investigated 2026-12-04)
+
+After 10 days PEAK forecast only 44 % of the gauge's day-ahead rain, while
+its own parent GFS forecast 142 %. Measured on the stored maps:
+
+- **The first 6 h are almost rainless.** Over Guadeloupe the model averaged
+  0.01 mm/h against the radar's 0.15. That's the cold start: GFS gives no
+  cloud or rain to start from. The scores already skip it.
+- **The 1 km grid is drier than its own 3 km parent.** Over Guadeloupe's sea
+  the 1 km rain is 0.4–0.7 of the radar, the 3 km 0.6–0.97. Suspect: MYNN's
+  shallow-cloud mass flux (EDMF), whose non-raining subgrid clouds take
+  moisture from the showers the grid would resolve.
+- **The 3 km parent is a little dry too.** It has no cumulus scheme, and
+  trade-wind showers (~1 km across) are too small to resolve at 3 km.
+- **The edge matters only a little.** Within ~13 km of the 1 km grid's east
+  edge the ratio is 0.42; further in, ~0.7.
+- **High ground is fine.** Above 1000 m the model rains 1.45 times the radar.
+
+**The screen** (`config/wrf_experiments.yaml`) re-runs 1 and 2 Dec for 24 h
+with one change each:
+- A: EDMF off on the 1 km grid;
+- B: Grell–Freitas cumulus on the 3 km grid;
+- C: Thompson aerosol-aware;
+- D: 60 vertical levels.
+
+It runs by day on the PC (`scripts/wrf-experiments.sh`, task "Nevis WRF
+experiments", 14:15 UTC) in `~/nevis-wrf/experiments/<name>`. It shares the
+nightly run's lock and starts a run only if it should finish by 03:45 UTC.
+The nightly run now waits up to 2 h for that lock instead of skipping a night.
+
+Its maps are stored as `exp:<name>:<model>` in `wrf_verify_field`. The
+hourly scoring job compares them with the nightly maps for the same hours:
+Guadeloupe against the radar, Nevis against the gauges. The results are in
+"Physics tests" on /1km. `nevis wrf experiments` lists their status.
+
+The nightly run also keeps its GFS boundary files in
+`~/nevis-wrf/gfs-archive` (120 days, ~60 MB a night), so any past night can
+be re-run.
+
 ## Milestones
 
 1. Image builds; `geogrid.exe`, `ungrib.exe`, `metgrid.exe`, `real.exe`,

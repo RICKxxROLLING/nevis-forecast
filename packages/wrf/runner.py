@@ -26,6 +26,7 @@ import json
 import logging
 import os
 import shlex
+import shutil
 import subprocess
 import time
 from datetime import UTC, datetime, timedelta
@@ -102,7 +103,16 @@ class Runner:
             self.commands.append(f"fetch GFS {self.cycle:%Y%m%d %H}Z f000-f{self.cfg.run.lead_hours:03d} "
                                  f"every {self.cfg.gfs.interval_hours} h, box {self.layout.bounds()}")
             return
-        gfs.fetch(self.cfg.gfs, self.cycle, self.cfg.run.lead_hours, self.layout.bounds(), self.run_dir / "gfs")
+        dest = self.run_dir / "gfs"
+        arch = Path(self.cfg.run.gfs_archive_dir).expanduser() / f"{self.cycle:%Y%m%d%H}"
+        if arch.is_dir():                        # a re-run of a past night: its own boundary files
+            dest.mkdir(parents=True, exist_ok=True)
+            for f in arch.iterdir():
+                if gfs.is_whole_grib(f) and not (dest / f.name).exists():
+                    shutil.copy2(f, dest / f.name)
+        files = gfs.fetch(self.cfg.gfs, self.cycle, self.cfg.run.lead_hours, self.layout.bounds(), dest)
+        archive_gfs(files, arch, Path(self.cfg.run.gfs_archive_dir).expanduser(), self.cfg.run.gfs_archive_days,
+                    self.clock())
 
     def _write_wps(self, where: Path) -> None:
         text = namelist.wps(self.cfg, self.layout, self.cycle, self.cpath(self.static))
@@ -354,6 +364,24 @@ class Runner:
     def _save(self, rec: dict) -> None:
         if not self.dry_run:
             self.log_path.write_text(json.dumps(rec, indent=1), encoding="utf-8")
+
+
+def archive_gfs(files: list[Path], arch: Path, root: Path, keep_days: int, now: datetime) -> None:
+    """Keep this cycle's boundary files; drop cycles older than keep_days.
+    Never fails the run: the archive is a convenience."""
+    if keep_days <= 0:
+        return
+    try:
+        arch.mkdir(parents=True, exist_ok=True)
+        for f in files:
+            if not (arch / f.name).exists():
+                shutil.copy2(f, arch / f.name)
+        cutoff = (now - timedelta(days=keep_days)).strftime("%Y%m%d%H")
+        for d in root.iterdir():
+            if d.is_dir() and d.name.isdigit() and len(d.name) == 10 and d.name < cutoff:
+                shutil.rmtree(d, ignore_errors=True)
+    except OSError as e:
+        log.warning("GFS archive: %s", e)
 
 
 def prune(run_dir: Path) -> int:

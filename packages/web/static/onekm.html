@@ -149,6 +149,12 @@ table.data td.n, table.data th.n { text-align: right; }
     <div class="wrap" id="diurnal"></div>
   </section>
 
+  <section class="card" id="screen-card" hidden>
+    <h2>Physics tests: why is PEAK dry?</h2>
+    <p class="sub small">Past nights re-run on the PC by day, each with one change to the model's physics, scored against the same radar and gauges as the nightly run ("now") on the same nights and hours (6–24 h after the start). Rain ÷ truth nearer 1 and higher skill are better; green beats the nightly run, red is worse. Two nights each: a screen to find what's worth trying, not a verdict.</p>
+    <div class="wrap" id="screen"></div>
+  </section>
+
   <section class="card small">
     <h2>About this check</h2>
     <div class="kv">
@@ -203,7 +209,7 @@ function drawArea() {
   $("#area-note").textContent = a.note;
   const models = Object.entries(a.models);
   if (!S.model || !a.models[S.model]) S.model = (models.find(([, m]) => m.cycles.length) || models[0])[0];
-  drawProgress(a); drawGauges(); drawModelPicker(a); drawLead(a); drawNights(a);
+  drawProgress(a); drawGauges(); drawScreen(); drawModelPicker(a); drawLead(a); drawNights(a);
 }
 function drawProgress(a) {
   $("#progress").innerHTML = Object.entries(a.models).map(([k, m]) => {
@@ -216,6 +222,28 @@ function drawProgress(a) {
       <div class="k"><span>Hours scored (day 1)</span><span>${p.hours}</span></div>
       <div class="k"><span>Runs stored</span><span>${m.cycles.length}</span></div></div>`;
   }).join("");
+}
+function drawScreen() {
+  const card = $("#screen-card"), X = S.sum.screen;
+  card.hidden = !X || (!X.rows && !X.error);
+  if (card.hidden) return;
+  if (X.error) { $("#screen").innerHTML = `<p class="small muted">Scoring failed: ${esc(X.error)}</p>`; return; }
+  const ctl = X.rows.find(r => r.name === "control") || {};
+  const closer = (v, c) => v == null || c == null ? "none" : Math.abs(Math.log(v)) < Math.abs(Math.log(c)) - 0.05 ? "good" : Math.abs(Math.log(v)) > Math.abs(Math.log(c)) + 0.05 ? "critical" : "none";
+  const higher = (v, c) => v == null || c == null ? "none" : v > c + 0.01 ? "good" : v < c - 0.01 ? "critical" : "none";
+  const cell = (v, lvl, d = 2) => `<td class="n">${fmt(v, d)} ${lvl === "none" ? "" : badge(lvl, "")}</td>`;
+  const label = (n) => n === "control" ? "Nightly run now" : n.replace(/^[A-Z]_/, "").replace(/_/g, " ");
+  const rows = X.rows.map(r => {
+    const g = r.wrf_1km_gp || {}, t = r.wrf_3km_gp || {}, nv = r.nevis_gauges || {};
+    const c1 = ctl.wrf_1km_gp || {}, c3 = ctl.wrf_3km_gp || {}, cn = ctl.nevis_gauges || {};
+    const me = r.name === "control";
+    return `<tr><td title="${esc((X.about || {})[r.name] || "")}"><strong>${esc(label(r.name))}</strong><br><span class="muted small">${esc((r.cycles || []).join(", "))}</span></td>
+      ${cell(g.rain_ratio, me ? "none" : closer(g.rain_ratio, c1.rain_ratio))}${cell(g.sea_ratio, me ? "none" : closer(g.sea_ratio, c1.sea_ratio))}${cell(g.land_ratio, me ? "none" : closer(g.land_ratio, c1.land_ratio))}
+      ${cell(g.fss_21, me ? "none" : higher(g.fss_21, c1.fss_21))}${cell(t.rain_ratio, me ? "none" : closer(t.rain_ratio, c3.rain_ratio))}
+      ${cell(nv.ratio, me ? "none" : closer(nv.ratio, cn.ratio))}<td class="n">${nv.caught_fraction == null ? "—" : Math.round(100 * nv.caught_fraction) + "%"}</td></tr>`;
+  }).join("");
+  $("#screen").innerHTML = `<table class="data"><thead><tr><th>Run</th><th class="n">Guadeloupe 1 km: rain ÷ radar</th><th class="n">… over sea</th><th class="n">… over land</th><th class="n">… skill 21 km</th><th class="n">Its 3 km: rain ÷ radar</th><th class="n">Nevis: rain ÷ gauges</th><th class="n">Rainy gauge hours caught</th></tr></thead><tbody>${rows}</tbody></table>
+    <p class="small muted">Hover a run's name for what it changes. "Now" is cut to the same hours as the tests. Skill: fractions skill score for rain over 0.5 mm in the hour.</p>`;
 }
 function drawGauges() {
   const card = $("#gauge-card"), G = S.sum.gauges;

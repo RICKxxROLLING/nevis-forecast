@@ -1,0 +1,93 @@
+"""Physics experiments: re-run past nights with one change, by day.
+
+Defined in config/wrf_experiments.yaml. Each experiment gets its own work
+folder (so the nightly run's folders, static fields and retention are never
+touched), reuses the archived GFS files, and stores only its maps, as
+`exp:<name>:<model>` in wrf_verify_field: never a forecast, never scored as
+one. The Nevis service compares them with the nightly run's own maps for the
+same hours (verify/screen.py).
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import yaml
+
+from .config import WrfConfig
+
+STORE_PREFIX = "exp"
+
+
+def default_path() -> Path:
+    return Path(__file__).resolve().parents[2] / "config" / "wrf_experiments.yaml"
+
+
+def load(path: str | Path | None = None) -> dict:
+    with Path(path or default_path()).open(encoding="utf-8") as fh:
+        spec = yaml.safe_load(fh) or {}
+    for name, e in spec.get("experiments", {}).items():
+        unknown = set(e) - {"about", "namelist", "run", "hours"}
+        if unknown:
+            raise ValueError(f"experiment {name}: unknown keys {sorted(unknown)}")
+    return spec
+
+
+def configure(base: WrfConfig, spec: dict, name: str) -> WrfConfig:
+    """The nightly config with this experiment's one change, its own work
+    folder and the screen's lead time."""
+    e = spec["experiments"][name]
+    nl = {g: dict(items) for g, items in base.namelist.items()}
+    for g, items in (e.get("namelist") or {}).items():
+        nl.setdefault(g, {}).update(items)
+    run = base.run.model_copy(update={**(e.get("run") or {}), "lead_hours": int(spec.get("lead_hours", 24)),
+                                      # Its own runs only: keep every one of them for the screen.
+                                      "keep_runs": 50, "max_runs_gb": 60})
+    work = str(Path(spec.get("work_dir", "~/nevis-wrf/experiments")).expanduser() / name)
+    return base.model_copy(update={"namelist": nl, "run": run, "work_dir": work})
+
+
+def model_name(name: str, model: str) -> str:
+    return f"{STORE_PREFIX}:{name}:{model}"
+
+
+def status(cfg: WrfConfig, cycle: str) -> str | None:
+    """ok / failed / running for an experiment run, or None if not started."""
+    log = Path(cfg.work_dir).expanduser() / "runs" / cycle / "run_log.json"
+    try:
+        return json.loads(log.read_text(encoding="utf-8")).get("status")
+    except (OSError, ValueError):
+        return None
+
+
+def table(base: WrfConfig, spec: dict) -> list[dict]:
+    out = []
+    for name in spec.get("experiments", {}):
+        cfg = configure(base, spec, name)
+        for c in spec.get("cycles", []):
+            out.append({"name": name, "cycle": c, "status": status(cfg, c)})
+    return out
+
+
+def next_pending(base: WrfConfig, spec: dict) -> tuple[str, str] | None:
+    """The next (experiment, cycle) never run. A failed one is not retried
+    automatically (it would fail the same way and use the day)."""
+    for row in table(base, spec):
+        if row["status"] is None:
+            return row["name"], row["cycle"]
+    return None
+
+
+def can_start(now: datetime, spec: dict, name: str | None = None) -> bool:
+    """Only if it should be done well before the nightly run at 04:15 UTC."""
+    hh, mm = (int(x) for x in str(spec.get("finish_by_utc", "03:45")).split(":"))
+    deadline = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+    if deadline <= now:
+        deadline += timedelta(days=1)
+    # The nightly run holds the PC from 04:15 to ~14:00 UTC; never start in it.
+    if 4 <= now.astimezone(UTC).hour < 13:
+        return False
+    hours = (spec.get("experiments", {}).get(name, {}) or {}).get("hours") if name else None
+    return now + timedelta(hours=float(hours or spec.get("expected_hours", 4.5))) <= deadline
