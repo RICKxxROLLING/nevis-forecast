@@ -17,7 +17,9 @@ dependencies = [
     "pandas>=2.2",
     "numpy>=2",
     "apscheduler>=3.10,<4",
-    "fastapi>=0.115,<0.165",   # 0.165 telemetry fails at start-up (get_logger)
+    "fastapi>=0.115,<0.163",
+    # 1.46 (2026-12) changed get_logger(); FastAPI's telemetry then fails on every request.
+    "opentelemetry-api<1.46",
     "uvicorn>=0.30",
     # Phase 1: GOES ingest and nowcast
     "h5py>=3.11",
