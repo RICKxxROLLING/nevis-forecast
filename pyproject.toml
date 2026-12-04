@@ -17,13 +17,13 @@ dependencies = [
     "pandas>=2.2",
     "numpy>=2",
     "apscheduler>=3.10,<4",
-    "fastapi>=0.115",
+    "fastapi>=0.115,<0.165",   # 0.165 telemetry fails at start-up (get_logger)
     "uvicorn>=0.30",
     # Phase 1: GOES ingest and nowcast
     "h5py>=3.11",
     "pyproj>=3.6",
     "scipy>=1.13",
-    "pysteps>=1.10",
+    "pysteps>=1.10,<2",   # 2.0 (2026-12) changed its return types: every nowcast broke
     "paho-mqtt>=2.1",
     # AROME-Antilles GRIB2 (ships its own ecCodes binary)
     "eccodes>=2.37",
