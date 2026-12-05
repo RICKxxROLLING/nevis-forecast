@@ -27,7 +27,7 @@ fi
         .venv/bin/nevis --config config/settings.yaml wrf experiment
         rc=$?
         [ $rc -eq 3 ] && { echo "out of time for today"; break; }
-        .venv/bin/nevis --config config/settings.yaml wrf experiments | grep -q "not run" || { echo "all done"; break; }
+        .venv/bin/nevis --config config/settings.yaml wrf experiments | grep -qE "not run|stalled" || { echo "all done"; break; }
     done
     .venv/bin/nevis --config config/settings.yaml wrf experiments
     du -sh ~/nevis-wrf/experiments 2>/dev/null

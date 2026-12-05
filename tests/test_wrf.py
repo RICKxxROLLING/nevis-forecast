@@ -530,3 +530,19 @@ def test_gfs_files_are_archived_and_old_cycles_dropped(tmp_path):
     runner.archive_gfs([f], root / "2026120100", root, 120, datetime(2026, 12, 4, tzinfo=UTC))
     assert (root / "2026120100" / f.name).read_bytes() == f.read_bytes()
     assert not (root / "2026070100").exists()
+
+
+def test_a_killed_experiment_is_run_again(cfg):
+    import json as _json
+    import os
+    from nevis_forecast.wrf import experiments as wx
+    spec = wx.load()
+    name, cyc = next(iter(spec["experiments"])), spec["cycles"][0]
+    c = wx.configure(cfg, spec, name)
+    run = Path(c.work_dir).expanduser() / "runs" / cyc
+    run.mkdir(parents=True)
+    (run / "run_log.json").write_text(_json.dumps({"status": "running"}))
+    assert wx.status(c, cyc) == "running"                      # just written: alive
+    old = datetime.now(UTC).timestamp() - 3600
+    os.utime(run / "run_log.json", (old, old))
+    assert wx.status(c, cyc) == "stalled" and wx.next_pending(cfg, spec) == (name, cyc)

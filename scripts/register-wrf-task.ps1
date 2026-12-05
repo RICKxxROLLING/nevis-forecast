@@ -11,8 +11,11 @@ if ($Experiments -and $AtUtc -eq '04:15') { $AtUtc = '14:15' }
 
 $script = Join-Path $PSScriptRoot ($(if ($Experiments) { 'wrf-experiments.ps1' } else { 'wrf-nightly.ps1' }))
 $name = $(if ($Experiments) { 'Nevis WRF experiments' } else { 'Nevis WRF nightly' })
-$action = New-ScheduledTaskAction -Execute 'powershell.exe' `
-    -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$script`""
+# Through a headless console: on Windows 11 with Windows Terminal as the
+# default terminal, -WindowStyle Hidden still opens a terminal window, and
+# closing that window kills the run (it did, 2026-12-04).
+$action = New-ScheduledTaskAction -Execute 'conhost.exe' `
+    -Argument "--headless powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$script`""
 $trigger = New-ScheduledTaskTrigger -Daily -At '00:00'
 # A trailing Z makes Task Scheduler hold the time in UTC ("synchronize across time zones").
 $trigger.StartBoundary = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd') + "T$($AtUtc):00Z"
