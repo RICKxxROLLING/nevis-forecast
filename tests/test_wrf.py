@@ -513,6 +513,7 @@ def test_experiments_configure_schedule_and_never_touch_the_nightly_folders(cfg)
     assert a.namelist["physics"]["bl_mynn_edmf"] == [1, 1, 0] and cfg.namelist == {}
     d = wx.configure(cfg, spec, "D_more_levels")
     assert d.run.e_vert == 60 and cfg.run.e_vert == 45
+    spec = {**spec, "work_dir": str(Path(cfg.work_dir).parent / "experiments")}
     assert wx.next_pending(cfg, spec) == (names[0], spec["cycles"][0])
     t = lambda h, m=0: datetime(2026, 12, 5, h, m, tzinfo=UTC)
     assert wx.can_start(t(14, 30), spec) and wx.can_start(t(23, 0), spec)
@@ -536,7 +537,7 @@ def test_a_killed_experiment_is_run_again(cfg):
     import json as _json
     import os
     from nevis_forecast.wrf import experiments as wx
-    spec = wx.load()
+    spec = {**wx.load(), "work_dir": str(Path(cfg.work_dir).parent / "experiments")}
     name, cyc = next(iter(spec["experiments"])), spec["cycles"][0]
     c = wx.configure(cfg, spec, name)
     run = Path(c.work_dir).expanduser() / "runs" / cyc
