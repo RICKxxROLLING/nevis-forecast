@@ -10,7 +10,7 @@ from __future__ import annotations
 import html
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -35,6 +35,58 @@ def with_trial_models(db, model_fc: dict[str, pd.DataFrame], variable: str, star
         fc = db.load_forecast_values(m, variable, start, end)
         if not fc.empty:
             out[m] = fc
+    return out
+
+
+PEAK_MODEL = "wrf_1km"
+
+
+def load_peak_fields(db, start: datetime, end: datetime) -> list:
+    """PEAK's hourly rain maps for runs issued in [start - 4 days, end), the
+    same span `load_forecast_values` reads."""
+    from . import spatial
+
+    try:
+        rows = db.wrf_fields_since(start - timedelta(days=5))
+    except Exception:                    # no map table (Beach, old database)
+        return []
+    lo = pd.Timestamp(start) - pd.Timedelta(days=4)
+    return [spatial.field_from_row("nevis", r) for r in rows
+            if r["model"] == PEAK_MODEL and lo <= pd.Timestamp(r["issued_at"]) < pd.Timestamp(end)]
+
+
+def peak_at_point(fields: list, lat: float, lon: float) -> pd.DataFrame:
+    """PEAK's rain at a point from its maps, shaped like `load_forecast_values`
+    (one run per map, issued when the house forecast was), so a station is
+    scored on PEAK's rain over that station, not over the house."""
+    from . import spatial
+
+    parts = []
+    for f in fields:
+        v = spatial.point_rain(f, lat, lon)
+        if v is None:
+            continue
+        parts.append(pd.DataFrame({"fetched_at": pd.Timestamp(f.issued_at),
+                                   "valid_time": pd.to_datetime(list(f.valid_end), utc=True),
+                                   "value": v.round(3)}))
+    if not parts:
+        return pd.DataFrame(columns=["fetched_at", "valid_time", "value"])
+    df = pd.concat(parts, ignore_index=True)
+    df["fetched_at"] = pd.to_datetime(df["fetched_at"], utc=True)
+    return df.sort_values(["fetched_at", "valid_time"], ignore_index=True)
+
+
+def at_station(model_fc: dict[str, pd.DataFrame], peak_fields: list, lat: float, lon: float) -> dict[str, pd.DataFrame]:
+    """The forecasts to score at a station. The global models are the house
+    point (their grid cells span all three gauges); PEAK's 1 km grid does
+    not, so it is read from its map at the station. With no maps PEAK is
+    left out there rather than scored on the house point."""
+    if PEAK_MODEL not in model_fc:
+        return model_fc
+    out = {k: v for k, v in model_fc.items() if k != PEAK_MODEL}
+    fc = peak_at_point(peak_fields, lat, lon)
+    if not fc.empty:
+        out[PEAK_MODEL] = fc
     return out
 
 
@@ -283,7 +335,17 @@ def run(settings: Settings, db: Database, start: datetime, end: datetime, out_di
                          "Antilles radar mosaic (Le Moule and Diamant, 500 m) alone, without the satellite or the "
                          "warm-shower layers. Nevis is 161 km from Le Moule (quality ~62 of 100). It is not published; "
                          "it would replace the satellite nowcast only if it beats it here.")
-        results = {w.name: score_window(hourly, model_fc, w, settings, nowcast, radar, hybrid)
+        # PEAK is scored on its rain over each gauge (from its 1 km map), not
+        # over the house: 1–6 km is several of its grid squares. The global
+        # models keep the house point; their cells span all three gauges.
+        peak_fields = load_peak_fields(db, start, end) if PEAK_MODEL in model_fc else []
+        scored = next((st for st in settings.stations if st.rain_key == rain_key), None)
+        main_fc = model_fc
+        if scored is not None and PEAK_MODEL in model_fc:
+            main_fc = at_station(model_fc, peak_fields, scored.latitude, scored.longitude)
+            notes.append(f"`wrf-home {PEAK_MODEL}` is scored on PEAK's rain over each gauge, read from its 0.01° rain map "
+                         f"({len(peak_fields)} maps in the period), not on its house point; the other models use the house point.")
+        results = {w.name: score_window(hourly, main_fc, w, settings, nowcast, radar, hybrid)
                    for w in settings.verification.windows}
         # Every other station with a rain gauge in HA gets its own tables:
         # how much the island's rain differs over a few km is itself evidence.
@@ -297,8 +359,9 @@ def run(settings: Settings, db: Database, start: datetime, end: datetime, out_di
             nc2 = load_nowcast(settings, db, start, end, None, st.name)
             rd2 = load_radar_nowcast(settings, db, start, end, st.name)
             hy2 = load_radar_nowcast(settings, db, start, end, st.name, HYBRID_VARIANT)
+            st_fc = at_station(model_fc, peak_fields, st.latitude, st.longitude)
             for w in settings.verification.windows:
-                results[f"{w.name} · at {st.name}"] = score_window(h2, model_fc, w, settings, nc2, rd2, hy2)
+                results[f"{w.name} · at {st.name}"] = score_window(h2, st_fc, w, settings, nc2, rd2, hy2)
         md = render_markdown(results, settings, start, end, notes)
         md += onekm_section(settings)
     path = None
