@@ -138,3 +138,63 @@ def test_new_entity_is_measured_from_its_first_reading():
     assert rep.entity_unavailable_fraction["new"] == 0 and rep.passed
     assert rep.entity_since["new"] == t0 + timedelta(hours=12)
     assert "new: since 2026-11-01 12:00" in rep.to_markdown()
+
+
+def _peak_field(cycle, rain):
+    from nevis_forecast.verify.spatial import FieldRun
+
+    hours, n, m = rain.shape
+    vt = [cycle + timedelta(hours=k + 1) for k in range(hours)]
+    return FieldRun("nevis", "wrf_1km", cycle, cycle + timedelta(hours=11), vt, rain.astype("float32"),
+                    np.zeros((n, m), "float32"), np.ones((n, m), bool),
+                    {"lat_min": 17.0, "lat_max": 17.2, "lon_min": -62.7, "lon_max": -62.5}, 0.01)
+
+
+def test_peak_point_rain_is_bilinear_and_none_off_the_map():
+    from nevis_forecast.verify.spatial import point_rain
+
+    # Rain rising west → east by 1 mm per column; rows identical.
+    rain = np.tile(np.arange(21, dtype="float32"), (2, 21, 1))
+    f = _peak_field(datetime(2026, 12, 1, tzinfo=UTC), rain)
+    assert point_rain(f, 17.1, -62.6)[0] == pytest.approx(10.0)
+    assert point_rain(f, 17.1, -62.655)[0] == pytest.approx(4.5)
+    assert point_rain(f, 17.2, -62.5)[1] == pytest.approx(20.0)        # the far corner is on the map
+    assert point_rain(f, 17.3, -62.6) is None
+
+
+def test_peak_is_scored_over_each_station_not_the_house():
+    from nevis_forecast.verify.report import at_station, peak_at_point
+
+    cyc = datetime(2026, 12, 1, tzinfo=UTC)
+    rain = np.zeros((30, 21, 21), "float32")
+    rain[:, :, 15:] = 2.0                                               # wet east of -62.55
+    fields = [_peak_field(cyc, rain), _peak_field(cyc + timedelta(days=1), rain)]
+    house = pd.DataFrame({"fetched_at": pd.Timestamp(cyc), "valid_time": pd.Timestamp(cyc), "value": [9.0]})
+    other = pd.DataFrame({"fetched_at": [], "valid_time": [], "value": []})
+    fc = {"wrf_1km": house, "ecmwf_ifs025": other}
+
+    east = at_station(fc, fields, 17.1, -62.52)
+    west = at_station(fc, fields, 17.1, -62.65)
+    assert east["ecmwf_ifs025"] is other                                # global models keep the house point
+    assert list(east["wrf_1km"].columns) == ["fetched_at", "valid_time", "value"]
+    assert len(east["wrf_1km"]) == 60 and (east["wrf_1km"]["value"] == 2.0).all()
+    assert (west["wrf_1km"]["value"] == 0.0).all()
+    # Issued when the house run was, so the same run is used at the same lead.
+    assert east["wrf_1km"]["fetched_at"].iloc[0] == pd.Timestamp(cyc + timedelta(hours=11))
+    # No maps: PEAK is left out at the station, never scored on the house point.
+    assert "wrf_1km" not in at_station(fc, [], 17.1, -62.52)
+    assert at_station({"ecmwf_ifs025": other}, fields, 17.1, -62.52) == {"ecmwf_ifs025": other}
+    assert peak_at_point(fields, 18.0, -62.6).empty
+
+
+def test_station_peak_series_scores_through_score_window():
+    from nevis_forecast.verify.report import at_station
+
+    cyc = T0.to_pydatetime() - timedelta(hours=12)
+    rain = np.zeros((24 * 6, 21, 21), "float32")
+    rain[1::2, :, 15:] = 1.0                                            # wet every other hour, east only
+    fc = at_station({"wrf_1km": pd.DataFrame()}, [_peak_field(cyc, rain)], 17.1, -62.52)
+    hr = hourly([0.0, 1.0] * 24 * 5)
+    rows = {r.forecast: r for r in score_window(hr, fc, Window(name="next_1h", start_h=0, length_h=1), S)}
+    r = rows["wrf-home wrf_1km"]
+    assert r.kind == "trial model" and r.s.n > 100 and r.s.csi == pytest.approx(1.0)

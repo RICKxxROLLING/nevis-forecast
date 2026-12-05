@@ -24,8 +24,8 @@ from nevis_forecast.nowcast.engine import window_stats
 from nevis_forecast.obs.ingest import catchment_missing_keys
 from nevis_forecast.obs.series import covered_seconds
 from nevis_forecast.timeutil import utcnow
-from nevis_forecast.verify.report import (TRIAL_MODELS, load_nowcast, load_radar_nowcast, score_window,
-                                          with_trial_models)
+from nevis_forecast.verify.report import (PEAK_MODEL, TRIAL_MODELS, at_station, load_nowcast, load_peak_fields,
+                                          load_radar_nowcast, score_window, with_trial_models)
 from nevis_forecast.verify import calibrate
 from nevis_forecast.verify.scores import brier_skill
 
@@ -890,6 +890,10 @@ class WebData:
             return base
         model_fc = {m: self.db.load_forecast_values(m, PRECIP, start, now) for m in self.s.forecast_models()}
         model_fc = with_trial_models(self.db, model_fc, PRECIP, start, now)
+        # PEAK is scored on its rain over the gauge, not over the house.
+        scored = next((st for st in self.s.stations if st.rain_key == self.rain_key), None)
+        if scored is not None and PEAK_MODEL in model_fc:
+            model_fc = at_station(model_fc, load_peak_fields(self.db, start, now), scored.latitude, scored.longitude)
         nowcast = load_nowcast(self.s, self.db, start, now)
         radar = load_radar_nowcast(self.s, self.db, start, now)
         hybrid = load_radar_nowcast(self.s, self.db, start, now, variant="hybrid")

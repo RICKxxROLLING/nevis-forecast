@@ -67,6 +67,22 @@ class FieldRun:
         return Grid(b["lat_min"], b["lat_max"], b["lon_min"], b["lon_max"], self.step)
 
 
+def point_rain(f: FieldRun, lat: float, lon: float) -> np.ndarray | None:
+    """Hourly rain (mm, one value per `f.valid_end`) at a point, bilinear in
+    the map's 0.01° grid; None when the point is off the map."""
+    # Rounded so a point on the map's edge is not lost to float error.
+    y = round((f.bounds["lat_max"] - lat) / f.step, 6)
+    x = round((lon - f.bounds["lon_min"]) / f.step, 6)
+    n, m = f.rain.shape[1:]
+    if not (0 <= y <= n - 1 and 0 <= x <= m - 1):
+        return None
+    i, j = min(int(y), n - 2), min(int(x), m - 2)
+    dy, dx = y - i, x - j
+    r = f.rain.astype("float64")
+    return ((1 - dy) * (1 - dx) * r[:, i, j] + (1 - dy) * dx * r[:, i, j + 1]
+            + dy * (1 - dx) * r[:, i + 1, j] + dy * dx * r[:, i + 1, j + 1])
+
+
 def field_from_row(area: str, row: dict) -> FieldRun:
     from nevis_forecast.wrf.post import decode_rain
 
