@@ -19,6 +19,14 @@ ISLAND = (17.15, -62.58)
 FEDERATION = [(17.42, -62.86), (17.10, -62.53), (17.42, -62.53), (16.97, -62.86)]
 
 
+@pytest.fixture(autouse=True)
+def wrf_home(tmp_path, monkeypatch):
+    """Pause flags and logs in a temporary folder, never ~/nevis-wrf."""
+    home = tmp_path / "wrf-home"
+    monkeypatch.setenv("NEVIS_WRF_HOME", str(home))
+    return home
+
+
 @pytest.fixture
 def cfg(tmp_path):
     c = wcfg.load(ROOT / "config" / "wrf.yaml")
@@ -547,3 +555,90 @@ def test_a_killed_experiment_is_run_again(cfg):
     old = datetime.now(UTC).timestamp() - 3600
     os.utime(run / "run_log.json", (old, old))
     assert wx.status(c, cyc) == "stalled" and wx.next_pending(cfg, spec) == (name, cyc)
+
+
+# --- pausing for a game (scripts/wrf-watch.ps1, scripts/wrf-pause.sh) --------
+
+def test_paused_time_counts_once_and_includes_a_pause_still_on(wrf_home):
+    from nevis_forecast.wrf import pause
+    (wrf_home / "logs").mkdir(parents=True)
+    pause.log_path().write_text("100\t200\n150\t250\n900\t950\n")
+    assert pause.paused_seconds(0, 1000) == 200           # 100–250 merged, plus 900–950
+    assert pause.paused_seconds(220, 920) == 50           # only what falls in the step
+    pause.flag_path().write_text("1000 5000")
+    assert pause.paused_seconds(0, 1300, now=1300) == 500  # the open pause up to now
+    assert pause.active(now=1300) and not pause.expired(now=1300)
+
+
+def test_a_pause_nobody_refreshes_is_lifted_and_logged(wrf_home, monkeypatch):
+    from nevis_forecast.wrf import pause
+    calls = []
+    monkeypatch.setattr(pause.subprocess, "run", lambda argv, **kw: calls.append(argv) or
+                        type("R", (), {"stdout": "abc\n"})())
+    wrf_home.mkdir()
+    pause.flag_path().write_text("100 200")                # ran out long ago
+    assert pause.wait_while_paused(sleep=lambda s: pytest.fail("should not wait")) == 0
+    assert not pause.flag_path().exists() and ["docker", "unpause", "abc"] in calls
+    assert pause.log_path().read_text() == "100\t200\n"
+
+
+def test_a_step_waits_while_paused(wrf_home):
+    import time as _t
+    from nevis_forecast.wrf import pause
+    wrf_home.mkdir()
+    pause.flag_path().write_text(f"{_t.time():.0f} {_t.time() + 3600:.0f}")
+    slept = []
+
+    def sleep(s):
+        slept.append(s)
+        if len(slept) == 3:
+            pause.flag_path().unlink()                     # the game ends
+    assert pause.wait_while_paused(poll_s=10, sleep=sleep) == 30
+
+
+def test_containers_are_labelled_and_niced(cfg):
+    r = runner.Runner(cfg, CYCLE, dry_run=True, job="experiment")
+    r.exec("true", r.run_dir)
+    assert "--label nevis.job=experiment" in r.commands[0]
+    assert f"nevis-wrf:4.6 nice -n {cfg.run.nice} bash -lc true" in r.commands[0]
+
+
+def test_paused_time_is_not_compute_time(cfg):
+    r = runner.Runner(cfg, CYCLE, dry_run=True)
+    rec = {"status": "ok", "steps": [{"step": "wrf", "seconds": 30000, "paused_seconds": 10000},
+                                     {"step": "downscale", "seconds": 9000}]}
+    v = r.verdict(rec)
+    assert v["compute_seconds"] == 20000 and v["within_limit"]
+
+
+def test_a_paused_experiment_is_not_stalled_and_a_stopped_one_runs_again(cfg, wrf_home):
+    import json as _json
+    import os
+    import time as _t
+    from nevis_forecast.wrf import experiments as wx, pause
+    spec = {**wx.load(), "work_dir": str(Path(cfg.work_dir).parent / "experiments")}
+    name, cyc = next(iter(spec["experiments"])), spec["cycles"][0]
+    c = wx.configure(cfg, spec, name)
+    run = Path(c.work_dir).expanduser() / "runs" / cyc
+    run.mkdir(parents=True)
+    (run / "run_log.json").write_text(_json.dumps({"status": "running"}))
+    old = _t.time() - 3600
+    os.utime(run / "run_log.json", (old, old))
+    wrf_home.mkdir()
+    pause.flag_path().write_text(f"{old:.0f} {_t.time() + 900:.0f}")
+    assert wx.status(c, cyc) == "paused"                    # silent because frozen, not killed
+    assert wx.next_pending(cfg, spec) != (name, cyc)
+    pause.flag_path().unlink()
+    (run / "run_log.json").write_text(_json.dumps({"status": "interrupted"}))
+    assert wx.status(c, cyc) == "interrupted" and wx.next_pending(cfg, spec) == (name, cyc)
+
+
+def test_an_experiment_stopped_for_the_nightly_run_starts_no_new_step(cfg, wrf_home):
+    r = runner.Runner(cfg, CYCLE, job="experiment")
+    r.run_dir.mkdir(parents=True)
+    wrf_home.mkdir()
+    from nevis_forecast.wrf import pause
+    pause.interrupt_path().touch()
+    with pytest.raises(RuntimeError, match="nightly"):
+        r.exec("true", r.run_dir)
+    assert not runner.Runner(cfg, CYCLE, job="nightly")._interrupted()

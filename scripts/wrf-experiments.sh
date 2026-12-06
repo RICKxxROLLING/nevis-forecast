@@ -2,7 +2,8 @@
 # PEAK physics screen: run the experiments in config/wrf_experiments.yaml
 # one after another, by day only (docs/PHASE3-WRF.md, "Why PEAK is dry").
 # Shares the nightly run's lock, so the two never overlap; each run starts
-# only if it should finish before 03:45 UTC. Started by Windows Task
+# only if it should finish before 03:45 UTC. One that overruns (paused for a
+# game, say) is stopped by the nightly run and runs again another day. Started by Windows Task
 # Scheduler through scripts/wrf-experiments.ps1 (14:15 UTC daily).
 set -u
 REPO=~/nevis-forecast
@@ -16,6 +17,7 @@ if ! flock -w 10800 9; then
     echo "$(date -Is) the nightly run is still going; no experiments today" >> "$LOG"
     exit 0
 fi
+echo experiments > "$LOGS/.lock-holder"
 
 {
     cd "$REPO" || exit 1
@@ -27,7 +29,7 @@ fi
         .venv/bin/nevis --config config/settings.yaml wrf experiment
         rc=$?
         [ $rc -eq 3 ] && { echo "out of time for today"; break; }
-        .venv/bin/nevis --config config/settings.yaml wrf experiments | grep -qE "not run|stalled" || { echo "all done"; break; }
+        .venv/bin/nevis --config config/settings.yaml wrf experiments | grep -qE "not run|stalled|interrupted" || { echo "all done"; break; }
     done
     .venv/bin/nevis --config config/settings.yaml wrf experiments
     du -sh ~/nevis-wrf/experiments 2>/dev/null

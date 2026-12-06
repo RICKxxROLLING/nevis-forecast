@@ -64,6 +64,10 @@ class Run(BaseModel):
     # Kill criterion (PLAN §7): a cycle must finish in under half its lead.
     max_wall_fraction: float = 0.5
     mpi_ranks: int = 8                # one per physical core on the 3800X
+    # Linux niceness of every step (0 = normal, 19 = lowest): other work in
+    # WSL comes first. Games run on Windows, where the watcher lowers the WSL
+    # VM's own priority and pauses the run (scripts/wrf-watch.ps1).
+    nice: int = Field(default=10, ge=0, le=19)
     e_vert: int = 45
     p_top_pa: int = 5000
     time_step_per_km: float = 5.0     # outer time step = this × dx (s); < 6 is the usual safe range

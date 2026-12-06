@@ -387,7 +387,7 @@ def _wrf_experiment(a, base, settings, secrets) -> int:
         return 3
     cfg = wx.configure(base, spec, name)
     cyc = datetime.strptime(cycle, "%Y%m%d%H").replace(tzinfo=UTC)
-    r = runner.Runner(cfg, cyc, dry_run=a.dry_run)
+    r = runner.Runner(cfg, cyc, dry_run=a.dry_run, job="experiment")
     lat, lon = settings.site.latitude, settings.site.longitude
     db = None if a.dry_run or not secrets.nevis_dsn else _db(secrets)
 

@@ -16,6 +16,7 @@ from pathlib import Path
 
 import yaml
 
+from . import pause
 from .config import WrfConfig
 
 STORE_PREFIX = "exp"
@@ -57,15 +58,20 @@ STALL_MINUTES = 30
 
 
 def status(cfg: WrfConfig, cycle: str, now: datetime | None = None) -> str | None:
-    """ok / failed / running / stalled for an experiment run, or None if not
-    started. "running" with nothing written for STALL_MINUTES (WRF writes its
-    log every few seconds) means it was killed: stalled, run again."""
+    """ok / failed / interrupted / running / paused / stalled for an
+    experiment run, or None if not started. "running" with nothing written
+    for STALL_MINUTES (WRF writes its log every few seconds) means it was
+    killed: stalled, run again; unless it is paused for a game (it writes
+    nothing then either). "interrupted": the nightly run stopped it when it
+    overran; it runs again too."""
     run = Path(cfg.work_dir).expanduser() / "runs" / cycle
     try:
         st = json.loads((run / "run_log.json").read_text(encoding="utf-8")).get("status")
     except (OSError, ValueError):
         return None
     if st == "running":
+        if pause.active():
+            return "paused"
         newest = max((p.stat().st_mtime for p in run.glob("*") if p.is_file()), default=0)
         age = ((now or datetime.now(UTC)).timestamp() - newest) / 60
         if age > STALL_MINUTES:
@@ -83,10 +89,11 @@ def table(base: WrfConfig, spec: dict) -> list[dict]:
 
 
 def next_pending(base: WrfConfig, spec: dict) -> tuple[str, str] | None:
-    """The next (experiment, cycle) never run. A failed one is not retried
-    automatically (it would fail the same way and use the day)."""
+    """The next (experiment, cycle) never run, or stopped before it could
+    finish. A failed one is not retried automatically (it would fail the
+    same way and use the day)."""
     for row in table(base, spec):
-        if row["status"] in (None, "stalled"):
+        if row["status"] in (None, "stalled", "interrupted"):
             return row["name"], row["cycle"]
     return None
 
