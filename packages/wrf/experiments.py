@@ -30,10 +30,27 @@ def load(path: str | Path | None = None) -> dict:
     with Path(path or default_path()).open(encoding="utf-8") as fh:
         spec = yaml.safe_load(fh) or {}
     for name, e in spec.get("experiments", {}).items():
-        unknown = set(e) - {"about", "namelist", "run", "hours"}
+        unknown = set(e) - {"about", "namelist", "wps", "run", "hours"}
         if unknown:
             raise ValueError(f"experiment {name}: unknown keys {sorted(unknown)}")
+        check(name, e)
     return spec
+
+
+def check(name: str, e: dict) -> None:
+    """Settings real.exe is known to refuse, caught here rather than after a
+    wasted attempt on the PC."""
+    phys = (e.get("namelist") or {}).get("physics", {})
+    cu = [v for v in phys.get("cu_physics", []) if v]
+    if len(set(cu)) > 1:
+        raise ValueError(f"experiment {name}: WRF needs one cu_physics on every domain that uses one (or 0), "
+                         f"not {phys['cu_physics']}")
+    if 28 in (phys.get("mp_physics") or []):
+        dom = (e.get("namelist") or {}).get("domains", {})
+        metgrid = (e.get("wps") or {}).get("metgrid", {})
+        if dom.get("wif_input_opt") != 1 or "constants_name" not in metgrid:
+            raise ValueError(f"experiment {name}: mp_physics 28 needs domains.wif_input_opt: 1 and the aerosol "
+                             "climatology as wps.metgrid.constants_name")
 
 
 def configure(base: WrfConfig, spec: dict, name: str) -> WrfConfig:
@@ -47,7 +64,10 @@ def configure(base: WrfConfig, spec: dict, name: str) -> WrfConfig:
                                       # Its own runs only: keep every one of them for the screen.
                                       "keep_runs": 50, "max_runs_gb": 60})
     work = str(Path(spec.get("work_dir", "~/nevis-wrf/experiments")).expanduser() / name)
-    return base.model_copy(update={"namelist": nl, "run": run, "work_dir": work})
+    wps = {g: dict(items) for g, items in base.wps_namelist.items()}
+    for g, items in (e.get("wps") or {}).items():
+        wps.setdefault(g, {}).update(items)
+    return base.model_copy(update={"namelist": nl, "wps_namelist": wps, "run": run, "work_dir": work})
 
 
 def model_name(name: str, model: str) -> str:

@@ -531,6 +531,26 @@ def test_experiments_configure_schedule_and_never_touch_the_nightly_folders(cfg)
     assert wx.model_name("B_gf_3km", "wrf_1km_gp") == "exp:B_gf_3km:wrf_1km_gp"
 
 
+def test_experiment_settings_real_exe_refuses_are_caught_and_wps_extras_reach_metgrid(cfg):
+    from nevis_forecast.wrf import experiments as wx
+    spec = wx.load()
+    with pytest.raises(ValueError, match="one cu_physics"):
+        wx.check("x", {"namelist": {"physics": {"cu_physics": [1, 3, 0]}}})
+    wx.check("x", {"namelist": {"physics": {"cu_physics": [3, 3, 0]}}})
+    with pytest.raises(ValueError, match="mp_physics 28"):
+        wx.check("x", {"namelist": {"physics": {"mp_physics": [28, 28, 28]}}})
+    c = wx.configure(cfg, spec, "C_thompson_aerosol")
+    w = namelist.wps(c, place(c), CYCLE, "/work/static/x")
+    assert "constants_name               = '/geog/QNWFA_QNIFA_SIGMA_MONTHLY.dat'," in w
+    assert "constants_name" not in namelist.wps(cfg, place(cfg), CYCLE, "/work/static/x") and cfg.wps_namelist == {}
+    main = namelist.wrf_input(c, place(c), CYCLE, 34, 4)
+    assert "wif_input_opt                = 1," in main and "mp_physics                   = 28, 28, 28," in main
+    # The Guadeloupe downscale makes its own initial state: same metgrid and real.exe settings.
+    g = c.downscale_layout_config(c.downscale[0])
+    assert "constants_name" in namelist.wps(g, place(g), CYCLE, "/work/static/y")
+    assert "wif_input_opt                = 1," in namelist.wrf_input(g, place(g), CYCLE, 34, 4)
+
+
 def test_gfs_files_are_archived_and_old_cycles_dropped(tmp_path):
     root = tmp_path / "arch"
     (root / "2026070100").mkdir(parents=True)
