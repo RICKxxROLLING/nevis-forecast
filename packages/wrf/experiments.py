@@ -92,7 +92,9 @@ def status(cfg: WrfConfig, cycle: str, now: datetime | None = None) -> str | Non
     if st == "running":
         if pause.active():
             return "paused"
-        newest = max((p.stat().st_mtime for p in run.glob("*") if p.is_file()), default=0)
+        # Anywhere in the run: the Guadeloupe downscale writes only in its
+        # own ds_* folder for its last hour or so.
+        newest = max((p.stat().st_mtime for p in run.rglob("*") if p.is_file()), default=0)
         age = ((now or datetime.now(UTC)).timestamp() - newest) / 60
         if age > STALL_MINUTES:
             return "stalled"

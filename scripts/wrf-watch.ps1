@@ -42,7 +42,9 @@ function Get-Vm { Get-Process -Name 'VmmemWSL', 'vmmem' -ErrorAction SilentlyCon
 
 function Invoke-Pause([string]$distro, [string]$arguments) {
     $out = & wsl.exe -d $distro -e bash -lc "~/nevis-forecast/scripts/wrf-pause.sh $arguments" 2>&1
-    if ($LASTEXITCODE -ne 0) { Log "wrf-pause.sh $arguments failed ($LASTEXITCODE): $out" }
+    # wsl.exe now and then fails to start (0xC0000142): report it, so the
+    # caller tries again on the next check rather than 5 min later.
+    if ($LASTEXITCODE -ne 0) { Log "wrf-pause.sh $arguments failed ($LASTEXITCODE): $out"; return $null }
     return "$out".Trim()
 }
 
@@ -128,7 +130,9 @@ while ($true) {
 
     if ($busy -and -not $nightlyExempt) {
         if (-not $pausedAt -or ($now - $pausedAt).TotalSeconds -ge 300) {
-            $status = (Invoke-Pause $cfg.Distro 'status') -split '\s+'
+            $answer = Invoke-Pause $cfg.Distro 'status'
+            if ($null -eq $answer) { Start-Sleep -Seconds $cfg.IntervalSeconds; continue }
+            $status = $answer -split '\s+'
             $job, $state, $held = $status[0], $status[1], [int]$status[2]
             if ($job -eq 'nightly' -and $state -eq 'paused' -and $held -ge 60 * $cfg.NightlyMaxPauseMinutes) {
                 [void](Invoke-Pause $cfg.Distro 'resume')
@@ -137,15 +141,17 @@ while ($true) {
             } elseif ($job -eq 'nightly' -and $cfg.NightlyMaxPauseMinutes -le 0) {
                 $nightlyExempt = $true
             } else {
-                [void](Invoke-Pause $cfg.Distro 'pause 900')
-                if (-not $pausedAt) { Log "paused WRF ($job, $state): $reason" }
-                $pausedAt = $now
+                if ($null -ne (Invoke-Pause $cfg.Distro 'pause 900')) {
+                    if (-not $pausedAt) { Log "paused WRF ($job, $state): $reason" }
+                    $pausedAt = $now
+                }
             }
         }
     } elseif ($pausedAt) {
-        [void](Invoke-Pause $cfg.Distro 'resume')
-        Log 'resumed WRF'
-        $pausedAt = $null
+        if ($null -ne (Invoke-Pause $cfg.Distro 'resume')) {
+            Log 'resumed WRF'
+            $pausedAt = $null
+        }
     }
     if (-not $busy) { $nightlyExempt = $false }
     # For the manual switch to report what is happening.
