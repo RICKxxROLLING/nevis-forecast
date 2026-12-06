@@ -146,6 +146,37 @@ uncorrelated with the terrain. `terrain.wrf_weight` (0.5) moves it toward
 the 1 km pattern once the scores say so; layer runs record `oro-v1+wrf`.
 First live cycle: house x1.48 (1 km x1.33, formula x1.65).
 
+## Sharing the PC: low priority, and a pause for games (2026-12-06)
+
+WRF uses all 8 cores for hours, on the PC that is also used for games. So:
+
+- **Always low priority.** Every step runs under `nice` (`run.nice`, 10) in
+  WSL, and the watcher sets the WSL VM (`VmmemWSL`) to *below normal* on the
+  Windows side, so programs started by hand get the CPU first.
+- **Paused while a game or heavy program runs.** `scripts/wrf-watch.ps1`
+  runs from logon (`scripts/register-wrf-task.ps1 -Watcher`) and checks every
+  10 s for: a full-screen Direct3D game, the GPU's 3D engine above 40 % for
+  20 s (WRF never uses the GPU), a program listed in `config/wrf-watch.psd1`,
+  or the manual switch (`scripts/wrf-pause-toggle.ps1`). It then calls
+  `scripts/wrf-pause.sh pause`, which freezes the WRF containers
+  (`docker pause`: nothing is lost) and sets `~/nevis-wrf/paused`, so the
+  runner starts no new step. Three quiet minutes later it resumes.
+- **A pause runs out.** The flag holds for 15 min and the watcher renews it
+  every 5; if the watcher dies or the PC sleeps, the runner lifts it itself.
+- **Paused time is not compute time.** Pauses are logged to
+  `~/nevis-wrf/logs/pauses.tsv`; each step records its `paused_seconds`, and
+  the kill criterion counts only the rest. A paused experiment shows as
+  `paused`, not `stalled`.
+- **The cutoffs.** An experiment only starts if it should finish by 03:45
+  UTC, but a pause can push it past that. The nightly run waits 30 min for
+  the lock, then stops the experiment (`wrf-pause.sh stop-experiments`): it
+  is marked `interrupted` and runs again another day. The nightly run itself
+  is paused for at most 2 h in one go (`NightlyMaxPauseMinutes`), then runs
+  on at low priority so it is still stored before the 12 UTC scoring.
+- A paused run keeps its memory (WSL may use up to 24 GB, `.wslconfig`); only the CPU is freed.
+- Logs: `%LOCALAPPDATA%\Nevis\wrf-watch.log` on Windows,
+  `~/nevis-wrf/logs/pause.log` in WSL.
+
 ## Guadeloupe 1 km (verification only, from 2026-12-01)
 
 A second 1 km grid over Guadeloupe (121 × 90 km: Basse-Terre, Grande-Terre,

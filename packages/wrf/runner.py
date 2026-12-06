@@ -32,7 +32,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from . import gfs, namelist, post
+from . import gfs, namelist, pause, post
 from .config import Downscale, WrfConfig
 from .domain import Layout, place
 from .ncio import NcFile
@@ -64,14 +64,23 @@ def latest_cycle(cfg: WrfConfig, now: datetime, ready_after_hours: float = 4.0) 
 
 
 class Runner:
-    def __init__(self, cfg: WrfConfig, cycle: datetime, dry_run: bool = False, clock=lambda: datetime.now(UTC)):
+    def __init__(self, cfg: WrfConfig, cycle: datetime, dry_run: bool = False, clock=lambda: datetime.now(UTC),
+                 job: str = "nightly"):
         self.cfg, self.cycle, self.dry_run, self.clock = cfg, cycle, dry_run, clock
+        # Labels its containers, so the pause and the nightly run's
+        # preemption can tell the nightly run from an experiment.
+        self.job = job
         self.layout: Layout = place(cfg)
         self.work = Path(cfg.work_dir).expanduser()
         self.run_dir = self.work / "runs" / f"{cycle:%Y%m%d%H}"
         self.static = self.work / "static" / layout_id(cfg)
         self.log_path = self.run_dir / "run_log.json"
         self.commands: list[str] = []           # what ran (or would run, when dry)
+        self.started = time.time()
+
+    def _interrupted(self) -> bool:
+        """An experiment the nightly run has stopped (scripts/wrf-pause.sh)."""
+        return self.job == "experiment" and pause.interrupted_since(self.started)
 
     # --- paths as the container sees them ---------------------------------
     def cpath(self, p: Path) -> str:
@@ -83,19 +92,33 @@ class Runner:
             # As the calling user: files owned by root could not be pruned
             # or removed by retain(), and disk use would creep up.
             user = [] if not hasattr(os, "getuid") else ["-u", f"{os.getuid()}:{os.getgid()}"]
-            argv = ["docker", "run", "--rm", *user, "-v", f"{self.work.as_posix()}:{WORK_MOUNT}",
+            argv = ["docker", "run", "--rm", *user, "--label", f"{pause.LABEL}={self.job}",
+                    "-v", f"{self.work.as_posix()}:{WORK_MOUNT}",
                     "-v", f"{Path(self.cfg.geog_dir).expanduser().as_posix()}:{namelist.GEOG_MOUNT}:ro",
-                    "-w", self.cpath(cwd), self.cfg.image, "bash", "-lc", cmd]
+                    "-w", self.cpath(cwd), self.cfg.image, "nice", "-n", str(self.cfg.run.nice), "bash", "-lc", cmd]
         else:
-            argv = ["bash", "-lc", cmd]
+            argv = ["nice", "-n", str(self.cfg.run.nice), "bash", "-lc", cmd]
         self.commands.append(" ".join(shlex.quote(a) for a in argv))
         if self.dry_run:
             return
-        r = subprocess.run(argv, cwd=None if self.cfg.executor == "docker" else cwd, capture_output=True, text=True)
-        (cwd / "last_step.log").write_text(r.stdout[-20000:] + "\n--- stderr ---\n" + r.stderr[-20000:],
+        # Paused (a game is on): start nothing new until it is lifted.
+        pause.wait_while_paused(stop=self._interrupted)
+        if self._interrupted():
+            raise RuntimeError("stopped for the nightly run")
+        proc = subprocess.Popen(argv, cwd=None if self.cfg.executor == "docker" else cwd,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        while True:
+            try:
+                out, err = proc.communicate(timeout=30)
+                break
+            except subprocess.TimeoutExpired:
+                # Frozen by a pause the watcher no longer refreshes: thaw it.
+                if pause.expired():
+                    pause.lift()
+        (cwd / "last_step.log").write_text(out[-20000:] + "\n--- stderr ---\n" + err[-20000:],
                                            encoding="utf-8")
-        if r.returncode != 0:
-            raise RuntimeError(f"step failed ({r.returncode}): {cmd}; see {cwd / 'last_step.log'}")
+        if proc.returncode != 0:
+            raise RuntimeError(f"step failed ({proc.returncode}): {cmd}; see {cwd / 'last_step.log'}")
 
     # --- steps --------------------------------------------------------------
     def step_fetch(self) -> None:
@@ -309,9 +332,10 @@ class Runner:
         rec = {"cycle": self.cycle.isoformat(), "layout": layout_id(self.cfg), "steps": [], "status": "running",
                "started_at": self.clock().isoformat()}
         posted = False
+        self.started = time.time()
         try:
             for s in steps:
-                t0 = time.monotonic()
+                t0, w0 = time.monotonic(), time.time()
                 if s == "post":
                     self.step_post(lat, lon)
                     posted = True
@@ -332,11 +356,17 @@ class Runner:
                         self._save(rec)
                 else:
                     getattr(self, f"step_{s}")()
-                rec["steps"].append({"step": s, "seconds": round(time.monotonic() - t0, 1)})
+                entry = {"step": s, "seconds": round(time.monotonic() - t0, 1)}
+                held = 0.0 if self.dry_run else pause.paused_seconds(w0, time.time())
+                if held:
+                    entry["paused_seconds"] = round(held, 1)
+                rec["steps"].append(entry)
                 self._save(rec)
             rec["status"] = "ok"
         except Exception as e:
-            rec["status"] = "failed"
+            # Stopped by the nightly run (an experiment that overran): not a
+            # failure of the physics, so it runs again another day.
+            rec["status"] = "interrupted" if not self.dry_run and self._interrupted() else "failed"
             rec["error"] = str(e)
             raise
         finally:
@@ -355,8 +385,10 @@ class Runner:
 
     def verdict(self, rec: dict) -> dict:
         """Kill criterion: the forecast's compute time against half the lead
-        (the downscale grids run after it and don't count)."""
-        compute = sum(s["seconds"] for s in rec["steps"] if s["step"] != "downscale")
+        (the downscale grids run after it and don't count; nor does time
+        spent paused)."""
+        # Time spent paused for a game is not compute time.
+        compute = sum(s["seconds"] - s.get("paused_seconds", 0) for s in rec["steps"] if s["step"] != "downscale")
         limit = self.cfg.run.lead_hours * 3600 * self.cfg.run.max_wall_fraction
         return {"compute_seconds": round(compute, 1), "limit_seconds": limit,
                 "within_limit": compute <= limit if rec.get("status") == "ok" else None}

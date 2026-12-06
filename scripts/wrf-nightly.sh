@@ -20,12 +20,20 @@ fi
 LOG="$LOGS/$CYCLE.log"
 
 exec 9>"$LOGS/.lock"
-# A daytime physics experiment should be done by 03:45 UTC; if one overruns,
-# wait for it (up to 2 h) rather than lose the night.
-if ! flock -w 7200 9; then
-    echo "$(date -Is) the PC was busy for 2 h; skipping $CYCLE" >> "$LOGS/skipped.log"
-    exit 0
+# A daytime physics experiment should be done by 03:45 UTC. If one overruns
+# (paused while a game was on, say), give it 30 min, then stop it: it runs
+# again another day, and the night comes first.
+if ! flock -w 1800 9; then
+    if [ "$(cat "$LOGS/.lock-holder" 2>/dev/null)" = experiments ]; then
+        echo "$(date -Is) an experiment overran; stopping it for $CYCLE" >> "$LOGS/skipped.log"
+        "$REPO/scripts/wrf-pause.sh" stop-experiments
+    fi
+    if ! flock -w 5400 9; then
+        echo "$(date -Is) the PC was busy for 2 h; skipping $CYCLE" >> "$LOGS/skipped.log"
+        exit 0
+    fi
 fi
+echo nightly > "$LOGS/.lock-holder"
 
 {
     echo "== $(date -Is) cycle $CYCLE"
