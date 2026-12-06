@@ -575,6 +575,10 @@ def test_a_killed_experiment_is_run_again(cfg):
     old = datetime.now(UTC).timestamp() - 3600
     os.utime(run / "run_log.json", (old, old))
     assert wx.status(c, cyc) == "stalled" and wx.next_pending(cfg, spec) == (name, cyc)
+    ds = run / "ds_guadeloupe-1km"
+    ds.mkdir()
+    (ds / "rsl.error.0000").write_text("still going")
+    assert wx.status(c, cyc) == "running"                      # the downscale is writing
 
 
 # --- pausing for a game (scripts/wrf-watch.ps1, scripts/wrf-pause.sh) --------
