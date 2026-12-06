@@ -8,8 +8,10 @@
 # for 15 min at a time and refreshed while the game is on, so if this
 # watcher stops, the run resumes by itself.
 #
-# Manual switch: create %LOCALAPPDATA%\Nevis\pause-wrf to pause, delete it to
-# resume (scripts/wrf-pause-toggle.ps1 does that).
+# Manual switch: scripts/wrf-pause-toggle.ps1 (a "Pause WRF" shortcut on the
+# desktop and Start menu after `wrf-pause-toggle.ps1 -Install`) creates or
+# deletes %LOCALAPPDATA%\Nevis\pause-wrf. Switched off, WRF resumes at once
+# unless a game is still on.
 param([string]$Config = (Join-Path $PSScriptRoot '..\config\wrf-watch.psd1'))
 $ErrorActionPreference = 'Continue'
 
@@ -17,6 +19,7 @@ $dir = Join-Path $env:LOCALAPPDATA 'Nevis'
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 $logFile = Join-Path $dir 'wrf-watch.log'
 $manual = Join-Path $dir 'pause-wrf'
+$stateFile = Join-Path $dir 'wrf-state.txt'
 
 function Log([string]$msg) {
     if ((Test-Path $logFile) -and (Get-Item $logFile).Length -gt 1MB) {
@@ -84,6 +87,7 @@ Log "watcher started ($Config)"
 $cfgReadAt = Get-Date
 $gpuSince = $null
 $lastBusy = $null           # when a reason to pause was last seen
+$lastReason = $null
 $pausedAt = $null           # last pause call (it is refreshed every 5 min)
 $vmPid = $null
 $nightlyExempt = $false     # this nightly run has been paused long enough
@@ -103,6 +107,7 @@ while ($true) {
     if (-not $vm) {
         # WSL isn't running, so neither is WRF; never start it from here.
         $vmPid = $null; $pausedAt = $null; $nightlyExempt = $false
+        Set-Content -Path $stateFile -Value 'idle (WSL is not running)'
         Start-Sleep -Seconds $cfg.IntervalSeconds
         continue
     }
@@ -116,6 +121,9 @@ while ($true) {
 
     $reason = Get-Reason $cfg ([ref]$gpuSince)
     if ($reason) { $lastBusy = $now }
+    # Switched off by hand: resume now, not after the quiet time.
+    elseif ($lastReason -eq 'manual switch') { $lastBusy = $null }
+    $lastReason = $reason
     $busy = $lastBusy -and (($now - $lastBusy).TotalSeconds -lt $cfg.ResumeAfterSeconds)
 
     if ($busy -and -not $nightlyExempt) {
@@ -140,5 +148,10 @@ while ($true) {
         $pausedAt = $null
     }
     if (-not $busy) { $nightlyExempt = $false }
+    # For the manual switch to report what is happening.
+    $shown = 'running'
+    if ($pausedAt) { $shown = "paused ($(if ($reason) { $reason } else { 'resuming soon' }))" }
+    elseif ($busy -and $nightlyExempt) { $shown = 'running: the nightly forecast has been paused long enough' }
+    Set-Content -Path $stateFile -Value $shown
     Start-Sleep -Seconds $cfg.IntervalSeconds
 }
