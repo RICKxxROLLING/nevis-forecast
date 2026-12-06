@@ -225,8 +225,12 @@ its own parent GFS forecast 142 %. Measured on the stored maps:
 **The screen** (`config/wrf_experiments.yaml`) re-runs 1 and 2 Dec for 24 h
 with one change each:
 - A: EDMF off on the 1 km grid;
-- B: Grell–Freitas cumulus on the 3 km grid;
-- C: Thompson aerosol-aware;
+- B: Grell–Freitas cumulus on the 9 and 3 km grids (WRF needs one cumulus
+  scheme on every grid that uses one, so KF on 9 km with GF on 3 km is
+  refused by real.exe);
+- C: Thompson aerosol-aware, with UCAR's monthly aerosol climatology
+  (`QNWFA_QNIFA_SIGMA_MONTHLY.dat` in the WPS geography folder, fed to
+  metgrid as `constants_name`; `wif_input_opt = 1`);
 - D: 60 vertical levels.
 
 It runs by day on the PC (`scripts/wrf-experiments.sh`, task "Nevis WRF

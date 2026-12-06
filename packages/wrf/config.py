@@ -142,6 +142,9 @@ class WrfConfig(BaseModel):
     # value per main domain (9, 3, 1 km); a grid made from them (ndown, the
     # downscale) takes the value of the main domain with its grid spacing.
     namelist: dict[str, dict] = {}
+    # Extra namelist.wps entries, same shape (e.g. metgrid's constants_name
+    # for the aerosol-aware Thompson scheme's climatology).
+    wps_namelist: dict[str, dict] = {}
 
     @model_validator(mode="after")
     def _nests(self) -> "WrfConfig":

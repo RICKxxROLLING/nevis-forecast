@@ -29,16 +29,23 @@ experiments:
     namelist: {physics: {bl_mynn_edmf: [1, 1, 0]}}
   B_gf_3km:
     about: >-
-      Grell–Freitas, a cumulus scheme built for 3 km grids (scale-aware), on
-      the 3 km grid: showers too small to resolve there, so the air flowing
-      into the 1 km grid carries them.
-    namelist: {physics: {cu_physics: [1, 3, 0]}}
+      Grell–Freitas, a scale-aware cumulus scheme, on the 9 km and 3 km
+      grids (in place of Kain–Fritsch on the 9 km): showers too small to
+      resolve at 3 km, so the air flowing into the 1 km grid carries them.
+      WRF needs one cumulus scheme on every grid that uses one, so the 9 km
+      grid has to change with it ([1, 3, 0] is refused by real.exe).
+    namelist: {physics: {cu_physics: [3, 3, 0]}}
   C_thompson_aerosol:
     about: >-
-      Thompson's aerosol-aware version (with its default maritime aerosol):
-      cloud droplets set by the air rather than a fixed count, which changes
-      how easily shallow clouds rain.
-    namelist: {physics: {mp_physics: [28, 28, 28]}}
+      Thompson's aerosol-aware version, with UCAR's monthly aerosol
+      climatology: cloud droplets set by the air rather than a fixed count,
+      which changes how easily shallow clouds rain. Needs the monthly aerosol climatology in the WPS geography folder
+      (QNWFA_QNIFA_SIGMA_MONTHLY.dat, from UCAR's wps_files; /geog in the
+      container), fed in by metgrid and read by real.exe.
+    namelist:
+      physics: {mp_physics: [28, 28, 28]}
+      domains: {wif_input_opt: 1, num_wif_levels: 30}
+    wps: {metgrid: {constants_name: /geog/QNWFA_QNIFA_SIGMA_MONTHLY.dat}}
   D_more_levels:
     about: >-
       60 vertical levels instead of 45: finer layers below the trade

@@ -53,7 +53,7 @@ def wps(cfg: WrfConfig, layout: Layout, cycle: datetime, static_dir: str) -> str
     end = cycle + timedelta(hours=cfg.run.lead_hours)
     d = layout.domains
     p = layout.projection
-    return render({
+    groups = {
         "share": {
             "wrf_core": "ARW", "max_dom": n,
             "start_date": [wrf_date(cycle)] * n,
@@ -80,7 +80,10 @@ def wps(cfg: WrfConfig, layout: Layout, cycle: datetime, static_dir: str) -> str
         },
         "ungrib": {"out_format": "WPS", "prefix": "FILE"},
         "metgrid": {"fg_name": "FILE", "io_form_metgrid": 2, "opt_metgrid_tbl_path": f"{WPS_HOME}/metgrid/"},
-    })
+    }
+    for g, items in cfg.wps_namelist.items():
+        groups.setdefault(g, {}).update(items)
+    return render(groups)
 
 
 def wrf_input(cfg: WrfConfig, layout: Layout, cycle: datetime, metgrid_levels: int, soil_levels: int,
