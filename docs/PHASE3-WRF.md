@@ -157,10 +157,14 @@ WRF uses all 8 cores for hours, on the PC that is also used for games. So:
   runs from logon (`scripts/register-wrf-task.ps1 -Watcher`) and checks every
   10 s for: a full-screen Direct3D game, the GPU's 3D engine above 40 % for
   20 s (WRF never uses the GPU), a program listed in `config/wrf-watch.psd1`,
-  or the manual switch (`scripts/wrf-pause-toggle.ps1`). It then calls
+  or the manual switch. It then calls
   `scripts/wrf-pause.sh pause`, which freezes the WRF containers
   (`docker pause`: nothing is lost) and sets `~/nevis-wrf/paused`, so the
   runner starts no new step. Three quiet minutes later it resumes.
+- **Manual switch.** `scripts/wrf-pause-toggle.ps1 -Install` adds a
+  "Pause WRF" shortcut to the desktop and Start menu: one click pauses, the
+  next resumes at once, each with a notification (`-Status` only reports).
+  A pause by hand holds until switched off, except the nightly run's 2 h cap.
 - **A pause runs out.** The flag holds for 15 min and the watcher renews it
   every 5; if the watcher dies or the PC sleeps, the runner lifts it itself.
 - **Paused time is not compute time.** Pauses are logged to
