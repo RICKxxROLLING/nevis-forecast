@@ -99,3 +99,20 @@ def test_gap_report_treats_text_states_as_present():
 
     r = gap_report(BEACH, DB(), 14)
     assert r.entity_unavailable_fraction["precip_type"] == 0.0 and r.passed
+
+
+def test_beach_describes_its_nowcast_as_mrms_radar_not_the_satellite_proxy():
+    from nevis_forecast.verify.report import load_nowcast
+
+    class DB:
+        def nowcast_points(self, point, start, end):
+            return pd.DataFrame([{"issued_at": start}])
+
+    t = datetime(2026, 12, 7, tzinfo=UTC)
+    notes: list[str] = []
+    load_nowcast(BEACH, DB(), t, t, notes)
+    assert "MRMS" in notes[0] and "trade-wind" not in notes[0] and "Satellite only" not in notes[0]
+    notes = []
+    load_nowcast(NEVIS, DB(), t, t, notes)
+    assert "trade-wind" in notes[0]
+    assert "MRMS" in build_state(None, BEACH, None, None)["attributes"]["source"]

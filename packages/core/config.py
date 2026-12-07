@@ -435,6 +435,13 @@ class NowcastParams(BaseModel):
     radar: Radar = Field(default_factory=Radar)
     terrain: Terrain = Field(default_factory=Terrain)
     imminent: Imminent = Field(default_factory=Imminent)
+    # Which nowcast Home Assistant gets: "satellite" (the GOES proxy, or MRMS
+    # at Beach, plus the warm-shower layers), or a Météo-France radar variant:
+    # "radar" (radar alone) or "hybrid" (radar + warm-shower layers). Where a
+    # variant does not run (Beach) or is not current for a run, that run
+    # publishes the satellite nowcast instead. "radar" since 2026-12-07: the
+    # best calibrated in the weekly report; set "satellite" to go back.
+    publish: Literal["satellite", "radar", "hybrid"] = "radar"
 
 
 class Mos(BaseModel):

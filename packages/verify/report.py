@@ -103,11 +103,12 @@ RADAR_VARIANT = "radar"
 RADAR_ROW = "nowcast, radar only (Météo-France)"
 HYBRID_VARIANT = "hybrid"
 HYBRID_ROW = "nowcast, hybrid (radar + layers)"
+SAME_CASES = " · same cases"
 
 
 def score_window(hourly: pd.DataFrame, model_fc: dict[str, pd.DataFrame], w: Window, settings: Settings,
                  nowcast: pd.DataFrame | None = None, radar_nowcast: pd.DataFrame | None = None,
-                 hybrid_nowcast: pd.DataFrame | None = None) -> list[Row]:
+                 hybrid_nowcast: pd.DataFrame | None = None, same_cases: bool = False) -> list[Row]:
     v = settings.verification
     thr = v.rain_threshold_mm
     targets = window_totals(hourly, w.start_h, w.length_h)
@@ -146,18 +147,33 @@ def score_window(hourly: pd.DataFrame, model_fc: dict[str, pd.DataFrame], w: Win
         amt4, pr4 = nowcast_window_forecast(hybrid_nowcast, targets.index, w.start_h, w.length_h, thr)
         forecasts[HYBRID_ROW] = ("nowcast variant", amt4, pr4)
 
-    rows = []
-    for name, (kind, amount, prob) in forecasts.items():
+    def ok_for(amount, prob):
         ok = base_ok.copy()
         if amount is not None:
             ok &= amount.notna()
         if prob is not None:
             ok &= prob.notna()
+        return ok
+
+    def row(name, kind, amount, prob, ok):
         obs = targets.loc[ok, "observed"]
         s = score(obs, amount[ok] if amount is not None else None, prob[ok] if prob is not None else None, thr)
         p = score(obs, pers[ok], None, thr)
         c = score(obs, None, clim[ok], thr)
-        rows.append(Row(name, kind, s, p.csi, c.brier))
+        return Row(name, kind, s, p.csi, c.brier)
+
+    rows = [row(name, kind, amount, prob, ok_for(amount, prob))
+            for name, (kind, amount, prob) in forecasts.items()]
+    # The radar variants start later than the satellite nowcast, so their
+    # rows above are on fewer, different cases. Score every nowcast again on
+    # the cases all of them have, so they can be compared directly.
+    nc = {n: f for n, f in forecasts.items() if f[0] in ("nowcast", "nowcast variant")}
+    if same_cases and "nowcast" in nc and len(nc) > 1:
+        common = base_ok.copy()
+        for kind, amount, prob in nc.values():
+            common &= ok_for(amount, prob)
+        for name, (kind, amount, prob) in nc.items():
+            rows.append(row(f"{name}{SAME_CASES}", "same cases", amount, prob, common))
     return rows
 
 
@@ -258,10 +274,14 @@ def load_nowcast(settings: Settings, db, start: datetime, end: datetime, notes: 
             notes.append("No nowcast runs in this period.")
         else:
             where = point if point != "house" else "the house"
-            notes.append(f"Nowcast scored at {where}. Its satellite part is a GOES IR cloud-top **proxy**, not a "
-                         "measurement, and cannot see warm trade-wind showers; since 2026-11-12 the model "
-                         "background (scaled by low cloud upwind) and the station nearcast add those. "
-                         "\"Satellite only\" scores the cold-top part alone, to show whether the additions help.")
+            if settings.goes.source == "mrms":
+                notes.append(f"Nowcast scored at {where}. It moves NOAA's MRMS radar rain rate forward: "
+                             "measured rain, with no satellite proxy and no warm-shower layers.")
+            else:
+                notes.append(f"Nowcast scored at {where}. Its satellite part is a GOES IR cloud-top **proxy**, not a "
+                             "measurement, and cannot see warm trade-wind showers; since 2026-11-12 the model "
+                             "background (scaled by low cloud upwind) and the station nearcast add those. "
+                             "\"Satellite only\" scores the cold-top part alone, to show whether the additions help.")
     return runs
 
 
@@ -326,15 +346,23 @@ def run(settings: Settings, db: Database, start: datetime, end: datetime, out_di
         nowcast = load_nowcast(settings, db, start, end, notes)
         radar = load_radar_nowcast(settings, db, start, end)
         hybrid = load_radar_nowcast(settings, db, start, end, variant=HYBRID_VARIANT)
+        pub = settings.nowcast.publish
         if hybrid is not None:
             notes.append(f"\"{HYBRID_ROW}\" (from 2026-11-30) is the radar nowcast with the warm-shower layers "
                          "(model background, station nearcast, terrain) added on top: measured rain in place of the "
-                         "satellite proxy. It draws the page's map; Home Assistant still gets the satellite nowcast.")
+                         "satellite proxy. It draws the page's map"
+                         + ("; it is also what Home Assistant gets." if pub == "hybrid" else "."))
         if radar is not None:
-            notes.append(f"\"{RADAR_ROW}\" is a candidate (from 2026-11-30): the same ensemble run on Météo-France's "
+            notes.append(f"\"{RADAR_ROW}\" (from 2026-11-30): the same ensemble run on Météo-France's "
                          "Antilles radar mosaic (Le Moule and Diamant, 500 m) alone, without the satellite or the "
-                         "warm-shower layers. Nevis is 161 km from Le Moule (quality ~62 of 100). It is not published; "
-                         "it would replace the satellite nowcast only if it beats it here.")
+                         "warm-shower layers. Nevis is 161 km from Le Moule (quality ~62 of 100)."
+                         + (" Home Assistant gets it since 2026-12-07 (before that, the satellite nowcast)."
+                            if pub == "radar" else ""))
+        if pub == "satellite":
+            notes.append("Home Assistant gets the satellite nowcast (`nowcast.publish: satellite`).")
+        if radar is not None or hybrid is not None:
+            notes.append(f"Rows ending \"{SAME_CASES.strip(' ·')}\" score every nowcast again on only the cases all of "
+                         "them have, so they compare directly; the rows above them use each one's own cases.")
         # PEAK is scored on its rain over each gauge (from its 1 km map), not
         # over the house: 1–6 km is several of its grid squares. The global
         # models keep the house point; their cells span all three gauges.
@@ -345,7 +373,7 @@ def run(settings: Settings, db: Database, start: datetime, end: datetime, out_di
             main_fc = at_station(model_fc, peak_fields, scored.latitude, scored.longitude)
             notes.append(f"`wrf-home {PEAK_MODEL}` is scored on PEAK's rain over each gauge, read from its 0.01° rain map "
                          f"({len(peak_fields)} maps in the period), not on its house point; the other models use the house point.")
-        results = {w.name: score_window(hourly, main_fc, w, settings, nowcast, radar, hybrid)
+        results = {w.name: score_window(hourly, main_fc, w, settings, nowcast, radar, hybrid, same_cases=True)
                    for w in settings.verification.windows}
         # Every other station with a rain gauge in HA gets its own tables:
         # how much the island's rain differs over a few km is itself evidence.
@@ -361,7 +389,7 @@ def run(settings: Settings, db: Database, start: datetime, end: datetime, out_di
             hy2 = load_radar_nowcast(settings, db, start, end, st.name, HYBRID_VARIANT)
             st_fc = at_station(model_fc, peak_fields, st.latitude, st.longitude)
             for w in settings.verification.windows:
-                results[f"{w.name} · at {st.name}"] = score_window(h2, st_fc, w, settings, nc2, rd2, hy2)
+                results[f"{w.name} · at {st.name}"] = score_window(h2, st_fc, w, settings, nc2, rd2, hy2, same_cases=True)
         md = render_markdown(results, settings, start, end, notes)
         md += onekm_section(settings)
     path = None

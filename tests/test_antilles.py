@@ -14,7 +14,7 @@ from nevis_forecast.goes.antilles import AntillesArchive, frame_time, read
 from nevis_forecast.goes.geo import Grid
 from nevis_forecast.nowcast.engine import NowcastResult
 from nevis_forecast.nowcast.job import NowcastJob, warm_layers
-from nevis_forecast.verify.report import RADAR_ROW, score_window
+from nevis_forecast.verify.report import RADAR_ROW, SAME_CASES, score_window
 
 S = load_settings(Path(__file__).resolve().parents[1] / "config" / "settings.yaml")
 PROJ = ("+proj=merc +lat_0=0 +lon_0=0 +lat_ts=15.501 +ellps=WGS84 +datum=WGS84 "
@@ -137,3 +137,76 @@ def test_radar_row_is_scored_only_in_short_windows():
     long_ = score_window(hourly, {}, Window(name="day1_24h", start_h=0, length_h=24), S, None, radar)
     assert any(r.forecast == RADAR_ROW and r.kind == "nowcast variant" and r.s.n > 50 for r in short)
     assert not any(r.forecast == RADAR_ROW for r in long_)
+
+
+def test_report_scores_the_nowcasts_again_on_the_cases_they_share():
+    hrs = pd.date_range("2026-11-01 01:00", periods=24 * 6, freq="h", tz="UTC")
+    hourly = pd.DataFrame({"hour_end": hrs, "value": np.where(np.arange(len(hrs)) % 5 == 0, 1.0, 0.0),
+                           "complete": True})
+
+    def runs(issued, mm):
+        return pd.DataFrame([{"issued_at": it, "step_minutes": 10,
+                              "valid_end": [it + timedelta(minutes=10 * (i + 1)) for i in range(21)],
+                              "member_mm": np.full((4, 21), mm).tolist()} for it in issued])
+    issued = hrs - pd.Timedelta(minutes=5)
+    main = runs(issued, 0.05)
+    radar = runs(issued[len(issued) // 2:], 0.0)          # the radar starts halfway through
+    w = Window(name="next_1h", start_h=0, length_h=1)
+    rows = {r.forecast: r for r in score_window(hourly, {}, w, S, main, radar, same_cases=True)}
+    same = {n: r for n, r in rows.items() if r.kind == "same cases"}
+    assert set(same) == {"nowcast" + SAME_CASES, RADAR_ROW + SAME_CASES}
+    assert same["nowcast" + SAME_CASES].s.n == same[RADAR_ROW + SAME_CASES].s.n == rows[RADAR_ROW].s.n
+    assert rows["nowcast"].s.n > rows[RADAR_ROW].s.n
+    # The page's scores table does not ask for them.
+    assert not any(r.kind == "same cases" for r in score_window(hourly, {}, w, S, main, radar))
+
+
+def _job_with_variants(tmp_path, publish, current=True):
+    s = S.model_copy(deep=True)
+    s.goes.tiles_dir = str(tmp_path / "goes")
+    s.mf_radar.archive_dir = str(tmp_path / "mf")
+    s.nowcast.publish = publish
+    job = NowcastJob(s, FakeDB(), source=object(), clock=lambda: T)
+    ve = [T + timedelta(minutes=10 * (k + 1)) for k in range(21)]
+    res = NowcastResult(issued_at=T, frame_time=T, status="ok", method="steps", n_frames=3, step_minutes=10,
+                        valid_end=ve, points={"house": np.full((2, 21), 9.0 / 10)},
+                        sat_points={"house": np.full((2, 21), 8.0 / 10)}, calibration={1: {"a": 1, "b": 0}},
+                        layers={"background": {"points": {}}})
+    rr = NowcastResult(issued_at=T, frame_time=T - timedelta(minutes=5), status="ok" if current else "stale",
+                       method="steps", n_frames=3, step_minutes=10, valid_end=ve,
+                       points={"house": np.full((2, 21), 2.0 / 10)}, sat_points={"house": np.full((2, 21), 1.0 / 10)},
+                       layers={"background": {"points": {}}})
+    if current:
+        res.variants = {"radar": (ve, {"house": np.full((2, 21), 1.0 / 10)}),
+                        "hybrid": (ve, {"house": np.full((2, 21), 2.0 / 10)})}
+        job.hybrid = rr
+    return job, res
+
+
+def test_home_assistant_gets_the_radar_only_nowcast_when_chosen(tmp_path):
+    from nevis_forecast.publish.mqtt import build_state
+
+    job, res = _job_with_variants(tmp_path, "radar")
+    pub = job.published(res)
+    assert pub.points["house"][0, 0] == 0.1 and pub.sat_points == {} and pub.calibration == {}
+    assert pub.layers == {"published": "radar"} and pub.frame_time == T - timedelta(minutes=5)
+    attrs = build_state(pub, job.s, None, None, now=T)["attributes"]
+    assert attrs["source"].startswith("Météo-France Antilles radar") and "PROXY" not in attrs["source"]
+    assert attrs["rain_prob_1h_satellite_only"] is None
+    # hybrid: the radar with its layers
+    job.s.nowcast.publish = "hybrid"
+    pub = job.published(res)
+    assert pub.points["house"][0, 0] == 0.2 and pub.layers["published"] == "hybrid" and "background" in pub.layers
+    # satellite: the run as it was
+    job.s.nowcast.publish = "satellite"
+    assert job.published(res) is res
+
+
+def test_a_missing_radar_nowcast_falls_back_to_the_satellite_one(tmp_path):
+    from nevis_forecast.publish.mqtt import build_state
+
+    job, res = _job_with_variants(tmp_path, "radar", current=False)
+    pub = job.published(res)
+    assert pub is res and pub.points["house"][0, 0] == 0.9 and pub.calibration
+    assert pub.layers["published"] == "satellite"
+    assert "PROXY" in build_state(pub, job.s, None, None, now=T)["attributes"]["source"]

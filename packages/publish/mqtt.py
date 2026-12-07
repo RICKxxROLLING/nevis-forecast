@@ -92,6 +92,24 @@ ENTITIES = (
 CATCH_RANGE = (200.0, 6000.0)
 
 
+def nowcast_source(res: NowcastResult | None, settings: Settings) -> str:
+    """What the published nowcast is made from, for the `source` attribute."""
+    ly = (res.layers if res is not None else None) or {}
+    pub = ly.get("published")
+    if pub == "radar":
+        return "Météo-France Antilles radar (measured rain), moved forward; no warm-shower layers"
+    if pub == "hybrid":
+        return ("Météo-France Antilles radar (measured rain), moved forward, + model background for warm "
+                "trade-wind showers + showers on nearby stations carried downwind")
+    if settings.goes is not None and settings.goes.source == "mrms":
+        return "NOAA MRMS radar rain rate (measured rain), moved forward"
+    s = ("GOES-19 IR cloud-top PROXY (not a measurement) + model background for warm trade-wind "
+         "showers scaled by low cloud upwind + showers on nearby stations carried downwind")
+    if pub == "satellite" and ly.get("published_note"):
+        s += f" ({ly['published_note']})"
+    return s
+
+
 def build_state(res: NowcastResult | None, settings: Settings, catch_gal_per_in: float | None,
                 forecast_24h: dict | None, now: datetime | None = None, skill: dict | None = None) -> dict:
     """The JSON published on nevis/state, plus which layers are online."""
@@ -138,8 +156,7 @@ def build_state(res: NowcastResult | None, settings: Settings, catch_gal_per_in:
         "method": res.method if res else None,
         "frame_time": res.frame_time.isoformat() if res and res.frame_time else None,
         "detail": res.detail if res else "no nowcast yet",
-        "source": ("GOES-19 IR cloud-top PROXY (not a measurement) + model background for warm trade-wind "
-                   "showers scaled by low cloud upwind + showers on nearby stations carried downwind"),
+        "source": nowcast_source(res, settings),
         "proxy_version": res.proxy_version if res else None,
         "skill": "unverified until the weekly report shows it beating persistence and climatology",
         "calibration": ("adopted for " + ", ".join(f"{h} h" for h in sorted(res.calibration))

@@ -1,4 +1,4 @@
-"""The 1-hour nowcast's Brier skill against persistence, trailing 30 days,
+"""The published 1-hour nowcast's Brier skill against persistence, trailing 30 days,
 for `sensor.nevis_nowcast_skill`.
 
     BSS = 1 − Brier(nowcast chance) / Brier(persistence)
@@ -30,9 +30,14 @@ def nowcast_skill_1h(settings: Settings, db, now: datetime, days: int = 30) -> d
     hourly = db.load_obs_hourly(key, start, now) if key else None
     if hourly is None or hourly.empty:
         return None
-    from .report import load_nowcast
+    from .report import load_nowcast, load_radar_nowcast
 
-    runs = load_nowcast(settings, db, start, now)
+    # Score the nowcast Home Assistant gets: a radar variant when it is the
+    # one published (its runs only; hours it fell back are not counted).
+    want = settings.nowcast.publish
+    runs = load_radar_nowcast(settings, db, start, now, variant=want) if want != "satellite" else None
+    if runs is None:
+        runs = load_nowcast(settings, db, start, now)
     if runs is None or runs.empty:
         return None
     thr = settings.verification.rain_threshold_mm
