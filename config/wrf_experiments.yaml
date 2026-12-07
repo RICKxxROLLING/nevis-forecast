@@ -52,3 +52,19 @@ experiments:
       inversion (~2 km), where the showers live. A third more work per step.
     run: {e_vert: 60}
     hours: 5.8
+  E_fine_terrain:
+    about: >-
+      Truer 1 km terrain. The nightly 1 km grid has Nevis at 597 m and St
+      Kitts at 781 m (real 985 and 1156 m): WPS's default heights are 30″
+      (~0.9 km), only interpolated onto 1 km cells, then smoothed. Here the
+      1 km grids take their heights from Copernicus GLO-90 (3″, averaged
+      into each cell) and the height smoothing is off on every grid
+      (geogrid smooths per field, not per grid). Expected: Nevis ~700 m,
+      St Kitts ~850 m, the 3 km Nevis 330 → ~490 m, slopes under 20°, so
+      the time step stays. Build the data first with `nevis wrf terrain`;
+      until then this waits.
+    wps:
+      geogrid:
+        geog_data_res: [default, default, cop90+default]
+        opt_geogrid_tbl_path: /geog/tbl_cop90/
+    needs: [topo_cop90/index, tbl_cop90/GEOGRID.TBL]
