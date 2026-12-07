@@ -39,6 +39,13 @@ ARPEGE = HEADER + """\
    8 |   1  |   0  |      | SOILHGT  | m       | Terrain field of source analysis        |  0  |  3  |  6  |   1 |
 """ + FOOTER
 
+# metgrid writes every field it is given; GEOPT (kept so ungrib can make
+# HGT) has no entry in WPS's METGRID.TBL, so it went out on 26 levels beside
+# 27-level fields and the met_em write failed (PC test, 2026-12-07). Shell for
+# the run folder: WPS's table with GEOPT switched off in front.
+METGRID_TBL_CMD = ("{ echo '========================================'; echo 'name=GEOPT'; "
+                   "echo '        output=no'; cat /opt/WPS/metgrid/METGRID.TBL.ARW; } > METGRID.TBL")
+
 GFS_SOIL = HEADER + """\
  144 | 112  |   0  |  10  | SM000010 | fraction| Soil Moist 0-10 cm below grn layer (Up) |  2  |  0  | 192 | 106 |
  144 | 112  |  10  |  40  | SM010040 | fraction| Soil Moist 10-40 cm below grn layer     |  2  |  0  | 192 | 106 |

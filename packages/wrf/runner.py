@@ -200,8 +200,12 @@ class Runner:
                   f"ln -sf {namelist.WPS_HOME}/ungrib/Variable_Tables/Vtable.GFS Vtable && "
                   f"{namelist.WPS_HOME}/ungrib.exe", self.run_dir)
 
+    def _metgrid_cmd(self) -> str:
+        tbl = f"{vtables.METGRID_TBL_CMD} && " if self.cfg.parent == "arpege" else ""
+        return f"{tbl}{namelist.WPS_HOME}/metgrid.exe"
+
     def step_metgrid(self) -> None:
-        self.exec(f"{namelist.WPS_HOME}/metgrid.exe", self.run_dir)
+        self.exec(self._metgrid_cmd(), self.run_dir)
 
     def metgrid_levels(self) -> tuple[int, int]:
         first = sorted(self.run_dir.glob("met_em.d01.*.nc"))
@@ -291,7 +295,7 @@ class Runner:
                 (real_dir / "namelist.wps").write_text(text, encoding="utf-8")
             # The main run's ungribbed parent files, on this layout.
             links = " && ".join(f"ln -sf ../../{p}:* ." for p in namelist.sources(self.cfg))
-            self.exec(f"{links} && {namelist.WPS_HOME}/metgrid.exe", real_dir)
+            self.exec(f"{links} && {self._metgrid_cmd()}", real_dir)
             levels, soil = (34, 4) if self.dry_run else _levels(real_dir)
             if not self.dry_run:
                 (real_dir / "namelist.input").write_text(

@@ -88,7 +88,9 @@ def wps(cfg: WrfConfig, layout: Layout, cycle: datetime, static_dir: str, prefix
             "geog_data_path": GEOG_MOUNT,
         },
         "ungrib": {"out_format": "WPS", "prefix": prefix or sources(cfg)[0]},
-        "metgrid": {"fg_name": sources(cfg), "io_form_metgrid": 2, "opt_metgrid_tbl_path": f"{WPS_HOME}/metgrid/"},
+        # ARPEGE: the runner's own METGRID.TBL in the run folder (vtables.METGRID_TBL_CMD).
+        "metgrid": {"fg_name": sources(cfg), "io_form_metgrid": 2,
+                    "opt_metgrid_tbl_path": "./" if cfg.parent == "arpege" else f"{WPS_HOME}/metgrid/"},
     }
     for g, items in cfg.wps_namelist.items():
         groups.setdefault(g, {}).update(items)

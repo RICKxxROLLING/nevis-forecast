@@ -186,6 +186,9 @@ def test_arpege_parent_runs_two_ungrib_passes(cfg):
     assert "fetch ARPEGE" in joined
     assert joined.index("Vtable.GFS_SOIL") < joined.index("Vtable.ARPEGE") < joined.index("metgrid.exe")
     assert "link_grib.csh arpege/arpege.t*" in joined
+    # Its own METGRID.TBL, with GEOPT not written to met_em.
+    assert "opt_metgrid_tbl_path         = './'," in w
+    assert "name=GEOPT" in joined and "output=no" in joined and joined.index("name=GEOPT") < joined.index("metgrid.exe")
 
 
 def test_experiment_can_switch_the_parent(cfg):
