@@ -68,7 +68,7 @@ def _main(argv: list[str] | None = None) -> int:
     gr.add_argument("--frames", type=int, default=6)
     gr.add_argument("--out", required=True)
     wr = sub.add_parser("wrf", help="Phase 3 trial (in development): WRF 9/3/1 km on the PC")
-    wr.add_argument("action", choices=["plan", "namelists", "fetch", "run", "store", "experiment", "experiments"])
+    wr.add_argument("action", choices=["plan", "namelists", "fetch", "arpege", "run", "store", "experiment", "experiments"])
     wr.add_argument("--wrf-config", help="default config/wrf.yaml")
     wr.add_argument("--cycle", help="cycle as YYYYMMDDHH (default: newest ready one)")
     wr.add_argument("--steps", help="comma-separated subset of: fetch,geogrid,ungrib,metgrid,real,wrf,post,store")
@@ -350,6 +350,13 @@ def _wrf(a, settings, secrets) -> int:
         return 0
     if a.action == "store":
         store(r.run_dir)
+        return 0
+    if a.action == "arpege":
+        # Bank a cycle's ARPEGE (cut to the domain, a few MB a time) in the
+        # archive before Météo-France's store drops it (~2 weeks), with no
+        # WRF run: experiments can then re-run that night from it.
+        files = r.fetch_arpege()
+        print(f"ARPEGE {cycle:%Y%m%d%H}: {len(files)} files, archived in {cfg.arpege.archive_dir}")
         return 0
     steps = a.steps.split(",") if a.steps else None
     can_store = bool(secrets.nevis_dsn) or a.dry_run

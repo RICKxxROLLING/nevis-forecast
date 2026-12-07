@@ -30,7 +30,7 @@ def load(path: str | Path | None = None) -> dict:
     with Path(path or default_path()).open(encoding="utf-8") as fh:
         spec = yaml.safe_load(fh) or {}
     for name, e in spec.get("experiments", {}).items():
-        unknown = set(e) - {"about", "namelist", "wps", "run", "hours"}
+        unknown = set(e) - {"about", "namelist", "wps", "run", "hours", "parent"}
         if unknown:
             raise ValueError(f"experiment {name}: unknown keys {sorted(unknown)}")
         check(name, e)
@@ -67,7 +67,11 @@ def configure(base: WrfConfig, spec: dict, name: str) -> WrfConfig:
     wps = {g: dict(items) for g, items in base.wps_namelist.items()}
     for g, items in (e.get("wps") or {}).items():
         wps.setdefault(g, {}).update(items)
-    return base.model_copy(update={"namelist": nl, "wps_namelist": wps, "run": run, "work_dir": work})
+    update = {"namelist": nl, "wps_namelist": wps, "run": run, "work_dir": work}
+    if e.get("parent"):
+        # Another parent model (ARPEGE): validated like the config's own field.
+        update["parent"] = type(base).model_validate({**base.model_dump(), "parent": e["parent"]}).parent
+    return base.model_copy(update=update)
 
 
 def model_name(name: str, model: str) -> str:

@@ -58,6 +58,28 @@ class Gfs(BaseModel):
     retries: int = 3
 
 
+class Arpege(BaseModel):
+    """Météo-France ARPEGE 0.25° (global) as the parent in place of GFS's
+    atmosphere: open data (Licence Ouverte 2.0), no key, in the public
+    object store the AROME logger also reads. The store keeps about two
+    weeks of runs, so a past night can be re-run only within that window
+    (or from the archive below). Soil still comes from GFS: ARPEGE publishes
+    only soil water on two layers, in Météo-France's own codes, and no deep
+    soil temperature (docs/PHASE3-WRF.md, "Choosing the parent model")."""
+
+    base_url: str = "https://meteofrance-pnt.s3.rbx.io.cloud.ovh.net"
+    # Pressure levels above this (lower pressure) are not fetched: the
+    # model top is run.p_top_pa (50 hPa), and ARPEGE goes up to 1 hPa.
+    min_pressure_pa: int = 5000
+    workers: int = Field(default=8, ge=1)
+    timeout_s: float = 120
+    retries: int = 3
+    # Each cycle's cut-down files (a few MB a time) are kept here, so past
+    # nights can be re-run after the store has dropped them.
+    archive_dir: str = "~/nevis-wrf/arpege-archive"
+    archive_days: int = Field(default=120, ge=0)
+
+
 class Run(BaseModel):
     cycle_hour: int = 0               # 00 UTC GFS
     lead_hours: int = 48
@@ -135,6 +157,10 @@ class WrfConfig(BaseModel):
     domains: list[Domain]
     physics: Physics = Field(default_factory=Physics)
     gfs: Gfs = Field(default_factory=Gfs)
+    # Where the atmosphere comes from. "arpege": ARPEGE's atmosphere and
+    # surface, GFS's soil (both still fetched, at gfs.interval_hours).
+    parent: Literal["gfs", "arpege"] = "gfs"
+    arpege: Arpege = Field(default_factory=Arpege)
     run: Run = Field(default_factory=Run)
     store: Store = Field(default_factory=Store)
     downscale: list[Downscale] = []

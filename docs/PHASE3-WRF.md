@@ -312,10 +312,10 @@ tomorrow, ~8 h of computing).
 |---|---|---|---|---|---|---|---|
 | **GFS** (now) | 2.27 mm / 0.33 | NOMADS, AWS | GRIB2, 0.25°, 30+ levels | Yes | Standard (`Vtable.GFS`) | none | 00 UTC online ~03:30 UTC |
 | **ECMWF IFS** | 2.03 / 0.57 | ECMWF open data (keeps only ~4 days) | GRIB2, 0.25°, 13 pressure levels | Yes, but as one variable on 4 layers | ECMWF's patched `rd_grib2.F` and `Vtable.ECMWF_GRIB2_opendata` (a separate ungrib.exe); reported to match the full IFS data on all soil levels | 1–2 days: fetcher, rebuild ungrib with the patch in the Docker image, Vtable | Easiest second parent. Check when 00 UTC is online; may need 18 UTC |
-| **Météo-France ARPEGE** | 0.98 / 0.60 | data.gouv.fr, no key | GRIB2 0.25° (also 0.1°), packets by lead (00–24, 25–48, 49–72 h) | To check in the packet description | None known | 2–4 days: confirm levels and soil, write a Vtable, test | Best so far. 00/06/12/18 UTC runs |
+| **Météo-France ARPEGE** | 0.98 / 0.60 | Météo-France's public object store (as AROME), no key | GRIB2 0.25° global, CCSDS-packed; packets by lead (000–024, 025–048, 049–072, 073–102 h); IP1 = T, RH, u, v, geopotential on 34 levels 1–1000 hPa, 3-hourly | Only soil water on 2 layers in local codes (2/3/192, 193, 254, kg m⁻²), no deep soil temperature: soil from GFS | **Built 2026-12-07** (`parent: arpege`, see below) | done; needs a first run on the PC | Best so far. 00 UTC packets online 03:15–03:55 UTC |
 | **ICON** | 1.23 / 0.50 | DWD open data, no key | GRIB2 on ICON's triangle mesh, not a lat-lon grid | Yes | ungrib can't read the mesh | 3–5 days: regrid with CDO or DWD's tool (needs DWD's grid files), Vtable | ICON-EU is lat-lon but doesn't reach the Caribbean |
 | **UK Met Office** | 1.78 / 0.14 | AWS (2-year archive, "research and evaluation"); DataHub serves GRIB2 | NetCDF on AWS, one file per variable per step; ~0.09° | Not confirmed | None | 4–6 days: convert NetCDF to WPS intermediate files in Python, confirm soil, possibly use GFS soil | Best at "any rain in 24 h" (CSI 0.59 at 0.2 mm), worst at 1 mm days |
-| **AROME-Antilles** | 1.89 / 0.17 | Météo-France API (key) | ~2.5 km regional | — | — | Not a candidate | Regional: it can't feed the 9 km outer domain; a rival to our 1 km, not a parent |
+| **AROME-Antilles** | 1.89 / 0.17 | Same public store, no key | ~2.5 km regional, 48 h | None in the open packets | — | Not a candidate | No soil, 19 levels only up to 100 hPa (our top is 50 hPa), 00 UTC run online only 06:30–07:20 UTC; a rival to our 1 km, not a parent |
 
 Build notes for whichever is chosen:
 
@@ -327,6 +327,41 @@ Build notes for whichever is chosen:
   read, WRF can take soil from GFS and the atmosphere from the parent
   (works, but mixing is a compromise).
 - One parent a night: the PC has no time for two runs.
+
+### ARPEGE as parent (built 2026-12-07, not yet run)
+
+`parent: arpege` in config/wrf.yaml, or in one experiment of
+config/wrf_experiments.yaml, takes the atmosphere and surface from ARPEGE
+and only the soil (and land mask, snow, sea ice) from GFS:
+
+- `arpege.py` walks each packet's GRIB2 headers with small range reads,
+  downloads only the messages needed (3-hourly; T, RH, u, v, geopotential
+  from 1000 to 50 hPa, 26 levels; sea-level and surface pressure, 2 m T and
+  RH, 10 m wind, skin temperature, terrain), cuts them to exactly the grid
+  points of the GFS filter's box and re-packs them with simple packing
+  (the store's CCSDS packing may not be readable by ungrib). One file per
+  lead, ~1.6 MB. Measured from the cloud on the 7 Dec 00 UTC run: 6 h
+  took 9 min, almost all of it walking ~1 500 headers of the IP1 packet one
+  by one; the packets are walked in parallel, so 54 h should take about as
+  long. Then ~60 MB of data.
+- ungrib runs twice: `Vtable.GFS_SOIL` on the GFS files (prefix GFS), then
+  `Vtable.ARPEGE` on the ARPEGE files (prefix ARP); the two share no field,
+  and metgrid reads both (`fg_name = 'ARP', 'GFS'`). Both tables are in
+  `vtables.py` and written into the run folder.
+- The cut files are archived in `~/nevis-wrf/arpege-archive` like the GFS
+  ones. Météo-France's store keeps only ~2 weeks, so `nevis wrf arpege
+  --cycle YYYYMMDDHH` banks a night without running WRF.
+- The run log records `parent`.
+
+What could still go wrong on the first real run (check `last_step.log`):
+ungrib refusing a field code, metgrid asking for a land mask from the ARPEGE
+source for SKINTEMP, or real.exe disliking the GFS soil under ARPEGE
+terrain. All are fixable in the tables.
+
+Sources (2026-12-07): the store's listing and the files themselves
+(meteofrance-pnt.s3.rbx.io.cloud.ovh.net, prefix pnt/<run>/arpege/025/);
+Météo-France, "Descriptif technique des paquets ARPEGE" (2024);
+WPS 4.6 ungrib/Variable_Tables/Vtable.GFS and ungrib/src/rrpr.F (GEOPT → HGT).
 
 Sources: ECMWF, "How to download ECMWF Open Data forecast required to
 initialise WRF model" (confluence.ecmwf.int/x/QOoHIQ); WRF forum thread
