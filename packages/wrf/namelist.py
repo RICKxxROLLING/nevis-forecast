@@ -46,9 +46,18 @@ def wrf_date(t: datetime) -> str:
     return t.strftime("%Y-%m-%d_%H:%M:%S")
 
 
-def wps(cfg: WrfConfig, layout: Layout, cycle: datetime, static_dir: str) -> str:
+def sources(cfg: WrfConfig) -> list[str]:
+    """ungrib output prefixes, in metgrid's fg_name order. GFS alone: FILE.
+    ARPEGE: its atmosphere (ARP) and GFS's soil (GFS), two ungrib passes
+    with tables that share no field (vtables.py)."""
+    return ["ARP", "GFS"] if cfg.parent == "arpege" else ["FILE"]
+
+
+def wps(cfg: WrfConfig, layout: Layout, cycle: datetime, static_dir: str, prefix: str | None = None) -> str:
     """`static_dir` is the container path where geogrid's geo_em files live
-    (made once per domain layout, reused by every cycle's metgrid)."""
+    (made once per domain layout, reused by every cycle's metgrid).
+    `prefix`: ungrib's output prefix for this pass (default: the first
+    source)."""
     n = len(layout.domains)
     end = cycle + timedelta(hours=cfg.run.lead_hours)
     d = layout.domains
@@ -78,8 +87,8 @@ def wps(cfg: WrfConfig, layout: Layout, cycle: datetime, static_dir: str) -> str
             "truelat1": round(p.ref_lat, 4), "stand_lon": round(p.ref_lon, 4),
             "geog_data_path": GEOG_MOUNT,
         },
-        "ungrib": {"out_format": "WPS", "prefix": "FILE"},
-        "metgrid": {"fg_name": "FILE", "io_form_metgrid": 2, "opt_metgrid_tbl_path": f"{WPS_HOME}/metgrid/"},
+        "ungrib": {"out_format": "WPS", "prefix": prefix or sources(cfg)[0]},
+        "metgrid": {"fg_name": sources(cfg), "io_form_metgrid": 2, "opt_metgrid_tbl_path": f"{WPS_HOME}/metgrid/"},
     }
     for g, items in cfg.wps_namelist.items():
         groups.setdefault(g, {}).update(items)

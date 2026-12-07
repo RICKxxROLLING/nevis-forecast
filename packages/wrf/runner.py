@@ -1,8 +1,10 @@
 """One WRF cycle, step by step, with every step timed.
 
-    fetch     GFS boundary files (gfs.py)
+    fetch     GFS boundary files (gfs.py); with `parent: arpege` also
+              ARPEGE's, cut to the same box (arpege.py)
     geogrid   static fields, once per domain layout (reused after)
-    ungrib    GFS GRIB → WPS intermediate files
+    ungrib    GFS GRIB → WPS intermediate files (ARPEGE: two passes, its
+              atmosphere and GFS's soil, vtables.py)
     metgrid   onto the domains
     real      initial and boundary conditions (namelist.input written first,
               with the level counts read from the met_em files)
@@ -32,7 +34,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from . import gfs, namelist, pause, post
+from . import arpege, gfs, namelist, pause, post, vtables
 from .config import Downscale, WrfConfig
 from .domain import Layout, place
 from .ncio import NcFile
@@ -127,6 +129,8 @@ class Runner:
         if self.dry_run:
             self.commands.append(f"fetch GFS {self.cycle:%Y%m%d %H}Z f000-f{self.cfg.run.lead_hours:03d} "
                                  f"every {self.cfg.gfs.interval_hours} h, box {self.layout.bounds()}")
+            if self.cfg.parent == "arpege":
+                self.commands.append(f"fetch ARPEGE {self.cycle:%Y%m%d %H}Z same leads, cut to the GFS box")
             return
         dest = self.run_dir / "gfs"
         arch = Path(self.cfg.run.gfs_archive_dir).expanduser() / f"{self.cycle:%Y%m%d%H}"
@@ -138,12 +142,38 @@ class Runner:
         files = gfs.fetch(self.cfg.gfs, self.cycle, self.cfg.run.lead_hours, self.layout.bounds(), dest)
         archive_gfs(files, arch, Path(self.cfg.run.gfs_archive_dir).expanduser(), self.cfg.run.gfs_archive_days,
                     self.clock())
+        if self.cfg.parent == "arpege":
+            self.fetch_arpege(files[0])
 
-    def _write_wps(self, where: Path) -> None:
-        text = namelist.wps(self.cfg, self.layout, self.cycle, self.cpath(self.static))
+    def fetch_arpege(self, gfs_first: Path | None = None) -> list[Path]:
+        """ARPEGE for this cycle, cut to the GFS files' own box (so the land
+        mask, which comes from GFS, lines up), from the archive when it has
+        the cycle."""
+        cfg = self.cfg.arpege
+        box = (arpege.grid_box(gfs_first) if gfs_first else None) or arpege.box_from_bounds(
+            self.layout.bounds(), self.cfg.gfs.margin_deg)
+        dest = self.run_dir / "arpege"
+        root = Path(cfg.archive_dir).expanduser()
+        arch = root / f"{self.cycle:%Y%m%d%H}"
+        if arch.is_dir():
+            dest.mkdir(parents=True, exist_ok=True)
+            for f in arch.iterdir():
+                if gfs.is_whole_grib(f) and not (dest / f.name).exists():
+                    shutil.copy2(f, dest / f.name)
+        files = arpege.fetch(cfg, self.cycle, self.cfg.run.lead_hours, self.cfg.gfs.interval_hours, box, dest)
+        archive_gfs(files, arch, root, cfg.archive_days, self.clock())
+        return files
+
+    def _write_wps(self, where: Path, prefix: str | None = None) -> None:
+        text = namelist.wps(self.cfg, self.layout, self.cycle, self.cpath(self.static), prefix=prefix)
         if not self.dry_run:
             where.mkdir(parents=True, exist_ok=True)
             (where / "namelist.wps").write_text(text, encoding="utf-8")
+
+    def _write(self, name: str, text: str) -> None:
+        if not self.dry_run:
+            self.run_dir.mkdir(parents=True, exist_ok=True)
+            (self.run_dir / name).write_text(text, encoding="utf-8")
 
     def step_geogrid(self) -> None:
         if (self.static / f"geo_em.d{len(self.layout.domains):02d}.nc").is_file():
@@ -153,6 +183,18 @@ class Runner:
         self.exec(f"{namelist.WPS_HOME}/geogrid.exe", self.static)
 
     def step_ungrib(self) -> None:
+        if self.cfg.parent == "arpege":
+            # Pass 1: GFS's soil, land mask and snow only.
+            self._write_wps(self.run_dir, prefix="GFS")
+            self._write("Vtable.GFS_SOIL", vtables.GFS_SOIL)
+            self.exec(f"{namelist.WPS_HOME}/link_grib.csh gfs/gfs.t* && ln -sf Vtable.GFS_SOIL Vtable && "
+                      f"{namelist.WPS_HOME}/ungrib.exe", self.run_dir)
+            # Pass 2: ARPEGE's atmosphere and surface. metgrid then reads both.
+            self._write_wps(self.run_dir, prefix="ARP")
+            self._write("Vtable.ARPEGE", vtables.ARPEGE)
+            self.exec(f"{namelist.WPS_HOME}/link_grib.csh arpege/arpege.t* && ln -sf Vtable.ARPEGE Vtable && "
+                      f"{namelist.WPS_HOME}/ungrib.exe", self.run_dir)
+            return
         self._write_wps(self.run_dir)
         self.exec(f"{namelist.WPS_HOME}/link_grib.csh gfs/gfs.t* && "
                   f"ln -sf {namelist.WPS_HOME}/ungrib/Variable_Tables/Vtable.GFS Vtable && "
@@ -247,8 +289,9 @@ class Runner:
             if not self.dry_run:
                 real_dir.mkdir(parents=True, exist_ok=True)
                 (real_dir / "namelist.wps").write_text(text, encoding="utf-8")
-            # The main run's ungribbed GFS, on this layout.
-            self.exec(f"ln -sf ../../FILE:* . && {namelist.WPS_HOME}/metgrid.exe", real_dir)
+            # The main run's ungribbed parent files, on this layout.
+            links = " && ".join(f"ln -sf ../../{p}:* ." for p in namelist.sources(self.cfg))
+            self.exec(f"{links} && {namelist.WPS_HOME}/metgrid.exe", real_dir)
             levels, soil = (34, 4) if self.dry_run else _levels(real_dir)
             if not self.dry_run:
                 (real_dir / "namelist.input").write_text(
@@ -331,7 +374,8 @@ class Runner:
             # Room for this run before it starts (it counts as one of keep_runs).
             before = retain(self.work / "runs", self.cfg.run.keep_runs, self.cfg.run.max_runs_gb, keep=self.run_dir)
             self.run_dir.mkdir(parents=True, exist_ok=True)
-        rec = {"cycle": self.cycle.isoformat(), "layout": layout_id(self.cfg), "steps": [], "status": "running",
+        rec = {"cycle": self.cycle.isoformat(), "layout": layout_id(self.cfg), "parent": self.cfg.parent,
+               "steps": [], "status": "running",
                "started_at": self.clock().isoformat()}
         posted = False
         self.started = time.time()
@@ -424,9 +468,9 @@ def prune(run_dir: Path) -> int:
     the namelists; in each downscale folder only its map, logs and
     namelists. Returns bytes freed."""
     freed = 0
-    patterns = ["GRIBFILE.*", "FILE:*", "met_em.*", "wrfout_d01_*", "wrfout_d02_*", "wrfbdy_*", "wrfinput_*",
-                "gfs/*", *THOMPSON_TABLES,
-                "ds_*/real/*.nc", "ds_*/real/FILE:*", "ds_*/real/wrf*", "ds_*/wrfout_*", "ds_*/wrfinput_*",
+    patterns = ["GRIBFILE.*", "FILE:*", "ARP:*", "GFS:*", "PFILE:*", "met_em.*", "wrfout_d01_*", "wrfout_d02_*", "wrfbdy_*", "wrfinput_*",
+                "gfs/*", "arpege/*", *THOMPSON_TABLES,
+                "ds_*/real/*.nc", "ds_*/real/FILE:*", "ds_*/real/ARP:*", "ds_*/real/GFS:*", "ds_*/real/wrf*", "ds_*/wrfout_*", "ds_*/wrfinput_*",
                 "ds_*/wrfbdy_*", "ds_*/wrfndi_*"]
     for pat in patterns:
         for p in run_dir.glob(pat):

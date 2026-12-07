@@ -68,3 +68,15 @@ experiments:
         geog_data_res: [default, default, cop90+default]
         opt_geogrid_tbl_path: /geog/tbl_cop90/
     needs: [topo_cop90/index, tbl_cop90/GEOGRID.TBL]
+
+# Parent-model test (2026-12-07, docs/PHASE3-WRF.md "ARPEGE as parent"): NOT
+# queued yet, so it can't mix with the physics screen. After the physics pick,
+# copy the winning physics into config/wrf.yaml, set `cycles` to recent nights
+# (Météo-France keeps ~2 weeks; `nevis wrf arpege --cycle …` banks older
+# ones), and uncomment:
+#
+#  F_arpege_parent:
+#    about: >-
+#      ARPEGE's atmosphere and surface instead of GFS's (soil still from
+#      GFS): does better moisture at the edges make the 1 km grid less dry?
+#    parent: arpege
