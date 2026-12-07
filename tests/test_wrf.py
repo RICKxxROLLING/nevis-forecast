@@ -620,6 +620,59 @@ def test_a_step_waits_while_paused(wrf_home):
     assert pause.wait_while_paused(poll_s=10, sleep=sleep) == 30
 
 
+def test_a_game_never_holds_the_nightly_forecast(cfg, wrf_home, monkeypatch):
+    """Only experiments are paused: the nightly run must be stored before the
+    12 UTC day-ahead issue time, so a pause flag neither holds its steps nor
+    counts as paused time."""
+    import dataclasses
+    import time as _t
+    from nevis_forecast.wrf import pause
+    wrf_home.mkdir()
+    pause.flag_path().write_text(f"{_t.time() - 600:.0f} {_t.time() + 3600:.0f}")
+    local = cfg.model_copy(update={"executor": "local"}) if hasattr(cfg, "model_copy") else \
+        dataclasses.replace(cfg, executor="local")
+    monkeypatch.setattr(pause, "wait_while_paused",
+                        lambda **kw: pytest.fail("the nightly run waited for a pause"))
+    r = runner.Runner(local, CYCLE, job="nightly")
+    r.run_dir.mkdir(parents=True)
+    r.exec("true", r.run_dir)                               # runs at once
+    # An experiment still waits.
+    waited = []
+    monkeypatch.setattr(pause, "wait_while_paused", lambda **kw: waited.append(1) or 0.0)
+    runner.Runner(local, CYCLE, job="experiment").exec("true", r.run_dir)
+    assert waited == [1]
+
+
+def test_the_pause_script_freezes_experiments_only(tmp_path):
+    import os
+    import subprocess
+    import time as _t
+    script = Path(__file__).resolve().parents[1] / "scripts" / "wrf-pause.sh"
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    calls = tmp_path / "docker.calls"
+    (bindir / "docker").write_text(f'#!/bin/bash\necho "$*" >> {calls}\n[ "$1" = ps ] && echo abc\nexit 0\n')
+    (bindir / "docker").chmod(0o755)
+    home = tmp_path / "wrf"
+    env = {**os.environ, "NEVIS_WRF_HOME": str(home), "PATH": f"{bindir}:{os.environ['PATH']}"}
+    run = lambda *a: subprocess.run(["bash", str(script), *a], env=env, capture_output=True,  # noqa: E731
+                                    text=True, check=True).stdout.strip()
+    run("pause", "900")
+    ps = [c for c in calls.read_text().splitlines() if c.startswith("ps")]
+    assert ps and all("label=nevis.job=experiment" in c for c in ps)
+    # The nightly run holds the lock while a pause flag is set: not paused.
+    (home / "logs" / ".lock-holder").write_text("nightly\n")
+    holder = subprocess.Popen(["flock", str(home / "logs" / ".lock"), "sleep", "5"])
+    try:
+        for _ in range(50):
+            if run("status").split()[0] == "nightly":
+                break
+            _t.sleep(0.1)
+        assert run("status") == "nightly running 0"
+    finally:
+        holder.kill()
+
+
 def test_containers_are_labelled_and_niced(cfg):
     r = runner.Runner(cfg, CYCLE, dry_run=True, job="experiment")
     r.exec("true", r.run_dir)

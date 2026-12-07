@@ -2,8 +2,10 @@
 # Pause and resume WRF inside WSL, for the Windows watcher
 # (scripts/wrf-watch.ps1) or by hand. Nothing is lost: `docker pause`
 # freezes the containers where they are and `docker unpause` carries on.
+# Only the physics experiments are ever paused: the nightly forecast runs
+# on regardless, so it is stored before the 12 UTC day-ahead issue time.
 #
-#   wrf-pause.sh pause [SECONDS]  freeze the WRF containers and hold new
+#   wrf-pause.sh pause [SECONDS]  freeze the experiment containers and hold new
 #                                 steps for SECONDS (default 900); call again
 #                                 to extend. If nobody does, the run lifts
 #                                 the pause itself once it runs out.
@@ -23,8 +25,8 @@ FLAG="$HOME_WRF/paused"
 mkdir -p "$LOGS"
 now=$(date +%s)
 
-containers() {  # $1: running|paused
-    docker ps -q --filter label=nevis.job --filter "status=$1" 2>/dev/null
+containers() {  # $1: running|paused; $2: a job label (default: any)
+    docker ps -q --filter "label=nevis.job${2:+=$2}" --filter "status=$1" 2>/dev/null
 }
 
 job() {  # who holds the run lock, if anyone
@@ -41,7 +43,8 @@ pause)
     since=$now
     [ -f "$FLAG" ] && since=$(awk '{print $1; exit}' "$FLAG")
     echo "$since $((now + secs))" > "$FLAG"
-    ids=$(containers running)
+    # Experiments only; the nightly run ignores the flag too.
+    ids=$(containers running experiment)
     [ -n "$ids" ] && docker pause $ids > /dev/null
     echo "$(date -Is) pause ($(job)) $(echo $ids | wc -w) container(s)" >> "$LOGS/pause.log"
     ;;
@@ -61,7 +64,7 @@ status)
     state=idle
     if [ "$j" != none ]; then
         state=running
-        if [ -f "$FLAG" ]; then
+        if [ "$j" != nightly ] && [ -f "$FLAG" ]; then
             read -r since until < "$FLAG"
             [ "$until" -gt "$now" ] && state=paused
         fi

@@ -3,8 +3,10 @@
 # (register with scripts/register-wrf-task.ps1 -Watcher); settings in
 # config/wrf-watch.psd1.
 #
-# Pausing freezes the WRF containers inside WSL (scripts/wrf-pause.sh):
-# nothing is lost and the run carries on where it stopped. A pause is held
+# Pausing freezes the physics-experiment containers inside WSL
+# (scripts/wrf-pause.sh): nothing is lost and the run carries on where it
+# stopped. The nightly forecast is never paused, so it is stored in time
+# for the 12 UTC day-ahead table; it only runs at low priority. A pause is held
 # for 15 min at a time and refreshed while the game is on, so if this
 # watcher stops, the run resumes by itself.
 #
@@ -92,7 +94,7 @@ $lastBusy = $null           # when a reason to pause was last seen
 $lastReason = $null
 $pausedAt = $null           # last pause call (it is refreshed every 5 min)
 $vmPid = $null
-$nightlyExempt = $false     # this nightly run has been paused long enough
+$nightlyRunning = $false    # the nightly forecast holds the PC: never paused
 $priorityWarned = $false
 
 $vm = Get-Vm
@@ -108,12 +110,12 @@ while ($true) {
     $vm = Get-Vm
     if (-not $vm) {
         # WSL isn't running, so neither is WRF; never start it from here.
-        $vmPid = $null; $pausedAt = $null; $nightlyExempt = $false
+        $vmPid = $null; $pausedAt = $null; $nightlyRunning = $false
         Set-Content -Path $stateFile -Value 'idle (WSL is not running)'
         Start-Sleep -Seconds $cfg.IntervalSeconds
         continue
     }
-    if ($vm.Id -ne $vmPid) { $vmPid = $vm.Id; $pausedAt = $null; $nightlyExempt = $false }
+    if ($vm.Id -ne $vmPid) { $vmPid = $vm.Id; $pausedAt = $null; $nightlyRunning = $false }
 
     # Low priority, always (Windows forgets it when WSL restarts).
     if ($cfg.VmPriority -and "$($vm.PriorityClass)" -ne $cfg.VmPriority) {
@@ -128,21 +130,21 @@ while ($true) {
     $lastReason = $reason
     $busy = $lastBusy -and (($now - $lastBusy).TotalSeconds -lt $cfg.ResumeAfterSeconds)
 
-    if ($busy -and -not $nightlyExempt) {
+    if ($busy -and -not $nightlyRunning) {
         if (-not $pausedAt -or ($now - $pausedAt).TotalSeconds -ge 300) {
             $answer = Invoke-Pause $cfg.Distro 'status'
             if ($null -eq $answer) { Start-Sleep -Seconds $cfg.IntervalSeconds; continue }
-            $status = $answer -split '\s+'
-            $job, $state, $held = $status[0], $status[1], [int]$status[2]
-            if ($job -eq 'nightly' -and $state -eq 'paused' -and $held -ge 60 * $cfg.NightlyMaxPauseMinutes) {
-                [void](Invoke-Pause $cfg.Distro 'resume')
-                $nightlyExempt = $true; $pausedAt = $null
-                Log "nightly run paused $([int]($held / 60)) min: resumed at low priority so it is stored in time"
-            } elseif ($job -eq 'nightly' -and $cfg.NightlyMaxPauseMinutes -le 0) {
-                $nightlyExempt = $true
+            $job = ($answer -split '\s+')[0]
+            if ($job -eq 'nightly') {
+                # The nightly forecast is never paused. A pause left from an
+                # experiment just before it is lifted (wrf-pause.sh freezes
+                # only experiments, and the nightly runner ignores the flag).
+                if ($pausedAt) { [void](Invoke-Pause $cfg.Distro 'resume'); $pausedAt = $null }
+                $nightlyRunning = $true
+                Log "nightly forecast running: not paused ($reason)"
             } else {
                 if ($null -ne (Invoke-Pause $cfg.Distro 'pause 900')) {
-                    if (-not $pausedAt) { Log "paused WRF ($job, $state): $reason" }
+                    if (-not $pausedAt) { Log "paused WRF ($job): $reason" }
                     $pausedAt = $now
                 }
             }
@@ -153,11 +155,11 @@ while ($true) {
             $pausedAt = $null
         }
     }
-    if (-not $busy) { $nightlyExempt = $false }
+    if (-not $busy) { $nightlyRunning = $false }
     # For the manual switch to report what is happening.
     $shown = 'running'
     if ($pausedAt) { $shown = "paused ($(if ($reason) { $reason } else { 'resuming soon' }))" }
-    elseif ($busy -and $nightlyExempt) { $shown = 'running: the nightly forecast has been paused long enough' }
+    elseif ($busy -and $nightlyRunning) { $shown = 'running: the nightly forecast is never paused' }
     Set-Content -Path $stateFile -Value $shown
     Start-Sleep -Seconds $cfg.IntervalSeconds
 }

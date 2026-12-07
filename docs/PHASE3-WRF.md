@@ -158,13 +158,18 @@ WRF uses all 8 cores for hours, on the PC that is also used for games. So:
   10 s for: a full-screen Direct3D game, the GPU's 3D engine above 40 % for
   20 s (WRF never uses the GPU), a program listed in `config/wrf-watch.psd1`,
   or the manual switch. It then calls
-  `scripts/wrf-pause.sh pause`, which freezes the WRF containers
+  `scripts/wrf-pause.sh pause`, which freezes the experiment containers
   (`docker pause`: nothing is lost) and sets `~/nevis-wrf/paused`, so the
-  runner starts no new step. Three quiet minutes later it resumes.
+  experiment runner starts no new step. Three quiet minutes later it resumes.
+- **The nightly forecast is never paused** (from 2026-12-07), by a game or
+  by hand: only the physics experiments are. The nightly run stores PEAK at
+  ~11:00 UTC, about an hour before the 12 UTC day-ahead issue time that the
+  gate table scores; a 2 h pause would drop that day. It still runs at low
+  priority.
 - **Manual switch.** `scripts/wrf-pause-toggle.ps1 -Install` adds a
   "Pause WRF" shortcut to the desktop and Start menu: one click pauses, the
   next resumes at once, each with a notification (`-Status` only reports).
-  A pause by hand holds until switched off, except the nightly run's 2 h cap.
+  A pause by hand holds until switched off (experiments only).
 - **A pause runs out.** The flag holds for 15 min and the watcher renews it
   every 5; if the watcher dies or the PC sleeps, the runner lifts it itself.
 - **Paused time is not compute time.** Pauses are logged to
@@ -175,8 +180,7 @@ WRF uses all 8 cores for hours, on the PC that is also used for games. So:
   UTC, but a pause can push it past that. The nightly run waits 30 min for
   the lock, then stops the experiment (`wrf-pause.sh stop-experiments`): it
   is marked `interrupted` and runs again another day. The nightly run itself
-  is paused for at most 2 h in one go (`NightlyMaxPauseMinutes`), then runs
-  on at low priority so it is still stored before the 12 UTC scoring.
+  is never paused, so it is stored before the 12 UTC scoring.
 - A paused run keeps its memory (WSL may use up to 24 GB, `.wslconfig`); only the CPU is freed.
 - Logs: `%LOCALAPPDATA%\Nevis\wrf-watch.log` on Windows,
   `~/nevis-wrf/logs/pause.log` in WSL.
