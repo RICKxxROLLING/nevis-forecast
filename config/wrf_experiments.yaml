@@ -69,6 +69,17 @@ experiments:
         opt_geogrid_tbl_path: /geog/tbl_cop90/
     needs: [topo_cop90/index, tbl_cop90/GEOGRID.TBL]
 
+  G_wet_soil:
+    about: >-
+      Wet start for the islands' soil. GFS's 0.25° grid has no land at St
+      Kitts or Nevis, so every land cell on the 3 km and 1 km grids starts
+      with the soil moisture of the nearest GFS land cell (Antigua's, about
+      0.24, short of field capacity on clay soils). Here each land cell on
+      those grids starts at its own soil type's field capacity, as after a
+      wet spell: an upper bound on what the soil can add to the rain. If the
+      rain barely moves, soil is not why PEAK is dry.
+    soil: {moisture: fraction, fraction: 1.0, domains: [2, 3]}
+
 # Parent-model test (2026-12-07, docs/PHASE3-WRF.md "ARPEGE as parent"): NOT
 # queued yet, so it can't mix with the physics screen. After the physics pick,
 # copy the winning physics into config/wrf.yaml, set `cycles` to recent nights

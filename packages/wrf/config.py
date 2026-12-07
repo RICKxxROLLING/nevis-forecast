@@ -142,6 +142,18 @@ class Downscale(BaseModel):
     enabled: bool = True
 
 
+class Soil(BaseModel):
+    """Initial soil moisture. "parent": as real.exe makes it from the parent
+    (GFS), which has no land at St Kitts or Nevis and so gives both islands
+    Antigua's one value. "fraction": each land cell set to its soil type's
+    wilting point + fraction × (field capacity − wilting point) on every
+    layer, after real.exe, on the listed domains (1-based; soil.py)."""
+
+    moisture: Literal["parent", "fraction"] = "parent"
+    fraction: float = Field(default=1.0, ge=0, le=1)
+    domains: list[int] = [2, 3]
+
+
 class WrfConfig(BaseModel):
     enabled: bool = False
     # In WSL2's own Linux file system, not /mnt/c or /mnt/d: WPS and WRF
@@ -164,6 +176,7 @@ class WrfConfig(BaseModel):
     run: Run = Field(default_factory=Run)
     store: Store = Field(default_factory=Store)
     downscale: list[Downscale] = []
+    soil: Soil = Field(default_factory=Soil)
     # Extra namelist.input entries: {group: {key: value}}. A list gives one
     # value per main domain (9, 3, 1 km); a grid made from them (ndown, the
     # downscale) takes the value of the main domain with its grid spacing.
@@ -185,6 +198,9 @@ class WrfConfig(BaseModel):
                     raise ValueError(f"wrf.domains: {child.name} {side}−1 must be a multiple of the ratio {round(r)}")
         if self.store.domain not in {f"d{i + 1:02d}" for i in range(len(self.domains))}:
             raise ValueError(f"wrf.store.domain {self.store.domain} is not one of the domains")
+        bad = [d for d in self.soil.domains if not 1 <= d <= len(self.domains)]
+        if bad:
+            raise ValueError(f"wrf.soil.domains {bad}: not domains")
         for ds in self.downscale:
             if not 1 <= ds.parent <= len(self.domains):
                 raise ValueError(f"wrf.downscale {ds.domain.name}: parent {ds.parent} is not a domain")
