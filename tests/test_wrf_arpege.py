@@ -187,9 +187,9 @@ def test_arpege_parent_runs_two_ungrib_passes(cfg):
 
 
 def test_experiment_can_switch_the_parent(cfg):
-    spec = {"lead_hours": 24, "experiments": {"E_arpege": {"about": "x", "parent": "arpege"},
+    spec = {"lead_hours": 24, "experiments": {"F_arpege": {"about": "x", "parent": "arpege"},
                                               "Z": {"about": "y"}}}
-    assert wx.configure(cfg, spec, "E_arpege").parent == "arpege"
+    assert wx.configure(cfg, spec, "F_arpege").parent == "arpege"
     assert wx.configure(cfg, spec, "Z").parent == "gfs"
     with pytest.raises(ValueError):
         wx.configure(cfg, {"experiments": {"bad": {"parent": "icon"}}}, "bad")

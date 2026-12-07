@@ -255,6 +255,38 @@ The nightly run also keeps its GFS boundary files in
 `~/nevis-wrf/gfs-archive` (120 days, ~60 MB a night), so any past night can
 be re-run.
 
+## Terrain on the 1 km grid (investigated 2026-12-07)
+
+The 1 km grid has Nevis at 597 m and St Kitts at 781 m (real 985 and
+1156 m). Rebuilt offline from Copernicus GLO-90 (3″) on the exact grids,
+which reproduces geogrid to within ~10 m (592 / 789 m), the shortfall splits
+like this:
+
+| Nevis Peak / Mt Liamuiga / La Soufrière (Guadeloupe 1 km) | m |
+|---|---|
+| Nightly: GMTED 30″ interpolated, 1 smoothing pass | 597 / 781 / ~1220 |
+| GMTED 30″, no smoothing | 636 / ~840 / ~1245 |
+| GLO-90 averaged into each 1 km cell, smoothed | ~625 / ~800 / ~1255 |
+| GLO-90 cell average, no smoothing (E_fine_terrain) | ~700 / ~855 / ~1265 |
+| GLO-90 at the cell centre only (not a cell's height) | ~810 / ~1010 / ~1370 |
+
+So the source data is not wrong: a 1 km cell's true mean height on that
+cone is only ~700 m, and smoothing takes ~75 m more. Nothing short of a
+finer grid gets close to 985 m; point sampling would raise the summit at the
+price of a grid that is higher than the real island on average. The 3 km
+grid is lower still (Nevis 372 m; ~490 m unsmoothed). Slopes stay under 20°
+in every variant, so neither the time step nor the levels need to change.
+
+It is probably not the main cause of the dry bias: Guadeloupe's 1 km grid
+is short of La Soufrière by a similar ~250 m yet over-rains its high
+ground (1.45 × radar), and the deficit is largest over the sea. Still worth
+one experiment, `E_fine_terrain`, after the physics screen: Copernicus GLO-90
+on the 1 km grids and no height smoothing. Set up on the PC with
+`nevis wrf terrain --geogrid` (downloads ~2.5 MB of tiles, writes
+`topo_cop90/` and `tbl_cop90/GEOGRID.TBL` into the WPS geography folder, runs
+geogrid alone in `~/nevis-wrf/terrain-check` and prints the peaks); until
+those files exist the experiment waits instead of failing.
+
 ## Milestones
 
 1. Image builds; `geogrid.exe`, `ungrib.exe`, `metgrid.exe`, `real.exe`,
