@@ -884,6 +884,7 @@ class WebData:
             "generated_at": now.isoformat(), "days": days, "rain_source": self.rain_key,
             "interim_station": self.interim_station,
             "threshold_mm": self.s.verification.rain_threshold_mm, "windows": [],
+            "nowcast_published": self.s.nowcast.publish,
         }
         if hourly.empty:
             base["note"] = "No hourly observations yet — nothing can be scored."

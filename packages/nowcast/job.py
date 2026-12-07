@@ -6,6 +6,7 @@ stored and published as such, never in a silently old forecast."""
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import math
 from datetime import datetime, timedelta
@@ -247,13 +248,32 @@ class NowcastJob:
             res.calibration = calibrate.active(self.db)
         if self.publisher is not None:
             try:
-                self.publisher.publish_nowcast(res)
+                self.publisher.publish_nowcast(self.published(res))
             except Exception as e:
                 log.error("MQTT publish failed: %s", e)
         out = {"status": res.status, "method": res.method, "frame_time": res.frame_time.isoformat() if res.frame_time else None,
                "ingest": ingest, "detail": res.detail}
         log.info("nowcast %s (%s) frame %s; ingest %s", res.status, res.method, res.frame_time, ingest)
         return out
+
+    def published(self, res: NowcastResult) -> NowcastResult:
+        """The nowcast Home Assistant gets (`nowcast.publish`). A radar
+        variant replaces the satellite nowcast only when it is current for
+        this run; otherwise the satellite one goes out, marked as such. The
+        calibration is fitted on the satellite nowcast, so a variant goes
+        out without it."""
+        want = self.s.nowcast.publish
+        rr = self.hybrid
+        if want == "satellite" or rr is None or not rr.current or want not in res.variants:
+            if want != "satellite":
+                res.layers = {**(res.layers or {}), "published": "satellite",
+                              "published_note": f"{want} nowcast not current; satellite nowcast published instead"}
+            return res
+        valid_end, pts = res.variants[want]
+        layers = dict(rr.layers or {}) if want == "hybrid" else {}
+        layers["published"] = want
+        return dataclasses.replace(rr, valid_end=valid_end, points=pts, sat_points={}, variants={},
+                                   calibration={}, layers=layers)
 
     def _radar_variant(self, res: NowcastResult, now: datetime,
                        sat_frames: list[tuple[datetime, np.ndarray]] | None = None) -> None:

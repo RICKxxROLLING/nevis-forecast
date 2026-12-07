@@ -1667,7 +1667,7 @@ function drawScores() {
   }</tbody></table>` + (w.rows.some(r => r.kind === "trial model")
     ? `<p class="muted" style="font-size:12px;margin:6px 0 0">PEAK (our 1 km trial) runs once a night and is issued around 07:00 ${TZA()} (11:00 UTC), so every case uses a run at least ~11 h old; it is not in the headline or the median.</p>` : "")
     + (w.rows.some(r => r.kind === "nowcast variant")
-    ? `<p class="muted" style="font-size:12px;margin:6px 0 0">"Radar only" and "hybrid" are candidate nowcasts (from 30 Nov 2026): the same ensemble run on Météo-France's Guadeloupe and Martinique radars instead of the satellite, alone or with the warm-shower layers on top. The hybrid draws the radar map; Home Assistant and the headline still use the satellite nowcast until one of these beats it here.</p>` : "");
+    ? `<p class="muted" style="font-size:12px;margin:6px 0 0">"Radar only" and "hybrid" are candidate nowcasts (from 30 Nov 2026): the same ensemble run on Météo-France's Guadeloupe and Martinique radars instead of the satellite, alone or with the warm-shower layers on top. The hybrid draws the radar map. ${({radar: "Home Assistant gets the radar-only nowcast (since 7 Dec 2026)", hybrid: "Home Assistant gets the hybrid nowcast"})[STATE.scores && STATE.scores.nowcast_published] || "Home Assistant gets the satellite nowcast"}; the headline here still scores the satellite nowcast.</p>` : "");
 }
 function skillLine() {
   const sc = STATE.scores, p = $("#next-skill");

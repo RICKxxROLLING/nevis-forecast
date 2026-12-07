@@ -343,6 +343,13 @@ nowcast:
     enabled: true
     domain: {lat_min: 17.08, lat_max: 17.23, lon_min: -62.67, lon_max: -62.52, step_deg: 0.01}
     wet_mm_per_step: 0.05
+  # Which nowcast Home Assistant gets: satellite (GOES proxy + warm-shower
+  # layers), radar (Météo-France radar alone) or hybrid (radar + layers).
+  # radar since 2026-12-07: in the weekly report it was the only one near the
+  # right amount of rain (satellite and hybrid forecast ~3x too much at the
+  # hill gauges). A run whose radar nowcast is not current publishes the
+  # satellite one. Set satellite to go back.
+  publish: radar
 
 # Publishing to Figtree HA. Broker address and credentials come from
 # MQTT_HOST / MQTT_PORT / MQTT_USERNAME / MQTT_PASSWORD in .env; with no
