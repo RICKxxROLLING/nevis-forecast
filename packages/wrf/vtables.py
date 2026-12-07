@@ -4,7 +4,10 @@ folder by the runner.
 ARPEGE: the atmosphere and surface from the cut-down ARPEGE files
 (arpege.py), codes as Météo-France writes them (read 2026-12-07). Geopotential
 goes in as GEOPT; ungrib turns it into HGT itself (rrpr.F, "Computing GHT
-from GEOPT"). Mean sea-level pressure is PRMSL (0/3/1), not GFS's MSLET.
+from GEOPT"), but writes HGT out only if the table has a row for it, as
+WPS's Vtable.ECMWF does: without that row metgrid gets no height and fails
+writing met_em (first PC test, 2026-12-07). The files have no 0/3/5
+message, so the row matches nothing and only names the output. Mean sea-level pressure is PRMSL (0/3/1), not GFS's MSLET.
 
 GFS_SOIL: only soil, land mask, sea ice and snow from the GFS files, the
 lines of WPS 4.6's Vtable.GFS for them. No field is in both tables, so
@@ -25,6 +28,7 @@ ARPEGE = HEADER + """\
   34 | 100  |   *  |      | VV       | m s-1   | V                                       |  0  |  2  |  3  | 100 |
   52 | 100  |   *  |      | RH       | %       | Relative Humidity                       |  0  |  1  |  1  | 100 |
  129 | 100  |   *  |      | GEOPT    | m2 s-2  | Geopotential                            |  0  |  3  |  4  | 100 |
+   7 | 100  |   *  |      | HGT      | m       | Height (made by ungrib from GEOPT)      |  0  |  3  |  5  | 100 |
   11 | 105  |   2  |      | TT       | K       | Temperature       at 2 m                |  0  |  0  |  0  | 103 |
   52 | 105  |   2  |      | RH       | %       | Relative Humidity at 2 m                |  0  |  1  |  1  | 103 |
   33 | 105  |  10  |      | UU       | m s-1   | U                 at 10 m               |  0  |  2  |  2  | 103 |

@@ -77,6 +77,9 @@ def _main(argv: list[str] | None = None) -> int:
     wr.add_argument("--lead", type=int, help="forecast length in hours (default from wrf.yaml; short for a benchmark)")
     wr.add_argument("--name", help="experiment: which one (default: the next not yet run)")
     wr.add_argument("--force", action="store_true", help="experiment: start even outside the daytime window")
+    wr.add_argument("--job", choices=["nightly", "test"], default="nightly",
+                    help="run: label its containers; 'test' is paused for games like an experiment and is never "
+                         "taken for the nightly forecast")
     wr.add_argument("--check", nargs="*", metavar="GEO_EM",
                     help="terrain: only report the island peaks in these geo_em files (none given: every one "
                          "under the work dir)")
@@ -289,7 +292,7 @@ def _wrf(a, settings, secrets) -> int:
         cfg = cfg.model_copy(update={"run": cfg.run.model_copy(update={"lead_hours": a.lead})})
     cycle = (datetime.strptime(a.cycle, "%Y%m%d%H").replace(tzinfo=UTC) if a.cycle
              else runner.latest_cycle(cfg, utcnow()))
-    r = runner.Runner(cfg, cycle, dry_run=a.dry_run or a.action in ("plan", "namelists"))
+    r = runner.Runner(cfg, cycle, dry_run=a.dry_run or a.action in ("plan", "namelists"), job=a.job)
     lay = r.layout
     lat, lon = settings.site.latitude, settings.site.longitude
 

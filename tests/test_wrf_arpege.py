@@ -159,7 +159,9 @@ def test_vtables_share_no_field_and_arpege_has_what_metgrid_needs():
         return {line.split("|")[4].strip() for line in t.splitlines()[3:] if line.count("|") > 10}
     a, s = names(vtables.ARPEGE), names(vtables.GFS_SOIL)
     assert not a & s
-    assert {"TT", "UU", "VV", "RH", "GEOPT", "PSFC", "PMSL", "SKINTEMP", "SOILHGT"} <= a
+    # HGT must have its own row: ungrib makes it from GEOPT but only writes
+    # out what the table names (metgrid failed without it on the PC).
+    assert {"TT", "UU", "VV", "RH", "GEOPT", "HGT", "PSFC", "PMSL", "SKINTEMP", "SOILHGT"} <= a
     assert {"LANDSEA", "SM000010", "ST100200"} <= s and "SOILHGT" not in s
 
 
