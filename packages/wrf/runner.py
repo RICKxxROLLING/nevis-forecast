@@ -101,8 +101,10 @@ class Runner:
         self.commands.append(" ".join(shlex.quote(a) for a in argv))
         if self.dry_run:
             return
-        # Paused (a game is on): start nothing new until it is lifted.
-        pause.wait_while_paused(stop=self._interrupted)
+        # Paused (a game is on): an experiment starts nothing new until it
+        # is lifted. The nightly forecast is never paused.
+        if self.job != "nightly":
+            pause.wait_while_paused(stop=self._interrupted)
         if self._interrupted():
             raise RuntimeError("stopped for the nightly run")
         proc = subprocess.Popen(argv, cwd=None if self.cfg.executor == "docker" else cwd,
@@ -357,7 +359,7 @@ class Runner:
                 else:
                     getattr(self, f"step_{s}")()
                 entry = {"step": s, "seconds": round(time.monotonic() - t0, 1)}
-                held = 0.0 if self.dry_run else pause.paused_seconds(w0, time.time())
+                held = 0.0 if self.dry_run or self.job == "nightly" else pause.paused_seconds(w0, time.time())
                 if held:
                     entry["paused_seconds"] = round(held, 1)
                 rec["steps"].append(entry)

@@ -5,8 +5,8 @@
 #   wrf-pause-toggle.ps1 -Status   only say whether WRF is paused
 #   wrf-pause-toggle.ps1 -Install  add "Pause WRF" to the desktop and Start menu
 #
-# A pause by hand holds until you switch it off, except that the nightly
-# forecast is paused for at most NightlyMaxPauseMinutes (config/wrf-watch.psd1).
+# A pause by hand holds until you switch it off. It pauses the physics
+# experiments only: the nightly forecast is never paused.
 param([switch]$Status, [switch]$Install)
 
 $dir = Join-Path $env:LOCALAPPDATA 'Nevis'
@@ -67,5 +67,5 @@ if ($Status) {
     Show-Note 'Nevis WRF resumed' "WRF carries on within 10 seconds (unless a game is still on).$warn"
 } else {
     New-Item -ItemType File -Path $flag | Out-Null
-    Show-Note 'Nevis WRF paused' "WRF freezes within 10 seconds. Click Pause WRF again to resume.$warn"
+    Show-Note 'Nevis WRF paused' "WRF experiments freeze within 10 seconds (the nightly forecast is never paused). Click Pause WRF again to resume.$warn"
 }

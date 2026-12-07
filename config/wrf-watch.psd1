@@ -30,10 +30,9 @@
     # loading screen or alt-tab doesn't thaw it.
     ResumeAfterSeconds = 180
 
-    # The nightly forecast (04:15 UTC) is paused for at most this long in one
-    # go; after that it only runs at low priority, so it still gets stored.
-    # 0 = never pause the nightly run.
-    NightlyMaxPauseMinutes = 120
+    # Only the physics experiments are paused. The nightly forecast (04:15
+    # UTC) never is: it runs at low priority so it is stored before the 12 UTC
+    # day-ahead issue time.
 
     # How often to look (seconds).
     IntervalSeconds = 10
