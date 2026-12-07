@@ -68,7 +68,8 @@ def _main(argv: list[str] | None = None) -> int:
     gr.add_argument("--frames", type=int, default=6)
     gr.add_argument("--out", required=True)
     wr = sub.add_parser("wrf", help="Phase 3 trial (in development): WRF 9/3/1 km on the PC")
-    wr.add_argument("action", choices=["plan", "namelists", "fetch", "run", "store", "experiment", "experiments"])
+    wr.add_argument("action", choices=["plan", "namelists", "fetch", "run", "store", "experiment", "experiments",
+                                           "terrain"])
     wr.add_argument("--wrf-config", help="default config/wrf.yaml")
     wr.add_argument("--cycle", help="cycle as YYYYMMDDHH (default: newest ready one)")
     wr.add_argument("--steps", help="comma-separated subset of: fetch,geogrid,ungrib,metgrid,real,wrf,post,store")
@@ -76,6 +77,12 @@ def _main(argv: list[str] | None = None) -> int:
     wr.add_argument("--lead", type=int, help="forecast length in hours (default from wrf.yaml; short for a benchmark)")
     wr.add_argument("--name", help="experiment: which one (default: the next not yet run)")
     wr.add_argument("--force", action="store_true", help="experiment: start even outside the daytime window")
+    wr.add_argument("--check", nargs="*", metavar="GEO_EM",
+                    help="terrain: only report the island peaks in these geo_em files (none given: every one "
+                         "under the work dir)")
+    wr.add_argument("--geogrid", action="store_true",
+                    help="terrain: also run geogrid alone (seconds) for the E_fine_terrain grids, in "
+                         "work_dir/terrain-check, and report their peaks")
     sub.add_parser("run", help="run the service: live ingest + scheduled jobs")
     w = sub.add_parser("web", help="serve the web page, JSON API and /health")
     w.add_argument("--host", help="default from settings (0.0.0.0)")
@@ -274,6 +281,8 @@ def _wrf(a, settings, secrets) -> int:
     from nevis_forecast.wrf import config as wcfg, namelist, runner
 
     cfg = wcfg.load(a.wrf_config)
+    if a.action == "terrain":
+        return _wrf_terrain(a, cfg)
     if a.action in ("experiment", "experiments"):
         return _wrf_experiment(a, cfg, settings, secrets)
     if a.lead:
@@ -359,6 +368,50 @@ def _wrf(a, settings, secrets) -> int:
         print("\n".join(r.commands))
     print(json.dumps({k: rec[k] for k in ("status", "compute_seconds", "limit_seconds", "within_limit")}))
     return 0 if rec["status"] == "ok" else 1
+
+
+def _wrf_terrain(a, cfg) -> int:
+    """Build the finer 1 km terrain (Copernicus GLO-90) and its GEOGRID.TBL
+    in the WPS geography folder for the E_fine_terrain experiment, then
+    report the island peaks in the geo_em files there are. --check only
+    reports."""
+    import subprocess
+    from pathlib import Path
+
+    from nevis_forecast.wrf import terrain
+
+    geog = Path(cfg.geog_dir).expanduser()
+    work = Path(cfg.work_dir).expanduser()
+    if a.check is None:
+        tbl = "/opt/WPS/geogrid/GEOGRID.TBL"
+        if cfg.executor == "docker":
+            text = subprocess.run(["docker", "run", "--rm", cfg.image, "cat", tbl], check=True,
+                                  capture_output=True, text=True).stdout
+        else:
+            text = Path(tbl).read_text(encoding="utf-8")
+        info = terrain.build(geog, text, work / "static" / "cop90-tiles")
+        print(f"built {info['dir']}: {info['tiles']} land tiles, {info['shape'][1]}x{info['shape'][0]} points, "
+              f"highest {info['max_m']:.0f} m; table {geog / terrain.TBL_DIR / 'GEOGRID.TBL'}")
+    if a.geogrid:
+        from datetime import UTC, datetime
+
+        from nevis_forecast.wrf import experiments as wx, runner
+
+        # Its own folder: never the nightly's or the experiment's static
+        # fields, and no run log, so the experiment still counts as not run.
+        exp = wx.configure(cfg, wx.load(), "E_fine_terrain")
+        exp = exp.model_copy(update={"work_dir": str(work / "terrain-check")})
+        for c in (exp, *(exp.downscale_layout_config(ds) for ds in exp.downscale)):
+            runner.Runner(c, datetime(2026, 12, 1, tzinfo=UTC), job="experiment").step_geogrid()
+    files = [Path(p) for p in a.check] if a.check else sorted(
+        f for pat in ("static/*/geo_em.d0*.nc", "terrain-check/static/*/geo_em.d0*.nc",
+                      "experiments/*/static/*/geo_em.d0*.nc") for f in work.glob(pat))
+    for f in files:
+        rows = terrain.geo_em_peaks(f)
+        print(f"{f}:")
+        for r in rows:
+            print(f"  {r['peak']:30s} {r['grid_m']:5d} m of {r['real_m']} m ({r['share']:.0%})")
+    return 0
 
 
 def _wrf_experiment(a, base, settings, secrets) -> int:

@@ -30,7 +30,7 @@ def load(path: str | Path | None = None) -> dict:
     with Path(path or default_path()).open(encoding="utf-8") as fh:
         spec = yaml.safe_load(fh) or {}
     for name, e in spec.get("experiments", {}).items():
-        unknown = set(e) - {"about", "namelist", "wps", "run", "hours"}
+        unknown = set(e) - {"about", "namelist", "wps", "run", "hours", "needs"}
         if unknown:
             raise ValueError(f"experiment {name}: unknown keys {sorted(unknown)}")
         check(name, e)
@@ -101,12 +101,24 @@ def status(cfg: WrfConfig, cycle: str, now: datetime | None = None) -> str | Non
     return st
 
 
+def missing(base: WrfConfig, e: dict) -> list[str]:
+    """Files an experiment needs in the WPS geography folder (`needs:`)
+    that are not there yet. Until they are, it waits instead of failing
+    (a failed run is never retried)."""
+    geog = Path(base.geog_dir).expanduser()
+    return [n for n in e.get("needs") or [] if not (geog / n).exists()]
+
+
 def table(base: WrfConfig, spec: dict) -> list[dict]:
     out = []
-    for name in spec.get("experiments", {}):
+    for name, e in spec.get("experiments", {}).items():
         cfg = configure(base, spec, name)
+        lacking = missing(base, e)
         for c in spec.get("cycles", []):
-            out.append({"name": name, "cycle": c, "status": status(cfg, c)})
+            st = status(cfg, c)
+            if st is None and lacking:
+                st = "needs " + ", ".join(lacking)
+            out.append({"name": name, "cycle": c, "status": st})
     return out
 
 
