@@ -384,6 +384,16 @@ and only the soil (and land mask, snow, sea ice) from GFS:
   ones. Météo-France's store keeps only ~2 weeks, so `nevis wrf arpege
   --cycle YYYYMMDDHH` banks a night without running WRF.
 - The run log records `parent`.
+- First PC test (2026-12-07, 7 Dec 00 UTC, 6 h, through real.exe): two
+  fixes were needed. ungrib writes only fields its Vtable names, so
+  `Vtable.ARPEGE` has an HGT row for the height it makes from GEOPT; and
+  metgrid writes every field it gets, so ARPEGE runs use their own
+  METGRID.TBL (WPS's, with `GEOPT output=no`), else GEOPT's 26 levels beside
+  the 27-level fields broke the met_em write. Then real.exe: SUCCESS; SST
+  298–303 K, lowest-level humidity 13.7–19.9 g/kg. The ARPEGE fetch took
+  13 min (header walk). On the 1 km grid the GFS soil moisture is a flat
+  0.242 on every land point (GFS 0.25° has no land at Nevis): likely the
+  same in the GFS nightly, worth a look of its own.
 
 What could still go wrong on the first real run (check `last_step.log`):
 ungrib refusing a field code, metgrid asking for a land mask from the ARPEGE

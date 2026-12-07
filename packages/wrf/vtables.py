@@ -4,7 +4,10 @@ folder by the runner.
 ARPEGE: the atmosphere and surface from the cut-down ARPEGE files
 (arpege.py), codes as Météo-France writes them (read 2026-12-07). Geopotential
 goes in as GEOPT; ungrib turns it into HGT itself (rrpr.F, "Computing GHT
-from GEOPT"). Mean sea-level pressure is PRMSL (0/3/1), not GFS's MSLET.
+from GEOPT"), but writes HGT out only if the table has a row for it, as
+WPS's Vtable.ECMWF does: without that row metgrid gets no height and fails
+writing met_em (first PC test, 2026-12-07). The files have no 0/3/5
+message, so the row matches nothing and only names the output. Mean sea-level pressure is PRMSL (0/3/1), not GFS's MSLET.
 
 GFS_SOIL: only soil, land mask, sea ice and snow from the GFS files, the
 lines of WPS 4.6's Vtable.GFS for them. No field is in both tables, so
@@ -25,6 +28,7 @@ ARPEGE = HEADER + """\
   34 | 100  |   *  |      | VV       | m s-1   | V                                       |  0  |  2  |  3  | 100 |
   52 | 100  |   *  |      | RH       | %       | Relative Humidity                       |  0  |  1  |  1  | 100 |
  129 | 100  |   *  |      | GEOPT    | m2 s-2  | Geopotential                            |  0  |  3  |  4  | 100 |
+   7 | 100  |   *  |      | HGT      | m       | Height (made by ungrib from GEOPT)      |  0  |  3  |  5  | 100 |
   11 | 105  |   2  |      | TT       | K       | Temperature       at 2 m                |  0  |  0  |  0  | 103 |
   52 | 105  |   2  |      | RH       | %       | Relative Humidity at 2 m                |  0  |  1  |  1  | 103 |
   33 | 105  |  10  |      | UU       | m s-1   | U                 at 10 m               |  0  |  2  |  2  | 103 |
@@ -34,6 +38,13 @@ ARPEGE = HEADER + """\
   11 |   1  |   0  |      | SKINTEMP | K       | Skin temperature                        |  0  |  0  |  0  |   1 |
    8 |   1  |   0  |      | SOILHGT  | m       | Terrain field of source analysis        |  0  |  3  |  6  |   1 |
 """ + FOOTER
+
+# metgrid writes every field it is given; GEOPT (kept so ungrib can make
+# HGT) has no entry in WPS's METGRID.TBL, so it went out on 26 levels beside
+# 27-level fields and the met_em write failed (PC test, 2026-12-07). Shell for
+# the run folder: WPS's table with GEOPT switched off in front.
+METGRID_TBL_CMD = ("{ echo '========================================'; echo 'name=GEOPT'; "
+                   "echo '        output=no'; cat /opt/WPS/metgrid/METGRID.TBL.ARW; } > METGRID.TBL")
 
 GFS_SOIL = HEADER + """\
  144 | 112  |   0  |  10  | SM000010 | fraction| Soil Moist 0-10 cm below grn layer (Up) |  2  |  0  | 192 | 106 |

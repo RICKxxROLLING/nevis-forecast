@@ -159,7 +159,9 @@ def test_vtables_share_no_field_and_arpege_has_what_metgrid_needs():
         return {line.split("|")[4].strip() for line in t.splitlines()[3:] if line.count("|") > 10}
     a, s = names(vtables.ARPEGE), names(vtables.GFS_SOIL)
     assert not a & s
-    assert {"TT", "UU", "VV", "RH", "GEOPT", "PSFC", "PMSL", "SKINTEMP", "SOILHGT"} <= a
+    # HGT must have its own row: ungrib makes it from GEOPT but only writes
+    # out what the table names (metgrid failed without it on the PC).
+    assert {"TT", "UU", "VV", "RH", "GEOPT", "HGT", "PSFC", "PMSL", "SKINTEMP", "SOILHGT"} <= a
     assert {"LANDSEA", "SM000010", "ST100200"} <= s and "SOILHGT" not in s
 
 
@@ -184,6 +186,9 @@ def test_arpege_parent_runs_two_ungrib_passes(cfg):
     assert "fetch ARPEGE" in joined
     assert joined.index("Vtable.GFS_SOIL") < joined.index("Vtable.ARPEGE") < joined.index("metgrid.exe")
     assert "link_grib.csh arpege/arpege.t*" in joined
+    # Its own METGRID.TBL, with GEOPT not written to met_em.
+    assert "opt_metgrid_tbl_path         = './'," in w
+    assert "name=GEOPT" in joined and "output=no" in joined and joined.index("name=GEOPT") < joined.index("metgrid.exe")
 
 
 def test_experiment_can_switch_the_parent(cfg):
