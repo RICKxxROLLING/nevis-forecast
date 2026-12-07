@@ -34,7 +34,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from . import arpege, gfs, namelist, pause, post, vtables
+from . import arpege, gfs, namelist, pause, post, soil, vtables
 from .config import Downscale, WrfConfig
 from .domain import Layout, place
 from .ncio import NcFile
@@ -228,6 +228,20 @@ class Runner:
                   f"[ \"$b\" = namelist.input ] || ln -sf $f $b; done && {links} "
                   f"mpirun --allow-run-as-root -np {n} ./real.exe && "
                   f"grep -q 'SUCCESS COMPLETE REAL_EM' rsl.error.0000", self.run_dir)
+        self._set_soil()
+
+    def _set_soil(self) -> None:
+        """soil.moisture: fraction → rewrite the islands' initial soil
+        moisture in the wrfinput files real.exe just wrote (soil.py)."""
+        s = self.cfg.soil
+        if s.moisture != "fraction":
+            return
+        if self.dry_run:
+            self.commands.append(f"soil moisture {s.fraction} of field capacity -> "
+                                 + ", ".join(f"wrfinput_d{d:02d}" for d in s.domains))
+            return
+        for r in soil.apply(self.run_dir, s.domains, s.fraction):
+            log.info("soil %s: %s", r["file"], r)
 
     def step_wrf(self) -> None:
         n = self.cfg.run.mpi_ranks

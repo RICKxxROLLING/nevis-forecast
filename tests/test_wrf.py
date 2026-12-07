@@ -719,3 +719,41 @@ def test_an_experiment_stopped_for_the_nightly_run_starts_no_new_step(cfg, wrf_h
     with pytest.raises(RuntimeError, match="nightly"):
         r.exec("true", r.run_dir)
     assert not runner.Runner(cfg, CYCLE, job="nightly")._interrupted()
+
+
+def _wrfinput(path, smois, isltyp, land):
+    with h5py.File(path, "w") as f:
+        f["SMOIS"] = np.full((1, 4, *land.shape), smois, dtype="float32")
+        f["SH2O"] = np.full((1, 4, *land.shape), smois, dtype="float32")
+        f["ISLTYP"] = isltyp[None].astype("int32")
+        f["LANDMASK"] = land[None].astype("float32")
+
+
+def test_wet_soil_sets_each_land_cell_to_its_soil_types_field_capacity(tmp_path):
+    from nevis_forecast.wrf import soil
+    land = np.array([[1, 1, 0], [1, 1, 0]])
+    isltyp = np.array([[12, 6, 14], [9, 14, 14]])     # clay, loam, water; clay loam, water on land (kept)
+    _wrfinput(tmp_path / "wrfinput_d03", 0.242, isltyp, land)
+    (r,) = soil.apply(tmp_path, [3], 1.0)
+    with h5py.File(tmp_path / "wrfinput_d03") as f:
+        sm, sh = f["SMOIS"][()], f["SH2O"][()]
+    assert np.allclose(sm[0, :, 0, 0], 0.412) and np.allclose(sm[0, :, 0, 1], 0.329) and np.allclose(sm[0, :, 1, 0], 0.382)
+    assert np.allclose(sm[0, :, :, 2], 0.242) and np.allclose(sm[0, :, 1, 1], 0.242)   # sea and water type untouched
+    assert np.array_equal(sm, sh) and r["land_points"] == 3 and r["before"]["mean"] == 0.242
+    assert (tmp_path / "soil.json").is_file()
+    # Half way from the wilting point: clay 0.138 + 0.5 × (0.412 − 0.138).
+    assert np.isclose(soil.target(np.array([12]), 0.5)[0], 0.275)
+
+
+def test_wet_soil_experiment_reaches_the_runner_and_the_nightly_keeps_gfs_soil(cfg):
+    from nevis_forecast.wrf import experiments as wx
+    g = wx.configure(cfg, wx.load(), "G_wet_soil")
+    assert g.soil.moisture == "fraction" and g.soil.domains == [2, 3] and cfg.soil.moisture == "parent"
+    r = runner.Runner(g, CYCLE, dry_run=True)
+    r.run(*ISLAND)
+    assert any(c.startswith("soil moisture 1.0 of field capacity -> wrfinput_d02, wrfinput_d03") for c in r.commands)
+    n = runner.Runner(cfg, CYCLE, dry_run=True)
+    n.run(*ISLAND)
+    assert not any(c.startswith("soil moisture") for c in n.commands)
+    with pytest.raises(ValueError, match="soil.domains"):
+        wcfg.WrfConfig.model_validate({**cfg.model_dump(), "soil": {"domains": [4]}})

@@ -287,6 +287,47 @@ on the 1 km grids and no height smoothing. Set up on the PC with
 geogrid alone in `~/nevis-wrf/terrain-check` and prints the peaks); until
 those files exist the experiment waits instead of failing.
 
+## Soil moisture on the islands (investigated 2026-12-07)
+
+GFS's 0.25° land mask has no land at St Kitts or Nevis: in 16–18 N,
+63.5–61.5 W its only land cells are Antigua (17.0 N, 61.75 W) and two on
+Guadeloupe (checked in the 6 Dec 00 UTC f000 file). On the 1 km grid
+metgrid therefore finds no source land at all (LANDSEA 0 everywhere on
+met_em.d03) and its `search` option fills all 362 land cells from the one
+nearest source cell. Every nightly run so far starts both islands with one
+soil moisture per layer, and the 3 km grid's island cells the same:
+
+| Night (00 UTC) | 0–10 | 10–40 | 40–100 | 100–200 cm |
+|---|---|---|---|---|
+| 4 Dec | 0.236 | 0.228 | 0.186 | 0.330 |
+| 5 Dec | 0.276 | 0.242 | 0.190 | 0.330 |
+| 6 Dec | 0.263 | 0.201 | 0.174 | 0.330 |
+| 7 Dec | 0.242 | 0.191 | 0.171 | 0.330 |
+
+(m³/m³, read from each run's first wrfout_d03.) The islands' soil types on
+the 1 km grid are silty clay loam (203 cells) and clay loam (159), with a
+wilting point of 0.10–0.12 and field capacity 0.38–0.39 in Noah's table. The
+root layers (10–100 cm) thus start a quarter of the way from wilting to
+field capacity, and Noah cuts transpiration in proportion, after a wet
+season, on forested hills. They hardly change during a run (7 Dec: 0.19 →
+0.19 at 10–40 cm after 54 h), so the dry start lasts the whole forecast.
+Soil temperature does vary (it is filled per cell). ARPEGE runs take the
+same GFS soil.
+
+How much of PEAK's dryness this explains is open. Less evaporation from
+~360 km² of island cuts the moisture the hills lift, but drier ground also
+heats more, which can strengthen daytime island showers, and the 1 km grid
+is also dry over Guadeloupe's open sea, where soil plays no part. Hence an
+experiment before any change to the nightly run: `G_wet_soil`
+(config/wrf_experiments.yaml) starts every land cell on the 3 km and 1 km
+grids at its own soil type's field capacity (`soil: {moisture: fraction}`,
+packages/wrf/soil.py, applied to the wrfinput files after real.exe). It is
+the upper bound: if rain barely moves, soil is not the cause. If it does,
+the nightly needs a real source, in order of effort: a fixed fraction from
+season (wet/dry), cycling the soil from the previous night's +24 h 1 km
+output (only safe once the rain bias is fixed, else a dry model dries its
+own soil), or ERA5-Land (0.1°, ~5 days late) as a slowly updated anomaly.
+
 ## Milestones
 
 1. Image builds; `geogrid.exe`, `ungrib.exe`, `metgrid.exe`, `real.exe`,
