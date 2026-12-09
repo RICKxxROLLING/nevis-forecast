@@ -154,6 +154,27 @@ class Soil(BaseModel):
     domains: list[int] = [2, 3]
 
 
+class Promote(BaseModel):
+    """The nightly run takes the best physics experiment so far (promote.py).
+    An experiment is promoted only when it has been scored on every screen
+    night and clearly beats the nightly settings it was compared with."""
+
+    enabled: bool = True
+    # The screen's scores, as the Nevis service publishes them.
+    screen_url: str = "https://nevis.hireclan.org/api/onekm"
+    # Guadeloupe 1 km against the radar (> 0.5 mm): the mean of the
+    # fractions skill at 11 and 21 km must beat the nightly's by this much.
+    min_gain: float = 0.02
+    # Its total rain over the radar must land in this window.
+    rain_ratio_min: float = 0.6
+    rain_ratio_max: float = 1.5
+    # At the Nevis gauges it may not drop below this share of the nightly's rain.
+    min_gauge_share: float = 0.5
+    # Nor cost much more PC time than the nightly (an experiment's `hours`
+    # against the screen's expected_hours).
+    max_cost_factor: float = 1.15
+
+
 class WrfConfig(BaseModel):
     enabled: bool = False
     # In WSL2's own Linux file system, not /mnt/c or /mnt/d: WPS and WRF
@@ -184,6 +205,7 @@ class WrfConfig(BaseModel):
     # Extra namelist.wps entries, same shape (e.g. metgrid's constants_name
     # for the aerosol-aware Thompson scheme's climatology).
     wps_namelist: dict[str, dict] = {}
+    promote: Promote = Field(default_factory=Promote)
 
     @model_validator(mode="after")
     def _nests(self) -> "WrfConfig":

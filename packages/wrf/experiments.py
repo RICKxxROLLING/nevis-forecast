@@ -76,6 +76,17 @@ def configure(base: WrfConfig, spec: dict, name: str) -> WrfConfig:
     return base.model_copy(update=update)
 
 
+def adopt(base: WrfConfig, spec: dict, name: str) -> WrfConfig:
+    """The nightly config with this experiment's change and nothing else of
+    the screen's (its own work folder, lead time and run retention stay
+    the nightly's): what promote.py hands the nightly run."""
+    e = spec["experiments"][name]
+    exp = configure(base, spec, name)
+    run = base.run.model_copy(update=e.get("run") or {})
+    return base.model_copy(update={"namelist": exp.namelist, "wps_namelist": exp.wps_namelist,
+                                   "soil": exp.soil, "parent": exp.parent, "run": run})
+
+
 def model_name(name: str, model: str) -> str:
     return f"{STORE_PREFIX}:{name}:{model}"
 

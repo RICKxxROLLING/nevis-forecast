@@ -251,6 +251,18 @@ hourly scoring job compares them with the nightly maps for the same hours:
 Guadeloupe against the radar, Nevis against the gauges. The results are in
 "Physics tests" on /1km. `nevis wrf experiments` lists their status.
 
+**Promotion.** Before each nightly run, `wrf/promote.py` reads the screen's
+scores from /api/onekm and adopts the best experiment that has been scored
+on every screen night, beats the nightly's Guadeloupe 1 km skill (mean FSS
+at 11 and 21 km) by 0.02, keeps its rain within 0.6–1.5 of the radar and at
+least half the nightly's rain at the Nevis gauges, and costs no more than
+1.15× the expected hours (thresholds under `promote:` in config/wrf.yaml).
+The choice is kept in `~/nevis-wrf/promotion.json` (the last one stands if
+the site is down), each change is a line in `~/nevis-wrf/promotions.log`,
+and every stored map says which physics made it. An adopted experiment that
+fails a nightly run is never adopted again, and if it failed within 30 min
+the night is re-run with config/wrf.yaml. `--no-promote` skips it.
+
 The nightly run also keeps its GFS boundary files in
 `~/nevis-wrf/gfs-archive` (120 days, ~60 MB a night), so any past night can
 be re-run.

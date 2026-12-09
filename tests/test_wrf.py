@@ -760,3 +760,80 @@ def test_wet_soil_experiment_reaches_the_runner_and_the_nightly_keeps_gfs_soil(c
     assert not any(c.startswith("soil moisture") for c in n.commands)
     with pytest.raises(ValueError, match="soil.domains"):
         wcfg.WrfConfig.model_validate({**cfg.model_dump(), "soil": {"domains": [4]}})
+
+
+SCREEN = {"rows": [   # /api/onekm "screen" as of 9 Dec 2026 (1–2 Dec, 36 h on Guadeloupe)
+    {"name": "control", "cycles": ["2026-12-01", "2026-12-02"],
+     "wrf_1km_gp": {"hours": 36, "rain_ratio": 0.54, "fss_11": 0.155, "fss_21": 0.182},
+     "nevis_gauges": {"model_mm": 20.39}},
+    {"name": "A_edmf_off_1km", "cycles": ["2026-12-01", "2026-12-02"],
+     "wrf_1km_gp": {"hours": 36, "rain_ratio": 0.56, "fss_11": 0.169, "fss_21": 0.197},
+     "nevis_gauges": {"model_mm": 20.06}},
+    {"name": "B_gf_3km", "cycles": ["2026-12-01", "2026-12-02"],
+     "wrf_1km_gp": {"hours": 36, "rain_ratio": 0.98, "fss_11": 0.186, "fss_21": 0.232},
+     "nevis_gauges": {"model_mm": 18.61}},
+    {"name": "C_thompson_aerosol", "cycles": ["2026-12-01", "2026-12-02"],
+     "wrf_1km_gp": {"hours": 36, "rain_ratio": 0.72, "fss_11": 0.209, "fss_21": 0.246},
+     "nevis_gauges": {"model_mm": 14.93}},
+    {"name": "D_more_levels", "cycles": ["2026-12-01", "2026-12-02"],
+     "wrf_1km_gp": {"hours": 36, "rain_ratio": 0.59, "fss_11": 0.163, "fss_21": 0.195},
+     "nevis_gauges": {"model_mm": 16.65}},
+    {"name": "H_gf_plus_aerosol", "cycles": ["2026-12-01"],
+     "wrf_1km_gp": {"hours": 18, "rain_ratio": 1.1, "fss_11": 0.3, "fss_21": 0.35},
+     "nevis_gauges": {"model_mm": 9.0}},
+]}
+
+
+def test_the_best_qualifying_experiment_is_promoted_and_the_rest_say_why(cfg):
+    from nevis_forecast.wrf import experiments as wx, promote
+
+    spec = wx.load()
+    pick = promote.choose(SCREEN, spec, cfg.promote)
+    assert pick["name"] == "C_thompson_aerosol" and abs(pick["control_skill"] - 0.1685) < 1e-3
+    why = pick["why"]
+    assert "not 0.02 above" in why["A_edmf_off_1km"] and "qualifies" in why["B_gf_3km"]
+    assert "costs 5.8 h" in why["D_more_levels"] and "every screen night" in why["H_gf_plus_aerosol"]
+    assert "every screen night" in why["E_fine_terrain"]
+    # Failed once: never again; B is next. Too dry at Nevis or too wet: not picked.
+    assert promote.choose(SCREEN, spec, cfg.promote, {"C_thompson_aerosol"})["name"] == "B_gf_3km"
+    strict = cfg.promote.model_copy(update={"min_gauge_share": 0.8, "rain_ratio_max": 0.9})
+    p = promote.choose(SCREEN, spec, strict)
+    assert p["name"] is None and "Nevis gauges" in p["why"]["C_thompson_aerosol"] and "outside" in p["why"]["B_gf_3km"]
+    assert promote.choose(None, spec, cfg.promote)["name"] is None
+
+
+def test_promotion_is_saved_logged_and_survives_the_site_being_down(cfg, tmp_path):
+    from nevis_forecast.wrf import experiments as wx, promote
+
+    c = cfg.model_copy(update={"work_dir": str(tmp_path)})
+    spec = wx.load()
+
+    class R:
+        def raise_for_status(self): pass
+        def json(self): return {"screen": SCREEN}
+
+    def down(*a, **k):
+        raise httpx.ConnectError("no route")
+
+    night, name = promote.nightly_config(c, spec, get=lambda *a, **k: R())
+    assert name == "C_thompson_aerosol" and night.namelist["physics"]["mp_physics"] == [28, 28, 28]
+    assert night.wps_namelist["metgrid"]["constants_name"].endswith(".dat")
+    assert night.work_dir == c.work_dir and night.run.lead_hours == c.run.lead_hours     # still the nightly's
+    hist = (tmp_path / promote.HISTORY).read_text()
+    assert hist.count("\n") == 1 and "config/wrf.yaml -> C_thompson_aerosol" in hist
+    assert promote.nightly_config(c, spec, get=down)[1] == "C_thompson_aerosol"           # saved choice stands
+    assert (tmp_path / promote.HISTORY).read_text() == hist                              # no change, no line
+    promote.mark_failed(c, "C_thompson_aerosol")
+    assert promote.nightly_config(c, spec, get=down)[1] is None
+    assert promote.nightly_config(c, spec, get=lambda *a, **k: R())[1] == "B_gf_3km"
+    assert promote.nightly_config(c.model_copy(update={"promote": c.promote.model_copy(update={"enabled": False})}),
+                                  spec, get=lambda *a, **k: R()) == (c.model_copy(update={"promote": c.promote.model_copy(update={"enabled": False})}), None)
+
+
+def test_finer_terrain_gets_its_own_static_fields_and_the_nightly_keeps_its_old_ones(cfg):
+    from nevis_forecast.wrf import experiments as wx
+
+    e = wx.adopt(cfg, wx.load(), "E_fine_terrain")
+    assert runner.layout_id(e) != runner.layout_id(cfg)
+    assert runner.layout_id(cfg.model_copy(update={"wps_namelist": {"metgrid": {"constants_name": "x"}}})) \
+        == runner.layout_id(cfg)
