@@ -529,6 +529,9 @@ def test_experiments_configure_schedule_and_never_touch_the_nightly_folders(cfg)
     assert not wx.can_start(t(8), spec)                 # the nightly run's hours
     assert not wx.can_start(t(22, 30), spec, "D_more_levels")   # 5.8 h
     assert wx.model_name("B_gf_3km", "wrf_1km_gp") == "exp:B_gf_3km:wrf_1km_gp"
+    h = wx.configure(cfg, spec, "H_gf_plus_aerosol")          # B and C together
+    assert h.namelist["physics"] == {"cu_physics": [3, 3, 0], "mp_physics": [28, 28, 28]}
+    assert h.wps_namelist["metgrid"]["constants_name"].endswith("QNWFA_QNIFA_SIGMA_MONTHLY.dat")
 
 
 def test_experiment_settings_real_exe_refuses_are_caught_and_wps_extras_reach_metgrid(cfg):

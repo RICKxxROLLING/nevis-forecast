@@ -80,6 +80,18 @@ experiments:
       rain barely moves, soil is not why PEAK is dry.
     soil: {moisture: fraction, fraction: 1.0, domains: [2, 3]}
 
+  H_gf_plus_aerosol:
+    about: >-
+      B and C together (2026-12-09): the two changes that helped on 1–2 Dec,
+      on different parts of the model (B, Grell–Freitas on 9 and 3 km, got
+      the rain amount to radar level; C, aerosol-aware Thompson, placed it
+      best and added the most over land). Checks they don't undo or double
+      each other before either goes into config/wrf.yaml.
+    namelist:
+      physics: {cu_physics: [3, 3, 0], mp_physics: [28, 28, 28]}
+      domains: {wif_input_opt: 1, num_wif_levels: 30}
+    wps: {metgrid: {constants_name: /geog/QNWFA_QNIFA_SIGMA_MONTHLY.dat}}
+
 # Parent-model test (2026-12-07, docs/PHASE3-WRF.md "ARPEGE as parent"): NOT
 # queued yet, so it can't mix with the physics screen. After the physics pick,
 # copy the winning physics into config/wrf.yaml, set `cycles` to recent nights
