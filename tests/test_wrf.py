@@ -789,16 +789,18 @@ def test_the_best_qualifying_experiment_is_promoted_and_the_rest_say_why(cfg):
 
     spec = wx.load()
     pick = promote.choose(SCREEN, spec, cfg.promote)
-    assert pick["name"] == "C_thompson_aerosol" and abs(pick["control_skill"] - 0.1685) < 1e-3
+    # C has the best skill but only 73 % of the nightly's rain at the Nevis gauges (80 % asked): B.
+    assert pick["name"] == "B_gf_3km" and abs(pick["control_skill"] - 0.1685) < 1e-3
     why = pick["why"]
-    assert "not 0.02 above" in why["A_edmf_off_1km"] and "qualifies" in why["B_gf_3km"]
+    assert "not 0.02 above" in why["A_edmf_off_1km"] and "Nevis gauges" in why["C_thompson_aerosol"]
     assert "costs 5.8 h" in why["D_more_levels"] and "every screen night" in why["H_gf_plus_aerosol"]
     assert "every screen night" in why["E_fine_terrain"]
-    # Failed once: never again; B is next. Too dry at Nevis or too wet: not picked.
-    assert promote.choose(SCREEN, spec, cfg.promote, {"C_thompson_aerosol"})["name"] == "B_gf_3km"
-    strict = cfg.promote.model_copy(update={"min_gauge_share": 0.8, "rain_ratio_max": 0.9})
-    p = promote.choose(SCREEN, spec, strict)
-    assert p["name"] is None and "Nevis gauges" in p["why"]["C_thompson_aerosol"] and "outside" in p["why"]["B_gf_3km"]
+    loose = cfg.promote.model_copy(update={"min_gauge_share": 0.5})
+    assert promote.choose(SCREEN, spec, loose)["name"] == "C_thompson_aerosol"
+    # Failed once: never again; B is next. Too wet: not picked.
+    assert promote.choose(SCREEN, spec, loose, {"C_thompson_aerosol"})["name"] == "B_gf_3km"
+    p = promote.choose(SCREEN, spec, cfg.promote.model_copy(update={"rain_ratio_max": 0.9}))
+    assert p["name"] is None and "outside" in p["why"]["B_gf_3km"]
     assert promote.choose(None, spec, cfg.promote)["name"] is None
 
 
@@ -816,16 +818,15 @@ def test_promotion_is_saved_logged_and_survives_the_site_being_down(cfg, tmp_pat
         raise httpx.ConnectError("no route")
 
     night, name = promote.nightly_config(c, spec, get=lambda *a, **k: R())
-    assert name == "C_thompson_aerosol" and night.namelist["physics"]["mp_physics"] == [28, 28, 28]
-    assert night.wps_namelist["metgrid"]["constants_name"].endswith(".dat")
+    assert name == "B_gf_3km" and night.namelist["physics"]["cu_physics"] == [3, 3, 0]
     assert night.work_dir == c.work_dir and night.run.lead_hours == c.run.lead_hours     # still the nightly's
     hist = (tmp_path / promote.HISTORY).read_text()
-    assert hist.count("\n") == 1 and "config/wrf.yaml -> C_thompson_aerosol" in hist
-    assert promote.nightly_config(c, spec, get=down)[1] == "C_thompson_aerosol"           # saved choice stands
+    assert hist.count("\n") == 1 and "config/wrf.yaml -> B_gf_3km" in hist
+    assert promote.nightly_config(c, spec, get=down)[1] == "B_gf_3km"                     # saved choice stands
     assert (tmp_path / promote.HISTORY).read_text() == hist                              # no change, no line
-    promote.mark_failed(c, "C_thompson_aerosol")
+    promote.mark_failed(c, "B_gf_3km")
     assert promote.nightly_config(c, spec, get=down)[1] is None
-    assert promote.nightly_config(c, spec, get=lambda *a, **k: R())[1] == "B_gf_3km"
+    assert promote.nightly_config(c, spec, get=lambda *a, **k: R())[1] is None           # nothing else qualifies
     assert promote.nightly_config(c.model_copy(update={"promote": c.promote.model_copy(update={"enabled": False})}),
                                   spec, get=lambda *a, **k: R()) == (c.model_copy(update={"promote": c.promote.model_copy(update={"enabled": False})}), None)
 

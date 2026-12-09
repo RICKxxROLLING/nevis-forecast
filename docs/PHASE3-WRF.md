@@ -255,7 +255,7 @@ Guadeloupe against the radar, Nevis against the gauges. The results are in
 scores from /api/onekm and adopts the best experiment that has been scored
 on every screen night, beats the nightly's Guadeloupe 1 km skill (mean FSS
 at 11 and 21 km) by 0.02, keeps its rain within 0.6–1.5 of the radar and at
-least half the nightly's rain at the Nevis gauges, and costs no more than
+least 80 % of the nightly's rain at the Nevis gauges, and costs no more than
 1.15× the expected hours (thresholds under `promote:` in config/wrf.yaml).
 The choice is kept in `~/nevis-wrf/promotion.json` (the last one stands if
 the site is down), each change is a line in `~/nevis-wrf/promotions.log`,

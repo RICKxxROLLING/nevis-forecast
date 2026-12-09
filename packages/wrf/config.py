@@ -169,7 +169,7 @@ class Promote(BaseModel):
     rain_ratio_min: float = 0.6
     rain_ratio_max: float = 1.5
     # At the Nevis gauges it may not drop below this share of the nightly's rain.
-    min_gauge_share: float = 0.5
+    min_gauge_share: float = 0.8
     # Nor cost much more PC time than the nightly (an experiment's `hours`
     # against the screen's expected_hours).
     max_cost_factor: float = 1.15
