@@ -80,6 +80,8 @@ def _main(argv: list[str] | None = None) -> int:
     wr.add_argument("--job", choices=["nightly", "test"], default="nightly",
                     help="run: label its containers; 'test' is paused for games like an experiment and is never "
                          "taken for the nightly forecast")
+    wr.add_argument("--no-promote", action="store_true",
+                    help="run/plan/namelists: config/wrf.yaml as it is, not the best experiment so far")
     wr.add_argument("--check", nargs="*", metavar="GEO_EM",
                     help="terrain: only report the island peaks in these geo_em files (none given: every one "
                          "under the work dir)")
@@ -288,8 +290,19 @@ def _wrf(a, settings, secrets) -> int:
         return _wrf_terrain(a, cfg)
     if a.action in ("experiment", "experiments"):
         return _wrf_experiment(a, cfg, settings, secrets)
+    base, promoted = cfg, None
+    if a.action in ("run", "plan", "namelists") and a.job == "nightly" and not a.no_promote:
+        # The best physics experiment so far, if one qualifies (wrf/promote.py).
+        from nevis_forecast.wrf import promote
+
+        try:
+            cfg, promoted = promote.nightly_config(cfg)
+        except Exception as e:                   # never lose a night over the choice
+            print(f"promotion skipped: {e}")
+            cfg, promoted = base, None
     if a.lead:
         cfg = cfg.model_copy(update={"run": cfg.run.model_copy(update={"lead_hours": a.lead})})
+        base = base.model_copy(update={"run": base.run.model_copy(update={"lead_hours": a.lead})})
     cycle = (datetime.strptime(a.cycle, "%Y%m%d%H").replace(tzinfo=UTC) if a.cycle
              else runner.latest_cycle(cfg, utcnow()))
     r = runner.Runner(cfg, cycle, dry_run=a.dry_run or a.action in ("plan", "namelists"), job=a.job)
@@ -347,7 +360,8 @@ def _wrf(a, settings, secrets) -> int:
             # In a nightly run the store step comes before the log's total.
             compute = log.get("compute_seconds") or round(sum(s["seconds"] for s in log.get("steps", [])), 1) or None
             db.insert_wrf_field(wpost.field_row(run_dir / "fields.npz", run["model_init_time"], run["fetched_at"],
-                                                run["model"], {"compute_seconds": compute}))
+                                                run["model"], {"compute_seconds": compute,
+                                                               "physics": promoted or "config/wrf.yaml"}))
             print("stored the map for the page")
 
     def store_extra(npz: Path, model: str, detail: dict) -> None:
@@ -374,6 +388,19 @@ def _wrf(a, settings, secrets) -> int:
     can_store = bool(secrets.nevis_dsn) or a.dry_run
     rec = r.run(lat, lon, steps=steps, store=store if can_store else None,
                 store_extra=store_extra if can_store else None)
+    if promoted and rec["status"] != "ok" and not a.dry_run:
+        # The adopted experiment failed: never again, and if it failed early
+        # (real.exe refusing a setting takes seconds), run tonight as before.
+        from nevis_forecast.wrf import promote
+
+        promote.mark_failed(base, promoted)
+        spent = sum(s.get("seconds", 0) for s in rec.get("steps", []))
+        print(f"{promoted} failed after {spent:.0f} s; it won't be adopted again")
+        if spent < 1800:
+            promoted = None
+            r = runner.Runner(base, cycle, job=a.job)
+            rec = r.run(lat, lon, steps=steps, store=store if can_store else None,
+                        store_extra=store_extra if can_store else None)
     if a.dry_run:
         print("\n".join(r.commands))
     print(json.dumps({k: rec[k] for k in ("status", "compute_seconds", "limit_seconds", "within_limit")}))

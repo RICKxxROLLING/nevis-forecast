@@ -75,3 +75,15 @@ store:
   provider: wrf-home
   model: wrf_1km
   domain: d03
+
+# The nightly run adopts the best physics experiment so far from the daytime
+# screen (packages/wrf/promote.py has the rule; work_dir/promotions.log every
+# change). `enabled: false`, or `nevis wrf run --no-promote`, runs this file
+# as it is.
+promote:
+  enabled: true
+  min_gain: 0.02          # Guadeloupe 1 km skill (mean FSS 11/21 km) above the nightly's
+  rain_ratio_min: 0.6     # its rain over the radar, within these
+  rain_ratio_max: 1.5
+  min_gauge_share: 0.8    # at least this share of the nightly's rain at the Nevis gauges
+  max_cost_factor: 1.15   # PC time against the screen's expected hours

@@ -51,7 +51,10 @@ def layout_id(cfg: WrfConfig) -> str:
     """Geogrid output depends only on the domains; a changed layout gets a
     new static dir instead of reusing the wrong geo_em files."""
     # Output settings don't change the static fields.
-    raw = json.dumps([d.model_dump(exclude={"history_minutes"}) for d in cfg.domains], sort_keys=True)
+    doms = [d.model_dump(exclude={"history_minutes"}) for d in cfg.domains]
+    # Geogrid settings (finer terrain) change them too; none = the old id.
+    geo = cfg.wps_namelist.get("geogrid")
+    raw = json.dumps([*doms, geo] if geo else doms, sort_keys=True)
     return hashlib.sha256(raw.encode()).hexdigest()[:10]
 
 
