@@ -69,7 +69,9 @@ def set_moisture(path: str | Path, fraction: float) -> dict:
 
         f = netcdf_file(path, "a", mmap=False)
         get = lambda n: np.array(f.variables[n].data)  # noqa: E731
-        put = lambda n, a: f.variables[n].__setitem__(Ellipsis, a)  # noqa: E731
+        # The soil fields sit on the Time record dimension, which scipy's
+        # writer can't index with `...`: write them record by record.
+        put = lambda n, a: f.variables[n].__setitem__(slice(None), a)  # noqa: E731
     try:
         land = get("LANDMASK")[0] > 0.5
         want = target(get("ISLTYP")[0], fraction)

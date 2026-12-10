@@ -838,3 +838,28 @@ def test_finer_terrain_gets_its_own_static_fields_and_the_nightly_keeps_its_old_
     assert runner.layout_id(e) != runner.layout_id(cfg)
     assert runner.layout_id(cfg.model_copy(update={"wps_namelist": {"metgrid": {"constants_name": "x"}}})) \
         == runner.layout_id(cfg)
+
+
+def test_wet_soil_also_writes_netcdf3_wrfinput_whose_soil_is_on_the_time_record(tmp_path):
+    """WRF's own wrfinput on the PC is netCDF classic: SMOIS on the Time
+    record dimension, which `...` can't index (G_wet_soil failed so, 9 Dec)."""
+    from scipy.io import netcdf_file
+
+    from nevis_forecast.wrf import soil
+    land = np.array([[1, 0]])
+    with netcdf_file(tmp_path / "wrfinput_d02", "w") as f:
+        f.createDimension("Time", None)
+        f.createDimension("soil_layers_stag", 4)
+        f.createDimension("south_north", 1)
+        f.createDimension("west_east", 2)
+        for n in ("SMOIS", "SH2O"):
+            v = f.createVariable(n, "f", ("Time", "soil_layers_stag", "south_north", "west_east"))
+            v[:] = np.full((1, 4, 1, 2), 0.242, dtype="float32")
+        f.createVariable("ISLTYP", "i", ("Time", "south_north", "west_east"))[:] = np.array([[[12, 14]]])
+        f.createVariable("LANDMASK", "f", ("Time", "south_north", "west_east"))[:] = land[None]
+    (r,) = soil.apply(tmp_path, [2], 1.0)
+    with netcdf_file(tmp_path / "wrfinput_d02", mmap=False) as f:
+        sm = np.array(f.variables["SMOIS"].data)
+    assert sm.shape == (1, 4, 1, 2) and np.allclose(sm[0, :, 0, 0], 0.412) and np.allclose(sm[0, :, 0, 1], 0.242)
+    assert r["land_points"] == 1
+
