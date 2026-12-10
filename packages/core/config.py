@@ -158,6 +158,34 @@ class Gaps(BaseModel):
     default_days: int = 14
 
 
+class Quality(BaseModel):
+    """Station data-quality flags (verify/quality.py). A flagged hour is read
+    back as incomplete, so nothing scores or learns from it."""
+
+    enabled: bool = True
+    # Hours re-checked each run; `nevis quality --days N` reaches further back.
+    days: float = 3
+    # An instant sensor with no change of value for this long is stuck.
+    stuck_hours: float = Field(default=24, ge=6)
+    # Plausible hourly values per quantity, in canonical units.
+    ranges: dict[str, tuple[float, float]] = {
+        "rain": (0, 120), "rain_rate": (0, 150), "temperature": (-40, 50), "percent": (1, 100),
+        "pressure": (850, 1100), "speed": (0, 70), "angle": (0, 360),
+    }
+    # lone_wet: this much in an hour while every other gauge and the radar
+    # were dry from an hour before to an hour after.
+    lone_wet_mm: float = 5.0
+    # missed: dry for three hours while every other gauge had at least this
+    # and the radar over the gauge at least `missed_radar_mm`.
+    missed_neighbour_mm: float = 2.0
+    missed_radar_mm: float = 1.0
+    # ratio: a gauge's total over `ratio_days` more than `ratio_band` times
+    # off the median of all gauges (only once either reaches `ratio_min_mm`).
+    ratio_days: int = Field(default=7, ge=3)
+    ratio_min_mm: float = 10.0
+    ratio_band: float = Field(default=3.0, gt=1)
+
+
 class Storage(BaseModel):
     data_path: str = "/data"
     min_free_gb: float = 5
@@ -208,6 +236,13 @@ class Station(BaseModel):
     # steering wind when the satellite has no low-cloud motion. Optional.
     wind_speed_key: str | None = None
     wind_direction_key: str | None = None
+    # Its sensors that change every few minutes while it reports
+    # (temperature, humidity, pressure, wind direction). An offline Weather
+    # Underground station keeps showing its last values in HA, so when none
+    # of these has changed for `stale_after_minutes`, the station's hours are
+    # treated as unobserved rather than dry. Empty: no check.
+    alive_keys: list[str] = []
+    stale_after_minutes: int = Field(default=120, ge=30)
 
 
 class Domain(BaseModel):
@@ -575,6 +610,7 @@ class Settings(BaseModel):
     verification: Verification
     catchment: Catchment = Field(default_factory=Catchment)
     gaps: Gaps
+    quality: Quality = Field(default_factory=Quality)
     storage: Storage
     web: Web = Web()
     arome: Arome | None = None
@@ -690,4 +726,7 @@ def load_settings(path: str | Path | None = None) -> Settings:
     bad = sorted(st.rain_key for st in settings.stations if st.rain_key and st.rain_key not in keys)
     if bad:
         raise ValueError(f"stations refer to unknown rain keys: {bad}")
+    bad = sorted(k for st in settings.stations for k in st.alive_keys if k not in keys)
+    if bad:
+        raise ValueError(f"stations refer to unknown alive keys: {bad}")
     return settings

@@ -26,7 +26,10 @@ def test_shipped_settings_load():
     s = load_settings(CONFIG)
     assert "best_match" not in s.open_meteo.models
     assert len(s.open_meteo.models) >= 4
-    assert s.pairing["precipitation"] == "pws_rain_today"
+    assert s.pairing["precipitation"] == "pws3_rain_today"
+    # Wind is not scored against a sheltered station.
+    assert "wind_speed_10m" not in s.pairing
+    assert all(st.alive_keys for st in s.stations)
 
 
 def test_best_match_rejected(tmp_path):

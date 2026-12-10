@@ -146,6 +146,13 @@ class Service:
             sched.add_job(self._job, "cron", minute=self.s.arome.check_minute,
                           args=["arome", arome.log_arome, *args], id="arome", max_instances=1, coalesce=True)
             sched.add_job(self._job, args=["arome", arome.log_arome, *args], id="arome_now")
+        if self.s.quality.enabled:
+            from nevis_forecast.verify import quality
+
+            # After the :25 radar check, so the radar hours are cached.
+            sched.add_job(self._job, "cron", minute=35, args=["quality", quality.run, self.s, self.db],
+                          id="quality", max_instances=1, coalesce=True)
+            sched.add_job(self._job, args=["quality", quality.run, self.s, self.db], id="quality_now")
         sched.add_job(self._job, "cron", hour=5, minute=0,
                       args=["gaps", lambda: self._log_gaps()], id="gaps")
         if self.s.mos.enabled:

@@ -326,7 +326,7 @@ def run(settings: Settings, db: Database, start: datetime, end: datetime, out_di
     rain_key = settings.pairing.get("precipitation", RAIN_KEY)
     hourly = db.load_obs_hourly(rain_key, start, end)
     notes = [f"Observed rain from `{rain_key}`"
-             + (" — a nearby weather station, not the house gauge." if rain_key.startswith("pws_") else ".")]
+             + (" — a nearby weather station, not the house gauge." if settings.scoring_point() != "house" else ".")]
     if hourly.empty:
         notes.append(f"No hourly observations for `{rain_key}` in this period — nothing can be scored. "
                      "Check that the sensor is reporting and that `nevis rollup` has run.")

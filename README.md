@@ -306,6 +306,7 @@ mode: single
 | `nevis rollup --days N` | recomputes hourly observations |
 | `nevis catchment` | recomputes the catchment ratio estimate and compares it with the dashboard's 1373 gal/in guess |
 | `nevis gaps [--days 14]` | gap report; exits 2 if more than 1% is missing |
+| `nevis quality [--days N]` | recomputes station data-quality flags (stuck sensors, impossible values, rain no other gauge or the radar saw, missed rain, a week far off the other gauges) and prints each station's health; flagged hours are left out of every score and of MOS |
 | `nevis verify [--days 90]` | scores persistence, climatology and each raw model; writes Markdown and HTML |
 | `nevis nowcast` | one Phase 1 cycle: fetch new GOES frames, nowcast, store (no MQTT); prints the probabilities |
 | `nevis goes-record --start T --frames N --out DIR` | records cut-down GOES-format frames of the domain as offline test fixtures |
