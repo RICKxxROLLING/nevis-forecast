@@ -92,15 +92,17 @@ home_assistant:
     # - {key: lightning_count,   entity_id: sensor.tempest_lightning_count,       kind: daily_total, quantity: count}
     # - {key: lightning_distance, entity_id: sensor.tempest_lightning_average_distance, kind: instant, quantity: distance}
 
-    # Cistern (ESPHome radar gauge) — uncomment once installed at Figtree.
-    # IDs as the cistern handover (2026-11-13) expects; confirm in HA.
+    # Cistern (ESPHome radar gauge). Installed and adopted in Figtree HA
+    # (friendly_name Cistern) on 2026-12-10; the three uncommented lines were
+    # confirmed live that day (caught today in gal). The rest are as the
+    # cistern handover (2026-11-13) expects: confirm in HA before enabling.
     # The catchment ratio needs these AND the Tempest `rain_today`; until
     # both exist the catchment job skips itself and says why.
     # - {key: cistern_volume,    entity_id: sensor.cistern_cistern_volume,        kind: instant,     quantity: volume}
     # - {key: cistern_usable_depth, entity_id: sensor.cistern_usable_depth,       kind: instant,     quantity: length}
-    # - {key: cistern_caught_today, entity_id: sensor.cistern_water_caught_today, kind: daily_total, quantity: volume}
-    # - {key: cistern_overflowing, entity_id: binary_sensor.cistern_cistern_overflowing, kind: event, quantity: label}
-    # - {key: cistern_level_held, entity_id: binary_sensor.cistern_level_reading_held,  kind: event, quantity: label}
+    - {key: cistern_caught_today, entity_id: sensor.cistern_water_caught_today, kind: daily_total, quantity: volume}
+    - {key: cistern_overflowing, entity_id: binary_sensor.cistern_cistern_overflowing, kind: event, quantity: label}
+    - {key: cistern_level_held, entity_id: binary_sensor.cistern_level_reading_held,  kind: event, quantity: label}
     # - {key: cistern_used_today, entity_id: sensor.cistern_water_used_today,     kind: daily_total, quantity: volume}
     # - {key: cistern_net_flow,  entity_id: sensor.cistern_cistern_net_flow,      kind: instant,     quantity: flow}
     # - {key: cistern_water_depth, entity_id: sensor.cistern_water_depth,         kind: instant,     quantity: length}
