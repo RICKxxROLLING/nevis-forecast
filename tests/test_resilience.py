@@ -47,8 +47,8 @@ async def test_supervisor_survives_ha_failures(tmp_path):
 
 
 def test_catchment_skips_without_house_sensors():
-    # The shipped interim config has only the weather station.
-    assert set(catchment_missing_keys(S.home_assistant)) == {"rain_today", "cistern_caught_today", "cistern_volume"}
+    # The shipped config has the cistern's caught-today total but no house rain gauge or volume yet.
+    assert set(catchment_missing_keys(S.home_assistant)) == {"rain_today", "cistern_volume"}
 
 
 def test_interim_pairing_is_the_station():
