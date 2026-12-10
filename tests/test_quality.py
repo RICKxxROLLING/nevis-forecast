@@ -1,12 +1,13 @@
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 from nevis_forecast.config import load_settings
 from nevis_forecast.verify import quality as q
-from tests.test_units_config import CONFIG
 
+CONFIG = Path(__file__).resolve().parents[1] / "config" / "settings.yaml"
 T0 = datetime(2026, 12, 1, tzinfo=UTC)
 S = load_settings(CONFIG)
 
