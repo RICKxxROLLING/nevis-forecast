@@ -64,3 +64,33 @@ def test_rollup_instant_time_weighted():
     obs = pd.DataFrame({"ts": pd.to_datetime([h(0, 0), h(0, 45)], utc=True), "value": [10.0, 20.0]})
     r = hourly_rollup(obs, "instant", pd.DatetimeIndex([pd.Timestamp(h(1))]), [(h(0), h(1))])
     assert r["value"].iloc[0] == pytest.approx(12.5)
+
+
+def test_stale_intervals_find_a_frozen_station():
+    from nevis_forecast.obs.series import stale_intervals
+    # Temperature changes every 20 min, then holds 85.0 from 02:00 to 10:00
+    # (station offline, HA keeps the last value), then moves again.
+    ts = [h(0, 0), h(0, 20), h(0, 40), h(1, 0), h(1, 20), h(1, 40), h(2, 0), h(10, 0), h(10, 20)]
+    temp = pd.DataFrame({"ts": pd.to_datetime(ts, utc=True),
+                         "value": [80.0, 81, 82, 81, 82, 83, 85, 84, 83]})
+    # A second sensor that only repeats its value adds no change times.
+    hum = pd.DataFrame({"ts": pd.to_datetime([h(3), h(5)], utc=True), "value": [90.0, 90.0]})
+    got = stale_intervals([temp, hum], h(0), h(11), timedelta(hours=2))
+    # The humidity frame's first reading (03:00) counts as a sign of life.
+    assert got == [(h(3), h(10))]
+    # Nothing new since 10:20 and the window ends at 13:00 → still frozen.
+    assert stale_intervals([temp], h(0), h(13), timedelta(hours=2))[-1] == (h(10, 20), h(13))
+    # A lively station has no stale spells.
+    assert stale_intervals([temp.iloc[:7]], h(0), h(2), timedelta(hours=2)) == []
+
+
+def test_mask_stale_hides_frozen_hours_and_the_catch_up_hour():
+    from nevis_forecast.obs.series import mask_stale
+    ends = pd.date_range(h(1), h(6), freq="h", tz="UTC")
+    hourly = pd.DataFrame({"hour_end": ends, "value": [0.0, 0.0, 0.0, 5.0, 0.0, 0.0],
+                           "n_samples": 0, "complete": True})
+    out = mask_stale(hourly, [(h(1, 30), h(3, 10))])
+    # Hours 01-02, 02-03 frozen; 03-04 holds the catch-up jump: all masked.
+    assert out["complete"].tolist() == [True, False, False, False, True, True]
+    assert out["value"].iloc[1] is None and out["value"].iloc[3] is None
+    assert out["value"].iloc[0] == 0.0

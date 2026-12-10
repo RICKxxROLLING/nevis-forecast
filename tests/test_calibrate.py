@@ -43,7 +43,7 @@ def test_platt_fit_recovers_a_known_map():
 
 def test_gate_keeps_it_off_at_a_nearby_station_however_much_data():
     df = overconfident(3000)
-    r = cal.fit_window(S, df, 1)                        # scored gauge is still ISAINT9262
+    r = cal.fit_window(S, df, 1)                        # scored gauge is still a nearby station
     assert not r["adopted"] and r["params"] is None and r["reason"] == "waiting for verification data"
     assert r["gate"]["items"][0]["have"] == 0
 

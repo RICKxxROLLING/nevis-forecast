@@ -57,6 +57,60 @@ def increments(values: pd.Series, noise_tolerance: float = 0.0) -> pd.Series:
     return pd.Series(out, index=values.index)
 
 
+def stale_intervals(samples: list[pd.DataFrame], start: datetime, end: datetime,
+                    max_quiet: timedelta) -> list[tuple[datetime, datetime]]:
+    """Spells in [start, end] when a station stopped reporting but Home
+    Assistant kept showing its last values.
+
+    A Weather Underground station that goes offline is not "unavailable" in
+    HA: every sensor just holds its last reading, so a frozen rain gauge
+    looks exactly like a dry one. `samples` are the station's busy sensors
+    (temperature, humidity, pressure, wind direction: frames with columns
+    ts, value); between them something changes every few minutes while the
+    station is alive. Any spell longer than `max_quiet` in which none of them
+    changed value is returned, as (last change, next change), or up to `end`
+    if nothing has changed since.
+    """
+    times: list[pd.Timestamp] = []
+    for df in samples:
+        if df is None or df.empty:
+            continue
+        d = df.dropna(subset=["value"]).sort_values("ts")
+        changed = d["value"].ne(d["value"].shift())
+        times.extend(d.loc[changed, "ts"])
+    lo, hi = pd.Timestamp(start), pd.Timestamp(end)
+    gaps = []
+    prev = lo
+    for t in sorted(times):
+        if t <= prev:
+            continue
+        if t - prev > max_quiet:
+            gaps.append((prev.to_pydatetime(), t.to_pydatetime()))
+        prev = t
+    if hi - prev > max_quiet:
+        gaps.append((prev.to_pydatetime(), hi.to_pydatetime()))
+    return gaps
+
+
+def mask_stale(hourly: pd.DataFrame, stale: list[tuple[datetime, datetime]]) -> pd.DataFrame:
+    """Mark hours (hour_end - 1h, hour_end] that touch a stale spell as
+    unobserved: value None, complete False. The hour in which the spell ends
+    is masked too, because a daily total that catches up after a freeze puts
+    the whole frozen spell's rain into that one hour."""
+    if hourly.empty or not stale:
+        return hourly
+    out = hourly.copy()
+    he = pd.to_datetime(out["hour_end"], utc=True)
+    hs = he - pd.Timedelta(hours=1)
+    bad = pd.Series(False, index=out.index)
+    for s, e in stale:
+        bad |= (hs < pd.Timestamp(e)) & (he > pd.Timestamp(s))
+    out["value"] = out["value"].astype(object)
+    out.loc[bad, "value"] = None
+    out.loc[bad, "complete"] = False
+    return out
+
+
 def merge_intervals(intervals: list[tuple[datetime, datetime]]) -> list[tuple[datetime, datetime]]:
     merged: list[list[datetime]] = []
     for s, e in sorted(intervals):

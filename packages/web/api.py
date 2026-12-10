@@ -131,7 +131,7 @@ class WebData:
 
     @property
     def interim_station(self) -> bool:
-        return self.rain_key.startswith("pws_")
+        return self.s.scoring_point() != "house"
 
     def _status(self) -> dict:
         try:

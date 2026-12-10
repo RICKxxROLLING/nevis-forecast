@@ -16,7 +16,7 @@ from nevis_forecast.units import CANONICAL, mm_to_in, to_canonical
 
 from . import catchment as catch
 from .ha_client import HAClient, HAEntityMissing, HATokenError, hourly_statistics, live_states, sleep_backoff
-from .series import backfill_window, hourly_rollup, increments, parse_state
+from .series import backfill_window, hourly_rollup, increments, mask_stale, parse_state, stale_intervals
 
 log = logging.getLogger(__name__)
 
@@ -191,6 +191,7 @@ class Ingestor:
         if len(hour_ends) == 0:
             return 0
         coverage = self.db.coverage_intervals(self.ha.source_name, start - timedelta(hours=1), end)
+        stale = self._stale_by_key(hour_ends[0] - pd.Timedelta(hours=1), end)
         n = 0
         for row in meta.itertuples():
             if row.kind == "event":
@@ -203,12 +204,33 @@ class Ingestor:
             if tol and row.unit:
                 tol = to_canonical(row.quantity, row.unit, tol)
             hourly = hourly_rollup(obs, row.kind, hour_ends, coverage, tol)
+            if stale.get(row.key):
+                hourly = mask_stale(hourly, stale[row.key])
             unit = CANONICAL.get(row.quantity, "")
             n += self.db.upsert_obs_hourly(
                 (row.key, r.hour_end.to_pydatetime(), r.value, unit, r.n_samples, bool(r.complete))
                 for r in hourly.itertuples()
             )
         return n
+
+    def _stale_by_key(self, start: datetime, end: datetime) -> dict[str, list[tuple[datetime, datetime]]]:
+        """For each station with `alive_keys`: the spells in which it was
+        frozen, applied to all of its keys (rain, wind and the alive keys)."""
+        out: dict[str, list[tuple[datetime, datetime]]] = {}
+        for st in self.s.stations:
+            if not st.alive_keys:
+                continue
+            quiet = timedelta(minutes=st.stale_after_minutes)
+            look_from = start - quiet
+            samples = [self.db.load_observations(self.ha.source_name, k, look_from, end) for k in st.alive_keys]
+            spells = stale_intervals(samples, look_from, end, quiet)
+            spells = [(max(s, start), e) for s, e in spells if e > start]
+            if not spells:
+                continue
+            log.info("%s: %d frozen spell(s) masked, e.g. %s to %s", st.name, len(spells), spells[0][0], spells[0][1])
+            for k in {st.rain_key, st.wind_speed_key, st.wind_direction_key, *st.alive_keys} - {None}:
+                out.setdefault(k, []).extend(spells)
+        return out
 
     def catchment(self, days: int = 365) -> catch.Estimate:
         """Needs the HOUSE rain gauge and the cistern — never a nearby

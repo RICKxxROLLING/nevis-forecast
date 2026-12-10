@@ -208,6 +208,13 @@ class Station(BaseModel):
     # steering wind when the satellite has no low-cloud motion. Optional.
     wind_speed_key: str | None = None
     wind_direction_key: str | None = None
+    # Its sensors that change every few minutes while it reports
+    # (temperature, humidity, pressure, wind direction). An offline Weather
+    # Underground station keeps showing its last values in HA, so when none
+    # of these has changed for `stale_after_minutes`, the station's hours are
+    # treated as unobserved rather than dry. Empty: no check.
+    alive_keys: list[str] = []
+    stale_after_minutes: int = Field(default=120, ge=30)
 
 
 class Domain(BaseModel):
@@ -690,4 +697,7 @@ def load_settings(path: str | Path | None = None) -> Settings:
     bad = sorted(st.rain_key for st in settings.stations if st.rain_key and st.rain_key not in keys)
     if bad:
         raise ValueError(f"stations refer to unknown rain keys: {bad}")
+    bad = sorted(k for st in settings.stations for k in st.alive_keys if k not in keys)
+    if bad:
+        raise ValueError(f"stations refer to unknown alive keys: {bad}")
     return settings
