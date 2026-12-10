@@ -57,6 +57,8 @@ def _main(argv: list[str] | None = None) -> int:
     sub.add_parser("catchment", help="recompute the catchment ratio estimate")
     sub.add_parser("mos-train", help="Phase 2: build cases, train, compare on held-out days, promote if better")
     sub.add_parser("climate", help="update the long rain record (ERA5 1991-, ONI) and print where this year stands")
+    qp = sub.add_parser("quality", help="recompute station data-quality flags and print each station's health")
+    qp.add_argument("--days", type=float, help="hours to re-check, in days (default quality.days)")
     g = sub.add_parser("gaps", help="observation gap report")
     g.add_argument("--days", type=int)
     v = sub.add_parser("verify", help="score baselines and raw models; write report")
@@ -218,6 +220,17 @@ def _main(argv: list[str] | None = None) -> int:
 
         res = log_forecasts(settings, _db(secrets))
         return 1 if res["failures"] and not res["stored"] else 0
+
+    if a.cmd == "quality":
+        from nevis_forecast.verify import quality
+
+        db = _db(secrets)
+        print(quality.run(settings, db, a.days))
+        for st in quality.health(settings, db)["stations"]:
+            sensors = ", ".join(f"{x['key']} ({'/'.join(x['flags'])})" for x in st["sensors"]) or "none"
+            print(f"{st['station']:<12} {st['status']:<8} rain {st['rain']['mm']} mm in "
+                  f"{st['rain']['usable']}/{st['rain']['hours']} usable hours; flagged: {sensors}")
+        return 0
 
     if a.cmd == "gaps":
         from nevis_forecast.obs.service import gap_report

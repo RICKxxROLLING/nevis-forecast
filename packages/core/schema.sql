@@ -99,6 +99,18 @@ SELECT create_hypertable('forecast_value', 'valid_time',
                          chunk_time_interval => INTERVAL '30 days',
                          if_not_exists => TRUE);
 
+-- Station data-quality flags (verify/quality.py): one row per flagged key,
+-- hour and check. A flagged hour reads back as incomplete everywhere.
+CREATE TABLE IF NOT EXISTS obs_qc_flag (
+    key         text NOT NULL,
+    hour_end    timestamptz NOT NULL,
+    flag        text NOT NULL,
+    detail      text,
+    computed_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (key, hour_end, flag)
+);
+CREATE INDEX IF NOT EXISTS obs_qc_flag_hour ON obs_qc_flag (hour_end);
+
 -- Which forecast variable pairs with which observation key. Loaded from
 -- settings.yaml `pairing` on start.
 CREATE TABLE IF NOT EXISTS variable_pairing (
@@ -121,7 +133,9 @@ SELECT r.provider,
        v.value                                                 AS forecast,
        o.value                                                 AS observed,
        o.unit                                                  AS unit,
-       o.complete                                              AS observed_complete,
+       o.complete AND NOT EXISTS (SELECT 1 FROM obs_qc_flag f
+                                  WHERE f.key = o.key AND f.hour_end = o.hour_end)
+                                                               AS observed_complete,
        r.run_id
 FROM forecast_value v
 JOIN forecast_run r     ON r.run_id = v.run_id

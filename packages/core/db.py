@@ -234,14 +234,54 @@ class Database:
             c.commit()
         return len(rows)
 
-    def load_obs_hourly(self, key: str, start: datetime, end: datetime) -> pd.DataFrame:
+    def load_obs_hourly(self, key: str, start: datetime, end: datetime, raw: bool = False) -> pd.DataFrame:
+        """Hourly observations. An hour with a data-quality flag comes back
+        with complete = False (and its checks in `qc`), so every scorer and
+        learner skips it; raw=True ignores the flags (the quality job)."""
+        if raw:
+            sql = ("SELECT hour_end, value, complete, NULL::text AS qc FROM obs_hourly "
+                   "WHERE key = %(key)s AND hour_end > %(start)s AND hour_end <= %(end)s ORDER BY hour_end")
+        else:
+            sql = """
+                SELECT o.hour_end, o.value, o.complete AND f.qc IS NULL AS complete, f.qc
+                FROM obs_hourly o
+                LEFT JOIN (SELECT hour_end, string_agg(flag, ',' ORDER BY flag) AS qc FROM obs_qc_flag
+                           WHERE key = %(key)s AND hour_end > %(start)s AND hour_end <= %(end)s
+                           GROUP BY hour_end) f USING (hour_end)
+                WHERE o.key = %(key)s AND o.hour_end > %(start)s AND o.hour_end <= %(end)s
+                ORDER BY o.hour_end
+            """
+        with self.conn() as c, c.cursor(row_factory=dict_row) as cur:
+            cur.execute(sql, {"key": key, "start": start, "end": end})
+            df = pd.DataFrame(cur.fetchall(), columns=["hour_end", "value", "complete", "qc"])
+        if not df.empty:
+            df["hour_end"] = pd.to_datetime(df["hour_end"], utc=True)
+        return df
+
+    def replace_qc_flags(self, start: datetime, end: datetime, rows: Iterable[tuple]) -> int:
+        """rows: (key, hour_end, flag, detail). Replaces every flag on hours
+        ending in (start, end]."""
+        rows = list(rows)
+        with self.conn() as c:
+            c.execute("DELETE FROM obs_qc_flag WHERE hour_end > %s AND hour_end <= %s", (start, end))
+            if rows:
+                with c.cursor() as cur:
+                    cur.executemany(
+                        "INSERT INTO obs_qc_flag (key, hour_end, flag, detail) VALUES (%s, %s, %s, %s) "
+                        "ON CONFLICT (key, hour_end, flag) DO UPDATE SET detail = EXCLUDED.detail, computed_at = now()",
+                        rows,
+                    )
+            c.commit()
+        return len(rows)
+
+    def load_qc_flags(self, start: datetime, end: datetime) -> pd.DataFrame:
         with self.conn() as c, c.cursor(row_factory=dict_row) as cur:
             cur.execute(
-                "SELECT hour_end, value, complete FROM obs_hourly "
-                "WHERE key = %s AND hour_end > %s AND hour_end <= %s ORDER BY hour_end",
-                (key, start, end),
+                "SELECT key, hour_end, flag, detail FROM obs_qc_flag "
+                "WHERE hour_end > %s AND hour_end <= %s ORDER BY key, hour_end",
+                (start, end),
             )
-            df = pd.DataFrame(cur.fetchall(), columns=["hour_end", "value", "complete"])
+            df = pd.DataFrame(cur.fetchall(), columns=["key", "hour_end", "flag", "detail"])
         if not df.empty:
             df["hour_end"] = pd.to_datetime(df["hour_end"], utc=True)
         return df

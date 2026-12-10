@@ -537,6 +537,14 @@ class WebData:
 
     # -- rain in the next few minutes ------------------------------------------------------
 
+    def stations(self) -> dict:
+        """Station health: reporting, usable hours, data-quality flags."""
+        if not self.s.stations or not hasattr(self.db, "load_qc_flags"):
+            return {"stations": []}
+        from nevis_forecast.verify import quality
+
+        return quality.health(self.s, self.db)
+
     def soon(self) -> dict:
         im = self.s.nowcast.imminent
         if not (self.nowcast_enabled and im.enabled):

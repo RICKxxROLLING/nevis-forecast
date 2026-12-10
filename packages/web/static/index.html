@@ -362,6 +362,11 @@ details.more[open] > summary { padding-bottom: 6px; }
         <section class="tiles" id="tiles" aria-label="System health"></section>
         <p class="muted" style="font-size:12px;margin:4px 0 0"><span id="phase"></span></p>
       </div>
+      <div class="inner hidden" id="stations-card" aria-labelledby="h-stations">
+        <h3 id="h-stations">Weather stations</h3>
+        <p class="sub" id="stations-sub">Last 7 days. Hours a station was frozen or failed a data-quality check are left out of every score, the bias correction and the 1 km checks.</p>
+        <section class="tiles" id="station-tiles" aria-label="Weather station health"></section>
+      </div>
     </details>
   </section>
 
@@ -2059,6 +2064,7 @@ async function load() {
     if (nc.enabled) getJSON("/api/soon").then(x => { drawSoon(x); drawNow(); }).catch(() => {});
     // Trial 1 km model: needs the coastline from /api/geo for its outline.
     Promise.all([RADAR.geo ? RADAR.geo : getJSON("/api/geo").catch(() => null), getJSON("/api/wrf")]).then(([g, w]) => { if (g) RADAR.geo = g; drawWrf(w); }).catch(() => $("#wrf-card").classList.add("hidden"));
+    getJSON("/api/stations").then(drawStations).catch(() => $("#stations-card").classList.add("hidden"));
     getJSON("/api/mos").then(drawMos).catch(() => $("#mos-card").classList.add("hidden"));
     getJSON("/api/climate").then(drawClimate).catch(e => { $("#clim-verdict").innerHTML = `<span class="muted">Climate unavailable: ${esc(e.message)}</span>`; });
     getJSON("/api/gate").then(drawGate).catch(e => { $("#gate-models").innerHTML = `<span class="muted">Model comparison unavailable: ${esc(e.message)}</span>`; });
@@ -2068,6 +2074,26 @@ async function load() {
   } catch (e) {
     $("#banners").innerHTML = `<div class="banner"><strong>Could not load data:</strong> ${esc(e.message)}</div>`;
   }
+}
+const QC_NAMES = { stuck: "stuck sensor", range: "impossible value", lone_wet: "rain no one else saw",
+  missed: "missed rain others caught", ratio: "week's total far off the others" };
+function drawStations(d) {
+  const st = (d && d.stations) || [];
+  if (!st.length) { $("#stations-card").classList.add("hidden"); return; }
+  $("#stations-card").classList.remove("hidden");
+  $("#station-tiles").innerHTML = st.map(x => {
+    const badge = x.status === "frozen" ? statusBadge("critical", "Not reporting")
+      : x.status === "warning" ? statusBadge("warning", "Some data flagged") : statusBadge("good", "OK");
+    const r = x.rain || {};
+    const usable = r.hours ? `${Math.round(100 * r.usable / r.hours)}% of hours usable` : "no hourly rain yet";
+    const flags = Object.entries(x.flags || {}).map(([k, n]) => `${QC_NAMES[k] || k}: ${n} h`).join("; ");
+    const sensors = (x.sensors || []).filter(s => s.flags.includes("stuck")).map(s => s.key).join(", ");
+    const detail = [usable, r.vs_median != null ? `${r.vs_median}× the median gauge` : "",
+      x.quiet_minutes != null && x.quiet_minutes > 30 ? `last reading ${ago(x.quiet_minutes)}` : "",
+      flags, sensors ? `stuck: ${sensors}` : ""].filter(Boolean).join(" · ");
+    return `<div class="tile"><div class="label">${esc(x.station)}${x.scored ? " (scored gauge)" : ""}</div>
+      <div class="value">${r.mm == null ? "—" : esc(r.mm) + " mm"}</div>${badge}<div class="detail">${esc(detail)}</div></div>`;
+  }).join("");
 }
 async function reportsList() {
   const list = await getJSON("/api/reports").catch(() => []);

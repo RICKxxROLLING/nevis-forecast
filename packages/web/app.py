@@ -126,6 +126,11 @@ def create_app(settings: Settings, db, *, status_path: Path | None = None,
         """The site's map for the radar card: coastline (OpenStreetMap), and terrain where it matters."""
         return Response(geo_json, media_type="application/json", headers={"Cache-Control": "public, max-age=86400"})
 
+    @app.get("/api/stations")
+    def stations():
+        """Weather station health: still reporting? how many hours usable? which data-quality checks flagged what."""
+        return data.stations()
+
     @app.get("/api/soon")
     def soon():
         """Rain in the next few minutes at the house: the newest check and how the alerts have done."""
