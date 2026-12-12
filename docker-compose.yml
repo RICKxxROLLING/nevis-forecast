@@ -30,6 +30,9 @@ services:
     depends_on:
       timescaledb:
         condition: service_healthy
+    # The image sets MALLOC_ARENA_MAX=2 and caps native thread pools (see
+    # Dockerfile); .env can override them. No mem_limit yet: set one at ~1.5x
+    # the steady-state RSS once that has been measured.
     env_file: .env
     environment:
       NEVIS_DSN: postgresql://${POSTGRES_USER:-nevis}:${POSTGRES_PASSWORD}@timescaledb:5432/${POSTGRES_DB:-nevis}

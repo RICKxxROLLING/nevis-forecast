@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import shutil
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
 
@@ -27,6 +28,28 @@ log = logging.getLogger(__name__)
 
 EXIT_DISK = 3
 LIVE_RETRY_S = 600
+# Threads for blocking work (jobs, DB writes). asyncio's default is
+# min(32, cores + 4): 12 on the 8-core Unraid box, each one a malloc arena
+# and an OpenMP team of its own.
+JOB_THREADS = 8
+
+
+def process_memory() -> dict:
+    """This process's resident memory and thread count, from /proc (Linux
+    only; empty elsewhere). Written to status.json to compare deploys."""
+    out = {}
+    try:
+        for line in Path("/proc/self/status").read_text().splitlines():
+            key, _, val = line.partition(":")
+            if key == "VmRSS":
+                out["rss_mb"] = round(int(val.split()[0]) / 1024)
+            elif key == "VmHWM":
+                out["peak_rss_mb"] = round(int(val.split()[0]) / 1024)
+            elif key == "Threads":
+                out["threads"] = int(val)
+    except (OSError, ValueError):
+        pass
+    return out
 
 
 class DiskLow(RuntimeError):
@@ -89,6 +112,9 @@ class Service:
 
     def _record(self, job: str, ok: bool, detail=None) -> None:
         self.status["jobs"][job] = {"at": utcnow().isoformat(), "ok": ok, "detail": detail}
+        mem = process_memory()
+        if mem:
+            self.status["process"] = {"at": utcnow().isoformat(), **mem}
         try:
             self._status_path().write_text(json.dumps(self.status, indent=2, default=str))
         except OSError:
@@ -109,6 +135,8 @@ class Service:
             self._record(name, False, str(e))
 
     async def run(self) -> int:
+        asyncio.get_running_loop().set_default_executor(
+            ThreadPoolExecutor(max_workers=JOB_THREADS, thread_name_prefix="nevis-job"))
         check_disk(self.s)
         self._check_settings_file()
         if self.db.ensure_database():

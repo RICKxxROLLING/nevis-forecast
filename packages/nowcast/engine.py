@@ -276,9 +276,11 @@ def _steps(rates: np.ndarray, V: np.ndarray, n_steps: int, p: NowcastParams, gri
             noise_method="nonparametric", vel_pert_method="bps", mask_method="incremental",
             seed=seed, num_workers=1, measure_time=False,
         )
-        fc = transformation.dB_transform(fc, threshold=-10.0, inverse=True)[0]
-    fc = np.where(np.isfinite(fc), fc, 0.0)
-    return np.minimum(fc, p.proxy.cap_mm_h)
+        # float32 from here, and in place: at Beach (20 members x 21 steps x
+        # 200 x 260) each float64 copy of the ensemble is ~175 MB.
+        fc = transformation.dB_transform(fc.astype(np.float32), threshold=-10.0, inverse=True)[0]
+    np.nan_to_num(fc, copy=False, nan=0.0, posinf=0.0, neginf=0.0)
+    return np.minimum(fc, np.float32(p.proxy.cap_mm_h), out=fc)
 
 
 def _advection_ensemble(rate: np.ndarray, V: np.ndarray, n_steps: int, p: NowcastParams,
@@ -293,4 +295,4 @@ def _advection_ensemble(rate: np.ndarray, V: np.ndarray, n_steps: int, p: Nowcas
             dv = rng.normal(0, sd, size=2) if m else np.zeros(2)  # member 0 = unperturbed
             Vm = V + dv[:, None, None]
             out[m] = semilagrangian.extrapolate(rate, Vm, n_steps, outval=0.0)
-    return np.where(np.isfinite(out), out, 0.0)
+    return np.nan_to_num(out, copy=False, nan=0.0, posinf=0.0, neginf=0.0)

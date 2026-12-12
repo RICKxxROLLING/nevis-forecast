@@ -65,7 +65,9 @@ class MosModel:
                 continue
             params = {"objective": "binary", "learning_rate": 0.05, "num_leaves": 7, "min_data_in_leaf": 15,
                       "lambda_l2": 5.0, "feature_fraction": 0.8, "bagging_fraction": 0.8, "bagging_freq": 1,
-                      "verbose": -1, "seed": 7, "deterministic": True, "force_col_wise": True}
+                      "verbose": -1, "seed": 7, "deterministic": True, "force_col_wise": True,
+                      # one per core otherwise, on a shared server
+                      "num_threads": 2}
             m.boosters[t] = lgb.train(params, lgb.Dataset(X, y), num_boost_round=150)
         return m
 
