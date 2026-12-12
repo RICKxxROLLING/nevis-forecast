@@ -92,14 +92,18 @@ experiments:
       domains: {wif_input_opt: 1, num_wif_levels: 30}
     wps: {metgrid: {constants_name: /geog/QNWFA_QNIFA_SIGMA_MONTHLY.dat}}
 
-# Parent-model test (2026-12-07, docs/PHASE3-WRF.md "ARPEGE as parent"): NOT
-# queued yet, so it can't mix with the physics screen. After the physics pick,
-# copy the winning physics into config/wrf.yaml, set `cycles` to recent nights
-# (Météo-France keeps ~2 weeks; `nevis wrf arpege --cycle …` banks older
-# ones), and uncomment:
-#
-#  F_arpege_parent:
-#    about: >-
-#      ARPEGE's atmosphere and surface instead of GFS's (soil still from
-#      GFS): does better moisture at the edges make the 1 km grid less dry?
-#    parent: arpege
+  I_arpege_parent:
+    about: >-
+      Parent-model test (2026-12-12, docs/PHASE3-WRF.md "ARPEGE as parent"):
+      H's physics (now the nightly's, by auto-pick) with Météo-France ARPEGE
+      in place of GFS for the atmosphere and surface; soil, land mask and
+      sea ice still from GFS. Only the parent differs from H, so compare it
+      with H's row, not the control's. Never auto-adopted: promote.py skips
+      any experiment that needs another parent every night; switching the
+      nightly is Riley's call. ARPEGE for 1–2 Dec must be banked on the PC
+      (`nevis wrf arpege --cycle …`) before Météo-France drops it (~14 Dec).
+    namelist:
+      physics: {cu_physics: [3, 3, 0], mp_physics: [28, 28, 28]}
+      domains: {wif_input_opt: 1, num_wif_levels: 30}
+    wps: {metgrid: {constants_name: /geog/QNWFA_QNIFA_SIGMA_MONTHLY.dat}}
+    parent: arpege

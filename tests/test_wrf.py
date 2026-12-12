@@ -532,6 +532,12 @@ def test_experiments_configure_schedule_and_never_touch_the_nightly_folders(cfg)
     h = wx.configure(cfg, spec, "H_gf_plus_aerosol")          # B and C together
     assert h.namelist["physics"] == {"cu_physics": [3, 3, 0], "mp_physics": [28, 28, 28]}
     assert h.wps_namelist["metgrid"]["constants_name"].endswith("QNWFA_QNIFA_SIGMA_MONTHLY.dat")
+    # The parent test: H's physics exactly, only the parent differs.
+    i = wx.configure(cfg, spec, "I_arpege_parent")
+    assert i.parent == "arpege" and cfg.parent != "arpege"
+    assert i.namelist == h.namelist and i.wps_namelist == h.wps_namelist
+    w = namelist.wps(i, place(i), CYCLE, "/work/static/x")
+    assert "'ARP', 'GFS'" in w and "constants_name" in w and "opt_metgrid_tbl_path         = './'" in w
 
 
 def test_experiment_settings_real_exe_refuses_are_caught_and_wps_extras_reach_metgrid(cfg):
