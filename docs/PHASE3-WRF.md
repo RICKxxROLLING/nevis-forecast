@@ -453,6 +453,13 @@ ungrib refusing a field code, metgrid asking for a land mask from the ARPEGE
 source for SKINTEMP, or real.exe disliking the GFS soil under ARPEGE
 terrain. All are fixable in the tables.
 
+Screen test I_arpege_parent (queued 2026-12-12, after the A–H screen made
+H the nightly's physics): H's physics with `parent: arpege` on the same
+two nights (1–2 Dec), so it is compared with H's row in the screen, not the
+control's. Météo-France keeps ~2 weeks, so those two cycles were banked on
+the PC first (`nevis wrf arpege --cycle 2026120100`, `…0200`). promote.py
+never adopts a parent test; switching the nightly's parent is a decision.
+
 Sources (2026-12-07): the store's listing and the files themselves
 (meteofrance-pnt.s3.rbx.io.cloud.ovh.net, prefix pnt/<run>/arpege/025/);
 Météo-France, "Descriptif technique des paquets ARPEGE" (2024);
