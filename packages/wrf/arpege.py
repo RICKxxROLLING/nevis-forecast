@@ -298,8 +298,9 @@ def fetch(cfg: Arpege, cycle: datetime, lead_hours: int, interval_hours: int, bo
                    | {("SP2", range_for(0))})          # the static terrain lives at 0 h
     try:
         t0 = time.monotonic()
-        # Every packet walked at once: the walk is one small read per message.
-        with ThreadPoolExecutor(max_workers=max(cfg.workers, len(files))) as pool:
+        # Packets walked side by side: the walk is one small read per message.
+        # Capped, so a long forecast doesn't start a thread per file.
+        with ThreadPoolExecutor(max_workers=max(cfg.workers, min(len(files), 16))) as pool:
             indexes = dict(zip(files, pool.map(lambda pr: store.index(file_key(cycle, *pr)), files)))
         jobs = []
         for (packet, rng), headers in indexes.items():
