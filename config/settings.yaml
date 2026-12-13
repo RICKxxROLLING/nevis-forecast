@@ -71,6 +71,19 @@ home_assistant:
     # Solar radiation left out: read 0 W/m² at 11:00 local on 2026-11-11 and
     # had not changed since the previous evening — broken or not fitted.
     # Units checked the same day: in, °F, %, inHg, mph, °.
+    # Fourth station — WU ISAINT11995 "Nevis Cottage", a Vevor 7-in-1, 594 ft,
+    # ~2 km SW of Pond Hill and about 1 km from the house. Reporting since
+    # 2026-11-18; added to Figtree HA 2026-12-13; units in, °F, %, mph, °.
+    # Over 18 Nov–13 Dec its daily rain tracked Pond Hill (corr 0.82, ~1.2x)
+    # and looked like Pond Hill against the radar. Its daily total sometimes
+    # resets to 0 in the afternoon after rain, not at midnight: the reset
+    # handling below counts that correctly. Pressure left out: it reads
+    # sea-level-corrected (~29.9 inHg at 181 m), like Pond Hill's.
+    - {key: pws4_rain_today,     entity_id: sensor.isaint11995_precipitation_today,  kind: daily_total, quantity: rain}
+    - {key: pws4_temperature,    entity_id: sensor.isaint11995_temperature,          kind: instant,     quantity: temperature}
+    - {key: pws4_humidity,       entity_id: sensor.isaint11995_relative_humidity,    kind: instant,     quantity: percent}
+    - {key: pws4_wind_speed,     entity_id: sensor.isaint11995_wind_speed,           kind: instant,     quantity: speed}
+    - {key: pws4_wind_direction, entity_id: sensor.isaint11995_wind_direction_degrees, kind: instant,   quantity: angle}
 
     # Tempest at the house — uncomment once installed, confirm IDs with
     # `nevis check-entities`, then switch `pairing` below to these keys.
@@ -112,6 +125,7 @@ home_assistant:
     pws_rain_today: 0.0
     pws2_rain_today: 0.0
     pws3_rain_today: 0.0
+    pws4_rain_today: 0.0
     rain_today: 0.0
     lightning_count: 0.0
     cistern_caught_today: 2.0
@@ -248,6 +262,14 @@ stations:
   - {name: ISAINTGE361, rain_key: pws3_rain_today, latitude: 17.135, longitude: -62.585, elevation_m: 291,
      wind_speed_key: pws3_wind_speed, wind_direction_key: pws3_wind_direction,
      alive_keys: [pws3_temperature, pws3_wind_speed, pws3_wind_direction]}
+  # "Nevis Cottage", Vevor 7-in-1, ~2 km SW of Pond Hill and ~1 km from the
+  # house, 594 ft. Logged and scored in its own tables from 2026-12-13; not
+  # the scored gauge. A budget station with under a month of history: give
+  # it a few weeks (and a look against the house Tempest) before trusting
+  # its amounts more than Pond Hill's.
+  - {name: ISAINT11995, rain_key: pws4_rain_today, latitude: 17.121, longitude: -62.597, elevation_m: 181,
+     wind_speed_key: pws4_wind_speed, wind_direction_key: pws4_wind_direction,
+     alive_keys: [pws4_temperature, pws4_humidity, pws4_wind_direction]}
 
 # Phase 1 — GOES-19 satellite ingest.
 goes:
