@@ -107,3 +107,16 @@ experiments:
       domains: {wif_input_opt: 1, num_wif_levels: 30}
     wps: {metgrid: {constants_name: /geog/QNWFA_QNIFA_SIGMA_MONTHLY.dat}}
     parent: arpege
+
+  J_arpege_aerosol:
+    about: >-
+      ARPEGE as the parent with C's physics only (aerosol-aware Thompson,
+      Kain–Fritsch kept on 9 km), 2026-12-13. I (ARPEGE + H) placed rain
+      best of all but made 2x the radar's rain; C alone with GFS made 0.72x.
+      Does ARPEGE's moister air plus C land near the radar? Compare with I,
+      C and H. Never auto-adopted (another parent).
+    namelist:
+      physics: {mp_physics: [28, 28, 28]}
+      domains: {wif_input_opt: 1, num_wif_levels: 30}
+    wps: {metgrid: {constants_name: /geog/QNWFA_QNIFA_SIGMA_MONTHLY.dat}}
+    parent: arpege
