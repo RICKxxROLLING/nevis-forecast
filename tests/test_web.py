@@ -71,6 +71,9 @@ def test_health_503_and_reason_when_ha_down(demo_db, tmp_path):
 def test_summary_labels_interim_station(client):
     s = client.get("/api/summary").json()
     assert s["rain_source"]["interim_station"] is True
+    # The page names the scored gauge by its public ID, never an empty "()".
+    st = s["rain_source"]["station"]
+    assert st["name"] == S.scoring_point() and st["url"].endswith(st["name"])
     assert s["catchment"]["available"] is False and "Tempest" in s["catchment"]["reason"]
     assert 0 <= s["coverage"]["14d"] <= 1
 
@@ -138,6 +141,8 @@ def test_public_view_rounds_the_house_and_hides_internals(demo_db, tmp_path):
     for path in ("/api/summary", "/health", "/api/nowcast", "/api/satellite"):
         body = c.get(path, headers=CF).text
         assert "10.3.1.134" not in body and "1234567" not in body and "isaint9262_precipitation" not in body
+    # The gauge's public WU ID stays, so the banner can still name it.
+    assert c.get("/api/summary", headers=CF).json()["rain_source"]["station"]["name"] == s.scoring_point()
     assert c.get("/api/docs", headers=CF).status_code == 404
     assert c.get("/openapi.json", headers=CF).status_code == 404
     r = c.get("/", headers=CF)
