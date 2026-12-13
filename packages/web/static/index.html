@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nevis Forecast</title>
+<meta name="description" content="Hyperlocal rain forecast: live nowcast, model forecasts and how well they've done.">
+<meta name="theme-color" content="#2a78d6">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%232a78d6'/%3E%3Cpath transform='translate(3.6 1.2) scale(.7)' d='M7 19.5a4.5 4.5 0 0 1-.6-8.96 6 6 0 0 1 11.5-1.4A5.2 5.2 0 0 1 17.5 19.5z' fill='%23fff'/%3E%3Cpath d='M9.5 18l-.8 2M13 18l-.8 2M16.5 18l-.8 2' stroke='%23cfe3fb' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
 :root {
   color-scheme: light;
@@ -13,6 +16,8 @@
   --good: #0ca30c; --warning: #fab219; --serious: #ec835a; --critical: #d03b3b; --good-text: #006300;
   --wash: rgba(137,135,129,0.14); --banner: #fff6e0; --banner-border: #f1d58a;
   --wet: #2a78d6; --dry: #e34948; --hero: #eaf2fc; --hero-ring: #c9dcf4;
+  --wx-sun: #f5a524; --wx-moon: #8a96b8; --wx-cloud: #ffffff; --wx-cloud-edge: #7d8594;
+  --wx-cloud-dark: #9aa3b2; --wx-cloud-dark-edge: #5d6675; --wx-rain: #2a78d6;
 }
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme="light"])) {
@@ -22,6 +27,7 @@
     --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #008300;
     --good-text: #0ca30c; --wash: rgba(137,135,129,0.18); --banner: #2a2414; --banner-border: #5c4a17;
     --wet: #3987e5; --dry: #e66767; --hero: #13243a; --hero-ring: #22406a;
+    --wx-sun: #f7b341; --wx-moon: #b4bfdc; --wx-cloud: #d9dde4; --wx-cloud-edge: #d9dde4; --wx-cloud-dark: #6d7685; --wx-cloud-dark-edge: #8d96a5; --wx-rain: #5aa2f0;
   }
 }
 :root[data-theme="dark"] {
@@ -31,6 +37,7 @@
   --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #008300;
   --good-text: #0ca30c; --wash: rgba(137,135,129,0.18); --banner: #2a2414; --banner-border: #5c4a17;
   --wet: #3987e5; --dry: #e66767; --hero: #13243a; --hero-ring: #22406a;
+  --wx-sun: #f7b341; --wx-moon: #b4bfdc; --wx-cloud: #d9dde4; --wx-cloud-edge: #d9dde4; --wx-cloud-dark: #6d7685; --wx-cloud-dark-edge: #8d96a5; --wx-rain: #5aa2f0;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--text);
@@ -134,39 +141,124 @@ h3 { font-size: 14px; font-weight: 600; margin: 0 0 2px; }
 details.more { margin-top: 12px; border-top: 1px solid var(--grid); }
 details.more > summary { cursor: pointer; padding: 10px 0 2px; font-size: 13px; font-weight: 600; color: var(--s1); list-style: none; }
 details.more > summary::-webkit-details-marker { display: none; }
-details.more > summary::before { content: "▸ "; }
-details.more[open] > summary::before { content: "▾ "; }
 details.more[open] > summary { padding-bottom: 6px; }
 .inner { padding: 12px 0 4px; border-top: 1px solid var(--grid); margin-top: 8px; }
 .inner:first-of-type { border-top: 0; margin-top: 0; }
 .two { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; }
 @media (max-width: 800px) { .two { grid-template-columns: 1fr; } }
+
+/* ---------- icons and polish ---------- */
+.ic { width: 1.15em; height: 1.15em; flex: none; vertical-align: -0.2em; }
+header { align-items: center; padding-bottom: 12px; border-bottom: 1px solid var(--ring); margin-bottom: 16px; }
+.brand { display: inline-flex; align-items: center; gap: 10px; }
+.brand .logo { width: 30px; height: 30px; flex: none; }
+#site-links a { display: inline-flex; align-items: center; gap: 5px; text-decoration: none; border: 1px solid var(--ring);
+  border-radius: 999px; padding: 2px 10px 2px 8px; color: var(--text-2); background: var(--surface); }
+#site-links a:hover { color: var(--s1); border-color: var(--s1); }
+#updated { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; }
+.banner { display: flex; gap: 10px; align-items: flex-start; }
+.banner > .ic { color: #a5760a; margin-top: 2px; width: 18px; height: 18px; }
+.banner a { white-space: nowrap; }
+.kicker { display: inline-flex; align-items: center; gap: 6px; }
+.kicker .ic { color: var(--s1); width: 16px; height: 16px; }
+.hero-top { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; }
+.hero-wx { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; margin: -4px 4px 6px 0; }
+.hero-wx svg { width: 96px; height: 96px; filter: drop-shadow(0 2px 6px rgba(20,40,80,0.12)); }
+.hero-wx span { font-size: 12px; font-weight: 600; color: var(--text-2); }
+.now-stat { border: 1px solid transparent; transition: border-color .15s; }
+.now-stat .label { display: flex; align-items: center; gap: 6px; }
+.now-stat .label .ic { color: var(--s1); }
+.days-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px; margin: 6px 0 16px; }
+.day { border: 1px solid var(--ring); border-radius: 12px; padding: 10px 12px 12px; text-align: center; background: var(--surface); }
+.day.today { background: var(--hero); border-color: var(--hero-ring); }
+.day .dname { font-weight: 600; font-size: 13px; }
+.day .ddate { color: var(--muted); font-size: 12px; }
+.day svg { width: 52px; height: 52px; display: block; margin: 6px auto 2px; }
+.day .dword { font-size: 12px; color: var(--text-2); min-height: 1.45em; }
+.day .dmm { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.day .drange { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.day .dbar { height: 4px; border-radius: 2px; background: var(--wash); margin-top: 8px; overflow: hidden; }
+.day .dbar i { display: block; height: 100%; background: var(--wx-rain); border-radius: 2px; }
+@media (max-width: 480px) { .hero-wx svg { width: 64px; height: 64px; } .days-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; } .day { padding: 8px 6px 10px; } .day svg { width: 40px; height: 40px; } .day .dmm { font-size: 17px; } }
+details.more > summary { display: inline-flex; align-items: center; gap: 4px; }
+details.more > summary::before { content: ""; width: 14px; height: 14px; background: currentColor; transition: transform .15s;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E") center / contain no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E") center / contain no-repeat; }
+details.more[open] > summary::before { content: ""; transform: rotate(90deg); }
+.card { box-shadow: 0 1px 2px rgba(0,0,0,0.03); }
+.link-arrow { display: inline-flex; align-items: center; gap: 4px; }
+footer { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; border-top: 1px solid var(--ring); padding-top: 12px; }
+footer a { display: inline-flex; align-items: center; gap: 5px; text-decoration: none; }
+footer .grow { flex: 1; }
 </style>
 </head>
 <body>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <path id="p-cloud" d="M7 19.5a4.5 4.5 0 0 1-.6-8.96 6 6 0 0 1 11.5-1.4A5.2 5.2 0 0 1 17.5 19.5z"/>
+    <g id="p-sun-rays" stroke-width="1.8" stroke-linecap="round"><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></g>
+  </defs>
+  <!-- weather: coloured, drawn on a 24 grid -->
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.6" fill="var(--wx-sun)"/><use href="#p-sun-rays" stroke="var(--wx-sun)"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.6A8 8 0 0 1 9.4 4.5a8 8 0 1 0 10.1 10.1z" fill="var(--wx-moon)"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><use href="#p-cloud" fill="var(--wx-cloud)" stroke="var(--wx-cloud-edge)" stroke-width="1.4" stroke-linejoin="round"/></symbol>
+  <symbol id="i-partly" viewBox="0 0 24 24"><g transform="translate(.1 .1) scale(.7)"><circle cx="12" cy="12" r="4.6" fill="var(--wx-sun)"/><use href="#p-sun-rays" stroke="var(--wx-sun)"/></g><g transform="translate(5 4.6) scale(.78)"><use href="#p-cloud" fill="var(--wx-cloud)" stroke="var(--wx-cloud-edge)" stroke-width="1.7" stroke-linejoin="round"/></g></symbol>
+  <symbol id="i-partly-night" viewBox="0 0 24 24"><g transform="translate(-1.2 -1.4) scale(.66)"><path d="M19.5 14.6A8 8 0 0 1 9.4 4.5a8 8 0 1 0 10.1 10.1z" fill="var(--wx-moon)"/></g><g transform="translate(5 4.6) scale(.78)"><use href="#p-cloud" fill="var(--wx-cloud)" stroke="var(--wx-cloud-edge)" stroke-width="1.7" stroke-linejoin="round"/></g></symbol>
+  <symbol id="i-shower" viewBox="0 0 24 24"><g transform="translate(-.4 -.9) scale(.64)"><circle cx="12" cy="12" r="4.6" fill="var(--wx-sun)"/><use href="#p-sun-rays" stroke="var(--wx-sun)"/></g><g transform="translate(4.4 1.4) scale(.8)"><use href="#p-cloud" fill="var(--wx-cloud)" stroke="var(--wx-cloud-edge)" stroke-width="1.65" stroke-linejoin="round"/></g><path d="M11.2 18.6l-1.1 2.7M15.6 18.6l-1.1 2.7" stroke="var(--wx-rain)" stroke-width="1.9" stroke-linecap="round"/></symbol>
+  <symbol id="i-shower-night" viewBox="0 0 24 24"><g transform="translate(-1.2 -1.6) scale(.62)"><path d="M19.5 14.6A8 8 0 0 1 9.4 4.5a8 8 0 1 0 10.1 10.1z" fill="var(--wx-moon)"/></g><g transform="translate(4.4 1.4) scale(.8)"><use href="#p-cloud" fill="var(--wx-cloud)" stroke="var(--wx-cloud-edge)" stroke-width="1.65" stroke-linejoin="round"/></g><path d="M11.2 18.6l-1.1 2.7M15.6 18.6l-1.1 2.7" stroke="var(--wx-rain)" stroke-width="1.9" stroke-linecap="round"/></symbol>
+  <symbol id="i-rain" viewBox="0 0 24 24"><g transform="translate(1.2 -2.2) scale(.9)"><use href="#p-cloud" fill="var(--wx-cloud)" stroke="var(--wx-cloud-edge)" stroke-width="1.45" stroke-linejoin="round"/></g><path d="M8 17.8l-1.2 3M12.2 17.8l-1.2 3M16.4 17.8l-1.2 3" stroke="var(--wx-rain)" stroke-width="1.9" stroke-linecap="round"/></symbol>
+  <symbol id="i-heavy" viewBox="0 0 24 24"><g transform="translate(1.2 -2.6) scale(.9)"><use href="#p-cloud" fill="var(--wx-cloud-dark)" stroke="var(--wx-cloud-dark-edge)" stroke-width="1.45" stroke-linejoin="round"/></g><path d="M7 17.2l-1.5 3.8M10.6 17.2l-1.5 3.8M14.2 17.2l-1.5 3.8M17.8 17.2l-1.5 3.8" stroke="var(--wx-rain)" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-unknown" viewBox="0 0 24 24"><use href="#p-cloud" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="2.4 2.2" stroke-linejoin="round"/></symbol>
+  <!-- interface: single colour, follows the text -->
+  <symbol id="i-logo" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="var(--s1)"/><g transform="translate(3.6 1.2) scale(.7)"><use href="#p-cloud" fill="#fff"/></g><path d="M9.5 18l-.8 2M13 18l-.8 2M16.5 18l-.8 2" stroke="#cfe3fb" stroke-width="1.6" stroke-linecap="round"/></symbol>
+  <symbol id="i-radar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l6-6"/><circle cx="12" cy="12" r="1" fill="currentColor"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M8 14h.01M12 14h.01M16 14h.01M8 17h.01M12 17h.01"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 20.5h17"/><path d="M6.5 17v-4M10.5 17V8M14.5 17v-6M18.5 17V5"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" fill="currentColor"/></symbol>
+  <symbol id="i-pulse" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-6 5 12 2.5-6h4"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.01"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 4.1L2.6 17.5A2 2 0 0 0 4.3 20.5h15.4a2 2 0 0 0 1.7-3L13.7 4.1a2 2 0 0 0-3.4 0z"/><path d="M12 9.5v4.5M12 17.2v.01"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-timer" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 13.5V10M9.5 2.5h5"/></symbol>
+  <symbol id="i-umbrella" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 18 0z"/><path d="M12 12v6.5a2 2 0 0 1-4 0M12 3v-.5"/></symbol>
+  <symbol id="i-drop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2s-6 6.6-6 11a6 6 0 0 0 12 0c0-4.4-6-11-6-11z"/></symbol>
+  <symbol id="i-hours" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5a8.5 8.5 0 1 0 8.5 8.5"/><path d="M12 7.5V12h4.5"/><path d="M16 3.8a8.5 8.5 0 0 1 4.2 4.2" stroke-dasharray="1.5 2.5"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6.5-5.6-6.5-10.8a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z"/><circle cx="12" cy="10" r="2.3"/></symbol>
+  <symbol id="i-house" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-6.5 8 6.5"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-8.5 8.5"/><path d="M18 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 7L3.5 12l5 5M15.5 7l5 5-5 5"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4.5L3.5 6.5v13L9 17.5l6 2 5.5-2v-13L15 6.5z"/><path d="M9 4.5v13M15 6.5v13"/></symbol>
+</svg>
 <main>
   <header>
-    <h1 id="title">Nevis forecast</h1>
+    <span class="brand"><svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg><h1 id="title">Nevis forecast</h1></span>
     <nav class="muted" id="site-links" aria-label="Other sites" style="font-size:13px"></nav>
     <span class="muted" id="updated" style="font-size:13px"></span>
   </header>
   <div id="banners"></div>
 
   <section class="hero" aria-labelledby="now-head" id="now">
-    <div class="kicker">Right now</div>
-    <h2 id="now-head">Loading the forecast…</h2>
-    <p id="now-sub"></p>
+    <div class="hero-top">
+      <div>
+        <div class="kicker"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Right now</div>
+        <h2 id="now-head">Loading the forecast…</h2>
+        <p id="now-sub"></p>
+      </div>
+      <div class="hero-wx" id="now-wx"><svg role="img" aria-labelledby="now-wx-label"><use href="#i-unknown"/></svg><span id="now-wx-label"></span></div>
+    </div>
     <div class="now-stats" id="now-stats">
-      <div class="now-stat hidden" id="now-10m-tile"><div class="label">Next 10 min</div><div class="value" id="now-10m">—</div><div class="detail" id="now-10m-detail">chance of rain</div></div>
-      <div class="now-stat"><div class="label">Next hour</div><div class="value" id="now-1h">—</div><div class="detail">chance of rain</div></div>
-      <div class="now-stat"><div class="label">Next 3 hours</div><div class="value" id="now-3h">—</div><div class="detail">chance of rain</div></div>
-      <div class="now-stat"><div class="label">Next 24 hours</div><div class="value" id="now-24h">—</div><div class="detail" id="now-24h-detail">expected rain</div></div>
+      <div class="now-stat hidden" id="now-10m-tile"><div class="label"><svg class="ic" aria-hidden="true"><use href="#i-timer"/></svg>Next 10 min</div><div class="value" id="now-10m">—</div><div class="detail" id="now-10m-detail">chance of rain</div></div>
+      <div class="now-stat"><div class="label"><svg class="ic" aria-hidden="true"><use href="#i-umbrella"/></svg>Next hour</div><div class="value" id="now-1h">—</div><div class="detail">chance of rain</div></div>
+      <div class="now-stat"><div class="label"><svg class="ic" aria-hidden="true"><use href="#i-hours"/></svg>Next 3 hours</div><div class="value" id="now-3h">—</div><div class="detail">chance of rain</div></div>
+      <div class="now-stat"><div class="label"><svg class="ic" aria-hidden="true"><use href="#i-drop"/></svg>Next 24 hours</div><div class="value" id="now-24h">—</div><div class="detail" id="now-24h-detail">expected rain</div></div>
     </div>
     <p class="now-src" id="now-src"></p>
   </section>
 
   <section class="card story" aria-labelledby="st-soon-h" id="nc-card">
-    <div class="kicker">The next few hours</div>
+    <div class="kicker"><svg class="ic" aria-hidden="true"><use href="#i-radar"/></svg>The next few hours</div>
     <h2 id="st-soon-h">Where the rain is now</h2>
     <p class="sub" id="st-soon-sub"></p>
     <div class="seg view-tabs hidden" id="soon-view" role="tablist" aria-label="Picture">
@@ -226,9 +318,10 @@ details.more[open] > summary { padding-bottom: 6px; }
   </section>
 
   <section class="card story" aria-labelledby="st-days-h">
-    <div class="kicker">The next few days</div>
+    <div class="kicker"><svg class="ic" aria-hidden="true"><use href="#i-calendar"/></svg>The next few days</div>
     <h2 id="st-days-h">The forecast</h2>
     <p class="sub" id="st-days-sub"></p>
+    <div class="days-strip" id="days-strip" aria-label="Rain each day, median of the models"></div>
     <div class="row">
       <div class="sub" style="margin:0">Rain each day, by model. Local days (<span class="tza">AST</span>); * marks a day only partly ahead.</div>
       <div class="seg" role="group" aria-label="View"><button aria-pressed="true" data-view="chart">Chart</button><button aria-pressed="false" data-view="table">Table</button></div>
@@ -240,7 +333,7 @@ details.more[open] > summary { padding-bottom: 6px; }
       <h3 id="h-wrf">PEAK, our own 1 km model, next 2 days <span class="trial">Trial</span></h3>
       <p class="sub" id="wrf-sub"></p>
       <p class="skill" id="wrf-status"></p>
-      <p class="sub" style="margin:-4px 0 10px"><a href="/1km">How PEAK's maps compare with the radar, hour by hour →</a></p>
+      <p class="sub" style="margin:-4px 0 10px"><a class="link-arrow" href="/1km"><svg class="ic" aria-hidden="true"><use href="#i-map"/></svg>How PEAK's maps compare with the radar, hour by hour<svg class="ic" aria-hidden="true"><use href="#i-arrow"/></svg></a></p>
       <div class="two">
         <div>
           <div class="seg hidden" id="wrf-mode" role="group" aria-label="Map shows" style="margin:0 0 8px"><button type="button" data-mode="rain" aria-pressed="true">Newest run</button><button type="button" data-mode="agree" aria-pressed="false">Runs agreeing</button></div>
@@ -294,7 +387,7 @@ details.more[open] > summary { padding-bottom: 6px; }
   </section>
 
   <section class="card story" aria-labelledby="st-clim-h" id="clim-card">
-    <div class="kicker">Is this a normal year?</div>
+    <div class="kicker"><svg class="ic" aria-hidden="true"><use href="#i-history"/></svg>Is this a normal year?</div>
     <h2 id="st-clim-h">Rain this year against the long-term normal</h2>
     <p class="sub" id="clim-sub">Rain over days, months and years against the 1991–2020 normal.</p>
     <div class="legend" id="clim-ytd-legend"></div>
@@ -316,7 +409,7 @@ details.more[open] > summary { padding-bottom: 6px; }
   </section>
 
   <section class="card story" aria-labelledby="st-acc-h">
-    <div class="kicker">How good have the forecasts been?</div>
+    <div class="kicker"><svg class="ic" aria-hidden="true"><use href="#i-target"/></svg>How good have the forecasts been?</div>
     <h2 id="st-acc-h">Forecast against what actually fell</h2>
     <p class="sub" id="recent-sub"></p>
     <div class="legend"><span><i style="background:var(--s1)"></i>Rain measured, mm per hour</span><span><i class="line" style="background:var(--s2)"></i>What the models said a day ahead</span><span><i class="wash"></i>Not fully measured</span></div>
@@ -354,7 +447,7 @@ details.more[open] > summary { padding-bottom: 6px; }
   </section>
 
   <section class="card story" aria-labelledby="st-sys-h">
-    <div class="kicker">Behind the scenes</div>
+    <div class="kicker"><svg class="ic" aria-hidden="true"><use href="#i-pulse"/></svg>Behind the scenes</div>
     <h2 id="st-sys-h">Checking the system…</h2>
     <details class="more">
       <summary>Show the numbers</summary>
@@ -371,7 +464,8 @@ details.more[open] > summary { padding-bottom: 6px; }
   </section>
 
   <footer>
-    <a href="/health">/health</a> · <a href="/api/docs">API</a>
+    <span class="grow">Rain forecast for one house, from weather models, satellite, radar and nearby gauges.</span>
+    <a href="/health"><svg class="ic" aria-hidden="true"><use href="#i-pulse"/></svg>Health</a><a href="/api/docs"><svg class="ic" aria-hidden="true"><use href="#i-code"/></svg>API</a>
   </footer>
 </main>
 <div class="tip" id="tip"></div>
@@ -391,6 +485,16 @@ function el(tag, attrs = {}, parent) {
   return e;
 }
 function h(html) { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstChild; }
+const icon = (n, cls = "ic") => `<svg class="${cls}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+// Weather pictures. Night swaps the sun for the moon; nothing here claims thunder or fog,
+// which the forecast doesn't predict.
+const WX = { sun: "Dry", partly: "Mostly dry", shower: "Showers", rain: "Rain", heavy: "Heavy rain", unknown: "No forecast yet" };
+function wxName(kind, night) { return night && ["sun", "partly", "shower"].includes(kind) ? (kind === "sun" ? "moon" : `${kind}-night`) : kind; }
+function wxSvg(kind, night, label) {
+  return `<svg role="img" aria-label="${esc(label || WX[kind])}"><title>${esc(label || WX[kind])}</title><use href="#i-${wxName(kind, night)}"/></svg>`;
+}
+function dayKind(mm) { return mm == null ? "unknown" : mm < 0.2 ? "sun" : mm < 1 ? "partly" : mm < 5 ? "shower" : mm < 15 ? "rain" : "heavy"; }
+function isNight(d) { const h = localHour((d || new Date()).toISOString()); return h < 6 || h >= 18; }
 function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c])); }
 function color(i) { return `var(${SERIES[i % SERIES.length]})`; }
 function fmt(x, d = 1) { return x == null ? "—" : Number(x).toFixed(d); }
@@ -1502,6 +1606,15 @@ function drawNow() {
     else if (sOk && S.alert) head = S.minutes_until != null && S.minutes_until >= 1 ? `Rain expected in about ${Math.round(S.minutes_until)} minutes` : "Rain expected within 10 minutes";
   }
   $("#now-head").textContent = head; $("#now-sub").textContent = sub;
+  const raining = !!(S && sOk && S.raining_now), alert = !!(S && sOk && S.alert);
+  let kind = "unknown";
+  if (p3 != null || mm24 != null) {
+    const wet1 = raining || alert || (p1 ?? 0) >= 0.6;
+    kind = wet1 ? ((mm24 ?? 0) >= 10 ? "heavy" : "rain") : (p3 ?? 0) >= 0.3 ? "shower"
+      : (p3 ?? 0) >= 0.1 || (mm24 ?? 0) >= 1 ? "partly" : "sun";
+  }
+  const night = isNight(), word = kind === "sun" && night ? "Clear" : raining ? "Raining" : WX[kind];
+  $("#now-wx").innerHTML = wxSvg(kind, night, word) + `<span>${esc(word)}</span>`;
   const src = [];
   if (L) src.push(`${nc.source === "radar" ? "Radar" : "Satellite"} picture ${ago(L.frame_age_min)}${L.current ? "" : " (out of date)"}`);
   if (fc && fc.models && fc.models.length) src.push(`models updated ${ago(Math.min(...fc.models.map(m => m.age_min ?? 1e9)))}`);
@@ -1560,9 +1673,27 @@ function drawDaysHead() {
   else if ((wettest.mm || 0) >= 5) h = `Wettest on ${dayName(wettest)}: about ${rainWords(wettest.mm)}`;
   else h = `Light rain at times: about ${rainWords(total)} over ${days.length} days`;
   $("#st-days-h").textContent = h;
+  drawDayStrip(fc, ops);
   $("#st-days-sub").textContent = wettest.spread != null && wettest.spread >= 2
     ? `The models don't agree yet: for ${dayName(wettest)} they range over ${fmt(wettest.spread, 0)} mm.`
     : "The models broadly agree.";
+}
+function drawDayStrip(fc, ops) {
+  const days = fc.days.filter(d => ops(d).some(v => v != null)).slice(0, 6);
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(new Date());
+  const rows = days.map(d => { const v = ops(d).filter(x => x != null); return { d, mm: median(v), lo: Math.min(...v), hi: Math.max(...v) }; });
+  const top = Math.max(5, ...rows.map(r => r.mm || 0));
+  $("#days-strip").innerHTML = rows.map(({ d, mm, lo, hi }) => {
+    const iso = d.date + "T16:00:00Z", kind = dayKind(mm), isToday = d.date === today;
+    const name = isToday ? "Today" : new Intl.DateTimeFormat("en-GB", { timeZone: TZ, weekday: "short" }).format(new Date(iso));
+    const date = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, day: "numeric", month: "short" }).format(new Date(iso));
+    return `<div class="day${isToday ? " today" : ""}">
+      <div class="dname">${esc(name)}</div><div class="ddate">${esc(date)}${d.complete_day ? "" : isToday ? " · rest of day" : " · part day"}</div>
+      ${wxSvg(kind, false)}<div class="dword">${esc(WX[kind])}</div>
+      <div class="dmm">${esc(mm != null && mm < 0.2 ? "0 mm" : rainWords(mm))}</div>
+      <div class="drange" title="Range across the models">${hi - lo >= 0.2 ? `models ${fmt(lo, lo < 10 ? 1 : 0)}–${fmt(hi, hi < 10 ? 1 : 0)} mm` : "models agree"}</div>
+      <div class="dbar" aria-hidden="true"><i style="width:${Math.min(100, 100 * (mm || 0) / top).toFixed(0)}%"></i></div></div>`;
+  }).join("");
 }
 function drawClimHead(c) {
   if (!c || c.status !== "ok") return;
@@ -1603,7 +1734,7 @@ document.querySelectorAll("details.more").forEach(d => d.addEventListener("toggl
 function drawRecent(rc) {
   const c = $("#chart-recent");
   $("#recent-sub").innerHTML = rc.interim_station
-    ? `Observed rain comes from <strong>${esc(rc.rain_source)}</strong>, a nearby weather station, not the house.`
+    ? `Observed rain comes from <strong>${STATE.stationHtml || esc(rc.rain_source)}</strong>, a nearby weather station, not the house.`
     : `Observed rain comes from <strong>${esc(rc.rain_source)}</strong>.`;
   const hrs = rc.hours;
   if (!hrs.length || hrs.every(x => x.observed == null && x.observed_partial == null && x.forecast_median == null)) {
@@ -2003,15 +2134,18 @@ function drawSummary(s) {
   $("#title").textContent = `${s.title || "Nevis forecast"} · ${s.site.name}`;
   document.title = s.title || "Nevis forecast";
   const nav = $("#site-links");
-  if (nav) nav.innerHTML = (s.links || []).map(l => `<a href="${esc(l.url)}">${esc(l.name)}</a>`).join(" · ");
+  if (nav) nav.innerHTML = (s.links || []).map(l => `<a href="${esc(l.url)}">${icon("pin")}${esc(l.name)}</a>`).join(" ");
   document.title = `${s.title || "Nevis forecast"} · ${s.site.name}`;
   $("#phase").textContent = `Project phase ${s.phase}.`;
   const banners = [];
   if (document.body.dataset.demo) banners.push("<strong>Demo data.</strong> Everything on this page is synthetic, for developing the page. None of it is a real forecast or observation.");
-  if (s.rain_source.interim_station) banners.push(`<strong>Observations come from a nearby weather station</strong> (${esc(s.rain_source.entity_id)}), not the house. Scores here mean "rain near ${esc(s.site.name)}" until a gauge at the house is paired.`);
+  const stn = s.rain_source.station;
+  const stnText = stn ? `<a href="${esc(stn.url)}" rel="noopener" target="_blank">${esc(stn.name)} ${icon("external")}</a>` : esc(s.rain_source.entity_id || "");
+  STATE.stationHtml = stn ? stnText : "";
+  if (s.rain_source.interim_station) banners.push(`<strong>Observations come from a nearby weather station</strong>${stnText ? ` (${stnText})` : ""}, not the house. Scores here mean "rain near ${esc(s.site.name)}" until a gauge at the house is paired.`);
   const st = (s.jobs || {}).settings;
   if (st && st.ok === false) banners.push(`<strong>Settings file is out of date.</strong> ${esc(st.detail || "Some features are switched off until settings.yaml is updated.")}`);
-  $("#banners").innerHTML = banners.map(b => `<div class="banner">${b}</div>`).join("");
+  $("#banners").innerHTML = banners.map(b => `<div class="banner">${icon(b.startsWith("<strong>Settings") ? "alert" : "info")}<div>${b}</div></div>`).join("");
 
   const hc = s.health.checks;
   const f = hc.forecasts || {}, i = hc.ha_ingest || {};
@@ -2035,7 +2169,7 @@ function drawSummary(s) {
       detail: n.ok ? (STATE.radarSource ? "newest radar picture" : "newest satellite picture") : (n.detail || "") });
   }
   $("#tiles").innerHTML = tiles.map(t => `<div class="tile"><div class="label">${esc(t.label)}</div><div class="value">${esc(t.value)}</div>${t.badge}<div class="detail">${esc(t.detail)}</div></div>`).join("");
-  $("#updated").textContent = `updated ${new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit" }).format(new Date(s.generated_at))} ${TZA()}`;
+  $("#updated").innerHTML = icon("clock") + `updated ${new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit" }).format(new Date(s.generated_at))} ${TZA()}`;
 }
 
 async function getJSON(url) { const r = await fetch(url); if (!r.ok && r.status !== 503) throw new Error(`${url}: ${r.status}`); return r.json(); }
@@ -2072,7 +2206,7 @@ async function load() {
     reportsList();
     getJSON("/api/scores").then(sc => { STATE.scores = sc; STATE.thr = sc.threshold_mm; drawScores(); skillLine(); ncSkill(); drawAccHead(); }).catch(e => { $("#scores-table").innerHTML = `<div class="empty">Scores unavailable: ${esc(e.message)}</div>`; });
   } catch (e) {
-    $("#banners").innerHTML = `<div class="banner"><strong>Could not load data:</strong> ${esc(e.message)}</div>`;
+    $("#banners").innerHTML = `<div class="banner">${icon("alert")}<div><strong>Could not load data:</strong> ${esc(e.message)}</div></div>`;
   }
 }
 const QC_NAMES = { stuck: "stuck sensor", range: "impossible value", lone_wet: "rain no one else saw",

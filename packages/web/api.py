@@ -133,6 +133,15 @@ class WebData:
     def interim_station(self) -> bool:
         return self.s.scoring_point() != "house"
 
+    @property
+    def rain_station(self) -> dict | None:
+        """The away-from-house gauge that verification scores, by its public
+        Weather Underground ID (names and positions are public there)."""
+        name = self.s.scoring_point()
+        if name == "house":
+            return None
+        return {"name": name, "url": f"https://www.wunderground.com/dashboard/pws/{name}"}
+
     def _status(self) -> dict:
         try:
             return json.loads(self.status_path.read_text())
@@ -207,6 +216,7 @@ class WebData:
                 "key": self.rain_key,
                 "entity_id": next((e.entity_id for e in self.s.home_assistant.entities if e.key == self.rain_key), None),
                 "interim_station": self.interim_station,
+                "station": self.rain_station,
             },
             "coverage": cov,
             "health": self.health(),
