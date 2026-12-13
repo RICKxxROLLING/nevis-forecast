@@ -538,6 +538,8 @@ def test_experiments_configure_schedule_and_never_touch_the_nightly_folders(cfg)
     assert i.namelist == h.namelist and i.wps_namelist == h.wps_namelist
     w = namelist.wps(i, place(i), CYCLE, "/work/static/x")
     assert "'ARP', 'GFS'" in w and "constants_name" in w and "opt_metgrid_tbl_path         = './'" in w
+    c, j = wx.configure(cfg, spec, "C_thompson_aerosol"), wx.configure(cfg, spec, "J_arpege_aerosol")
+    assert j.parent == "arpege" and j.namelist == c.namelist and j.wps_namelist == c.wps_namelist
 
 
 def test_experiment_settings_real_exe_refuses_are_caught_and_wps_extras_reach_metgrid(cfg):
