@@ -309,6 +309,7 @@ class WebData:
         o = obs.set_index("hour_end") if not obs.empty else pd.DataFrame(columns=["value", "complete"])
         f = fc.pivot_table(index="valid_time", columns="model", values="value", aggfunc="first") if not fc.empty else pd.DataFrame()
         models = [m for m in self.s.forecast_models() if m in f.columns]
+        trial = [m for m in TRIAL_MODELS if m in f.columns]
         out = []
         for t in hrs:
             ov = o["value"].get(t) if t in o.index else None
@@ -320,6 +321,9 @@ class WebData:
                 "observed": _num(ov, 2) if oc else None,
                 "observed_partial": _num(ov, 2) if (ov is not None and not oc) else None,
                 "forecast_median": _num(np.median(xs), 2) if xs else None,
+                # Each model on its own, trial models included (never in the median).
+                "by_model": {m: _num(fr.get(m), 2) for m in models + trial
+                             if fr.get(m) is not None and not np.isnan(fr.get(m))},
             })
         return {
             "generated_at": now.isoformat(),
@@ -327,6 +331,7 @@ class WebData:
             "interim_station": self.interim_station,
             "min_lead_h": min_lead_h,
             "models_with_history": models,
+            "trial_models": trial,
             "hours": out,
         }
 

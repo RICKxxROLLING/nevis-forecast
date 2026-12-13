@@ -100,6 +100,10 @@ def test_recent_never_shows_unobserved_as_dry(client):
     incomplete = [x for x in r["hours"] if x["observed"] is None]
     assert incomplete, "demo has an outage"
     assert all(x["observed"] is None for x in incomplete)
+    # Each model's own day-ahead value, so the chart can draw a line per model.
+    withfc = [x for x in r["hours"] if x["forecast_median"] is not None]
+    assert withfc and all(set(x["by_model"]) <= set(r["models_with_history"] + r["trial_models"]) for x in withfc)
+    assert any(len(x["by_model"]) > 1 for x in withfc)
 
 
 def test_scores_include_baselines_and_are_cached(client):

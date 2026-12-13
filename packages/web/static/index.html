@@ -190,6 +190,9 @@ details.more[open] > summary::before { content: ""; transform: rotate(90deg); }
 footer { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; border-top: 1px solid var(--ring); padding-top: 12px; }
 footer a { display: inline-flex; align-items: center; gap: 5px; text-decoration: none; }
 footer .grow { flex: 1; }
+.legend button.key { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.legend button.key.off { opacity: .4; text-decoration: line-through; }
+.legend i.line.thick { height: 4px; }
 </style>
 </head>
 <body>
@@ -412,7 +415,7 @@ footer .grow { flex: 1; }
     <div class="kicker"><svg class="ic" aria-hidden="true"><use href="#i-target"/></svg>How good have the forecasts been?</div>
     <h2 id="st-acc-h">Forecast against what actually fell</h2>
     <p class="sub" id="recent-sub"></p>
-    <div class="legend"><span><i style="background:var(--s1)"></i>Rain measured, mm per hour</span><span><i class="line" style="background:var(--s2)"></i>What the models said a day ahead</span><span><i class="wash"></i>Not fully measured</span></div>
+    <div class="legend" id="recent-legend"></div>
     <div class="chart" id="chart-recent"></div>
     <details class="more">
       <summary>Show the numbers</summary>
@@ -1731,6 +1734,7 @@ function drawSysHead(s) {
 document.querySelectorAll("details.more").forEach(d => d.addEventListener("toggle", () => { if (d.open) redraw(); }));
 
 /* ---------- recent ---------- */
+const RECENT_HIDDEN = new Set();
 function drawRecent(rc) {
   const c = $("#chart-recent");
   $("#recent-sub").innerHTML = rc.interim_station
@@ -1740,7 +1744,22 @@ function drawRecent(rc) {
   if (!hrs.length || hrs.every(x => x.observed == null && x.observed_partial == null && x.forecast_median == null)) {
     c.innerHTML = '<div class="empty">No observations or day-ahead forecasts for this period yet.</div>'; return;
   }
-  const vals = hrs.flatMap(x => [x.observed ?? 0, x.observed_partial ?? 0, x.forecast_median ?? 0]);
+  // One line per model, in the same colours as the daily chart; the median is the
+  // thick line. Click a model in the key to hide or show it.
+  const order = (LAST.fc && LAST.fc.models || []).map(m => m.model);
+  const lines = [...(rc.models_with_history || []), ...(rc.trial_models || [])];
+  const colorOf = (m) => { const i = order.indexOf(m); return isTrial(m) ? "var(--text)" : color(i >= 0 ? i : lines.indexOf(m)); };
+  const shown = lines.filter(m => !RECENT_HIDDEN.has(m));
+  const showMed = !RECENT_HIDDEN.has("median");
+  $("#recent-legend").innerHTML = `<span><i style="background:var(--s1)"></i>Rain measured, mm per hour</span>`
+    + lines.map(m => `<button type="button" class="key${RECENT_HIDDEN.has(m) ? " off" : ""}" data-m="${esc(m)}" aria-pressed="${!RECENT_HIDDEN.has(m)}"><i class="line" style="background:${colorOf(m)}${isTrial(m) ? ";background:repeating-linear-gradient(90deg,var(--text) 0 4px,transparent 4px 6px)" : ""}"></i>${esc(modelName(m))}</button>`).join("")
+    + `<button type="button" class="key${showMed ? "" : " off"}" data-m="median" aria-pressed="${showMed}"><i class="line thick" style="background:var(--muted)"></i>Median of the models</button>`
+    + `<span><i class="wash"></i>Not fully measured</span>`;
+  $("#recent-legend").querySelectorAll("button.key").forEach(b => b.addEventListener("click", () => {
+    const m = b.dataset.m; RECENT_HIDDEN.has(m) ? RECENT_HIDDEN.delete(m) : RECENT_HIDDEN.add(m); drawRecent(rc);
+  }));
+  const vals = hrs.flatMap(x => [x.observed ?? 0, x.observed_partial ?? 0, showMed ? (x.forecast_median ?? 0) : 0,
+    ...shown.map(m => (x.by_model || {})[m] ?? 0)]);
   const yMax = niceMax(Math.max(0.5, ...vals));
   const f = frame(c, hrs.length, yMax, dayLabels(hrs));
   const slot = f.iw / f.n, bw = Math.max(1, Math.min(24, slot - 2));
@@ -1749,13 +1768,20 @@ function drawRecent(rc) {
   hrs.forEach((x, i) => {
     if (x.observed > 0) el("path", { d: roundTopBar(f.x(i) - bw / 2, bw, f.y(x.observed), f.y(0)), fill: "var(--s1)" }, f.svg);
   });
-  el("path", { d: linePath(hrs.map((x, i) => [f.x(i), x.forecast_median == null ? null : f.y(x.forecast_median)])), fill: "none", stroke: "var(--s2)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, f.svg);
+  for (const m of shown) {
+    el("path", { d: linePath(hrs.map((x, i) => { const v = (x.by_model || {})[m]; return [f.x(i), v == null ? null : f.y(v)]; })),
+      fill: "none", stroke: colorOf(m), "stroke-width": 1.5, "stroke-opacity": 0.9, "stroke-linejoin": "round", "stroke-linecap": "round",
+      ...(isTrial(m) ? { "stroke-dasharray": "4 2" } : {}) }, f.svg);
+  }
+  if (showMed) el("path", { d: linePath(hrs.map((x, i) => [f.x(i), x.forecast_median == null ? null : f.y(x.forecast_median)])), fill: "none", stroke: "var(--muted)", "stroke-width": 3, "stroke-opacity": 0.75, "stroke-linejoin": "round", "stroke-linecap": "round" }, f.svg);
   crosshair(c, f, (i) => {
     const x = hrs[i];
     const obs = x.observed != null ? `${fmt(x.observed, 2)} mm` : (x.observed_partial != null ? `${fmt(x.observed_partial, 2)} mm (partial hour)` : "not observed");
     return `<div style="font-weight:600;margin-bottom:4px">Hour to ${esc(fmtHour(x.t))} ${TZA()}</div><table>
       <tr><td><span class="sw" style="background:var(--s1)"></span>Observed</td><td class="n">${obs}</td></tr>
-      <tr><td><span class="k" style="background:var(--s2)"></span>Forecast ≥${rc.min_lead_h} h ahead</td><td class="n">${fmt(x.forecast_median, 2)} mm</td></tr></table>`;
+      ${shown.map(m => `<tr><td><span class="k" style="${isTrial(m) ? "background:repeating-linear-gradient(90deg,var(--text) 0 3px,transparent 3px 5px)" : `background:${colorOf(m)}`}"></span>${esc(modelName(m))}</td><td class="n">${fmt((x.by_model || {})[m], 2)} mm</td></tr>`).join("")}
+      ${showMed ? `<tr><td><span class="k" style="background:var(--muted)"></span><strong>Median of the models</strong></td><td class="n"><strong>${fmt(x.forecast_median, 2)} mm</strong></td></tr>` : ""}
+      <tr><td colspan="2" class="muted" style="padding-top:4px">Forecasts issued ≥${rc.min_lead_h} h ahead</td></tr></table>`;
   });
 }
 
