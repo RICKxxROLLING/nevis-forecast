@@ -112,14 +112,17 @@ def rain_neighbours(rain: dict[str, pd.Series], keys: dict[str, str], radar: dic
             r = _window_max(rad, t)
             if r is None:
                 continue
-            nb = [_window_max(o, t) for o in others.values()]
-            if any(x is None for x in nb):
+            # Judge against the neighbours that reported. A gauge with no
+            # data here (offline, or just added) must not blind the check
+            # for all the others, but it takes two that did to judge.
+            nb = [x for x in (_window_max(o, t) for o in others.values()) if x is not None]
+            if len(nb) < 2:
                 continue
             if v >= lone_wet_mm and max(nb) == 0 and r < 0.1:
                 out.append(Flag(keys[name], t.to_pydatetime(), "lone_wet",
                                 f"{v:.1f} mm; other gauges and radar dry"))
             mine = _window_max(s, t)
-            if mine == 0 and len(nb) >= 2 and min(nb) >= missed_neighbour_mm and r >= missed_radar_mm:
+            if mine == 0 and min(nb) >= missed_neighbour_mm and r >= missed_radar_mm:
                 out.append(Flag(keys[name], t.to_pydatetime(), "missed",
                                 f"dry; other gauges ≥{min(nb):.1f} mm, radar {r:.1f} mm"))
     return out
@@ -171,7 +174,9 @@ def station_keys(settings: Settings, st) -> list[str]:
 
 def _hourly_series(h: pd.DataFrame) -> pd.Series:
     if h is None or h.empty:
-        return pd.Series(dtype="float64")
+        # A UTC time index even when empty, so a gauge with no hours yet (a
+        # station just added) compares with timestamps like the others.
+        return pd.Series(dtype="float64", index=pd.DatetimeIndex([], tz="UTC"))
     idx = pd.to_datetime(h["hour_end"], utc=True)
     v = pd.to_numeric(h["value"], errors="coerce").where(h["complete"].astype(bool))
     return pd.Series(v.to_numpy(dtype="float64"), index=idx)

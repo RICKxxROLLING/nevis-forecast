@@ -53,6 +53,19 @@ def test_lone_wet_needs_every_neighbour_and_the_radar_dry():
     assert q.rain_neighbours(rain, keys, None, 5, 2, 1) == []
 
 
+def test_a_gauge_with_no_data_does_not_blind_the_others():
+    # D was just added (or is offline): no hours at all. A is still judged
+    # against B and C, and D itself is never judged.
+    keys = {"A": "a", "B": "b", "C": "c", "D": "d"}
+    nothing = pd.Series(dtype="float64", index=pd.DatetimeIndex([], tz="UTC"))
+    rain = {"A": _rain([0, 0, 0, 8.0]), "B": _rain([]), "C": _rain([]), "D": nothing}
+    dry = {n: _rain([]) for n in rain}
+    assert [(f.key, f.flag) for f in q.rain_neighbours(rain, keys, dry, 5, 2, 1)] == [("a", "lone_wet")]
+    # With only one neighbour reporting there is no verdict.
+    rain1 = dict(rain, C=nothing)
+    assert q.rain_neighbours(rain1, keys, dry, 5, 2, 1) == []
+
+
 def test_missed_rain_when_everyone_else_and_the_radar_were_wet():
     keys = {"A": "a", "B": "b", "C": "c"}
     rain = {"A": _rain([]), "B": _rain([0, 3, 4, 3]), "C": _rain([0, 2.5, 5, 2])}
