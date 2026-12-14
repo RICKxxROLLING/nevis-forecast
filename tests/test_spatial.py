@@ -120,7 +120,7 @@ def test_gauge_check_pairs_radar_with_each_gauge(tmp_path):
     assert g["recent"][0]["station"] == st.name and g["recent"][0]["gauge_mm"] == 2.4
 
 
-def test_screen_scores_each_experiment_beside_the_nightly_run(tmp_path):
+def test_screen_scores_each_experiment_beside_the_nightly_run(tmp_path, monkeypatch):
     from nevis_forecast.verify import screen
     from nevis_forecast.wrf.post import field_row, save_fields
     from test_antilles import S as SETTINGS
@@ -155,3 +155,12 @@ def test_screen_scores_each_experiment_beside_the_nightly_run(tmp_path):
     assert list(by) == ["control", "B_gf_3km"]
     assert by["control"]["wrf_1km_gp"]["rain_ratio"] < 0.4 < 0.8 < by["B_gf_3km"]["wrf_1km_gp"]["rain_ratio"]
     assert by["B_gf_3km"]["wrf_1km_gp"]["hours"] == by["control"]["wrf_1km_gp"]["hours"] == 6
+
+    # A night only a side test ran (its own `cycles:`): the nightly's map
+    # for it is its own row, so "control" stays the screen's nights.
+    side = T0.strftime("%Y%m%d%H")
+    monkeypatch.setattr(screen, "_side_cycles", lambda: {side})
+    out = screen.evaluate(SETTINGS, DB(), spatial.RadarHours(tmp_path / "radar"), T0 + timedelta(days=1),
+                          T0 - timedelta(days=1))
+    names = [r["name"] for r in out["rows"]]
+    assert names == ["control_side_nights", "B_gf_3km"]

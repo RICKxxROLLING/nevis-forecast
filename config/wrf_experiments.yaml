@@ -14,6 +14,9 @@
 #   - high ground is fine (1.45 × radar above 1000 m).
 
 lead_hours: 24
+# The screen's nights. An experiment may name its own `cycles:` instead: a
+# side test on other nights, scored beside the nightly's maps for those
+# nights (row control_side_nights) and never adopted by promote.py.
 cycles: ["2026120100", "2026120200"]
 work_dir: ~/nevis-wrf/experiments
 # A run is only started if it should finish this long before 04:15 UTC.
@@ -120,3 +123,26 @@ experiments:
       domains: {wif_input_opt: 1, num_wif_levels: 30}
     wps: {metgrid: {constants_name: /geog/QNWFA_QNIFA_SIGMA_MONTHLY.dat}}
     parent: arpege
+
+  # Side test (2026-12-14, Riley's yes): H and J on wetter nights. 1–2 Dec
+  # had only 9 wet gauge hours at Nevis, too few to judge J's dry Nevis
+  # rain (5.3 of 16 mm, H 13.4). 4–6 Dec had the most radar rain over Nevis
+  # (11, 17, 12 wet hours) and are still on Météo-France's store. H re-runs
+  # them too because the nightly then ran other physics.
+  H_wet_nights:
+    about: >-
+      H (the nightly's physics) on 4–6 Dec, the reference for J_wet_nights.
+    namelist:
+      physics: {cu_physics: [3, 3, 0], mp_physics: [28, 28, 28]}
+      domains: {wif_input_opt: 1, num_wif_levels: 30}
+    wps: {metgrid: {constants_name: /geog/QNWFA_QNIFA_SIGMA_MONTHLY.dat}}
+    cycles: ["2026120400", "2026120500", "2026120600"]
+  J_wet_nights:
+    about: >-
+      J (ARPEGE + aerosol-aware Thompson) on 4–6 Dec, against H_wet_nights.
+    namelist:
+      physics: {mp_physics: [28, 28, 28]}
+      domains: {wif_input_opt: 1, num_wif_levels: 30}
+    wps: {metgrid: {constants_name: /geog/QNWFA_QNIFA_SIGMA_MONTHLY.dat}}
+    parent: arpege
+    cycles: ["2026120400", "2026120500", "2026120600"]

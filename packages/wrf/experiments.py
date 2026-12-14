@@ -30,7 +30,8 @@ def load(path: str | Path | None = None) -> dict:
     with Path(path or default_path()).open(encoding="utf-8") as fh:
         spec = yaml.safe_load(fh) or {}
     for name, e in spec.get("experiments", {}).items():
-        unknown = set(e) - {"about", "namelist", "wps", "run", "hours", "needs", "parent", "soil"}
+        unknown = set(e) - {"about", "namelist", "wps", "run", "hours", "needs", "parent", "soil",
+                             "cycles"}
         if unknown:
             raise ValueError(f"experiment {name}: unknown keys {sorted(unknown)}")
         check(name, e)
@@ -87,6 +88,18 @@ def adopt(base: WrfConfig, spec: dict, name: str) -> WrfConfig:
                                    "soil": exp.soil, "parent": exp.parent, "run": run})
 
 
+def cycles(spec: dict, name: str) -> list[str]:
+    """The nights this experiment re-runs: its own `cycles:` (a side test on
+    other nights, never a promotion candidate) or the screen's."""
+    return list((spec["experiments"][name] or {}).get("cycles") or spec.get("cycles", []))
+
+
+def side_cycles(spec: dict) -> set[str]:
+    """Nights only side tests run (YYYYMMDDHH), outside the screen's own."""
+    main = set(spec.get("cycles", []))
+    return {c for e in spec.get("experiments", {}).values() for c in (e or {}).get("cycles") or []} - main
+
+
 def model_name(name: str, model: str) -> str:
     return f"{STORE_PREFIX}:{name}:{model}"
 
@@ -131,7 +144,7 @@ def table(base: WrfConfig, spec: dict) -> list[dict]:
     for name, e in spec.get("experiments", {}).items():
         cfg = configure(base, spec, name)
         lacking = missing(base, e)
-        for c in spec.get("cycles", []):
+        for c in cycles(spec, name):
             st = status(cfg, c)
             if st is None and lacking:
                 st = "needs " + ", ".join(lacking)

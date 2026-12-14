@@ -29,6 +29,10 @@ log = logging.getLogger(__name__)
 
 PREFIX = "exp:"
 CONTROL = "control"
+# The nightly's maps on the nights only side tests ran (an experiment with
+# its own `cycles:`): their own row, so "control" stays the screen's nights
+# that promote.py compares against.
+CONTROL_SIDE = "control_side_nights"
 
 
 def _split(model: str) -> tuple[str, str]:
@@ -77,7 +81,7 @@ def radar_scores(runs: dict, radar: spatial.RadarHours, now, max_lead: dict) -> 
             continue
         acc = spatial.Accum()
         for cyc, f in by_cycle.items():
-            lead = max_lead.get(cyc, 24) if name == CONTROL else max(
+            lead = max_lead.get(cyc, 24) if name in (CONTROL, CONTROL_SIDE) else max(
                 (t - cyc).total_seconds() / 3600 for t in f.valid_end)
             for k in _hours(f, lead):
                 t = f.valid_end[k]
@@ -138,13 +142,20 @@ def evaluate(settings, db, radar: spatial.RadarHours, now, since) -> dict | None
     # The control is cut to the longest lead any experiment ran for that cycle.
     max_lead: dict = {}
     for (name, m), bc in runs.items():
-        if name == CONTROL:
+        if name in (CONTROL, CONTROL_SIDE):
             continue
         for c, f in bc.items():
             max_lead[c] = max(max_lead.get(c, 0), max((t - c).total_seconds() / 3600 for t in f.valid_end))
+    side = _side_cycles()
+    for key in [k for k in runs if k[0] == CONTROL]:
+        moved = {c: f for c, f in runs[key].items() if c.strftime("%Y%m%d%H") in side}
+        if moved:
+            runs[(CONTROL_SIDE, key[1])] = moved
+            runs[key] = {c: f for c, f in runs[key].items() if c not in moved}
+    runs = {k: v for k, v in runs.items() if v}
     rs = radar_scores(runs, radar, now, max_lead)
     gs = gauge_scores(runs, settings, db, max_lead)
-    names = sorted({n for n, _ in runs}, key=lambda n: (n != CONTROL, n))
+    names = sorted({n for n, _ in runs}, key=lambda n: (n != CONTROL, n != CONTROL_SIDE, n))
     table = []
     for n in names:
         row = {"name": n, "cycles": sorted(c.isoformat()[:10] for c in runs.get((n, "wrf_1km_gp"), runs.get((n, "wrf_1km"), {})))}
@@ -176,3 +187,12 @@ def _spec() -> dict:
         return wx.load()
     except Exception:
         return {}
+
+
+def _side_cycles() -> set[str]:
+    try:
+        from nevis_forecast.wrf import experiments as wx
+
+        return wx.side_cycles(wx.load())
+    except Exception:
+        return set()
