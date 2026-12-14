@@ -73,6 +73,8 @@ def choose(screen: dict | None, spec: dict, rule: Promote, failed: set[str] = fr
         s = skill(r) if r else None
         if name in failed:
             why = "failed a nightly run"
+        elif e.get("cycles"):
+            why = "a side test on other nights, not the screen's"
         elif e.get("parent"):
             why = "needs another parent model every night"
         elif float(e.get("hours") or expected) > rule.max_cost_factor * expected:

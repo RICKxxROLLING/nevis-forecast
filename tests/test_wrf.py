@@ -540,6 +540,14 @@ def test_experiments_configure_schedule_and_never_touch_the_nightly_folders(cfg)
     assert "'ARP', 'GFS'" in w and "constants_name" in w and "opt_metgrid_tbl_path         = './'" in w
     c, j = wx.configure(cfg, spec, "C_thompson_aerosol"), wx.configure(cfg, spec, "J_arpege_aerosol")
     assert j.parent == "arpege" and j.namelist == c.namelist and j.wps_namelist == c.wps_namelist
+    # Side tests on other nights: their own cycles, queued after the screen's.
+    assert wx.cycles(spec, "J_wet_nights") == ["2026120400", "2026120500", "2026120600"]
+    assert wx.cycles(spec, "H_gf_plus_aerosol") == spec["cycles"]
+    assert wx.side_cycles(spec) == {"2026120400", "2026120500", "2026120600"}
+    assert wx.configure(cfg, spec, "H_wet_nights").namelist == h.namelist
+    assert wx.configure(cfg, spec, "J_wet_nights").namelist == c.namelist
+    rows = {(r["name"], r["cycle"]) for r in wx.table(cfg, spec)}
+    assert ("J_wet_nights", "2026120500") in rows and ("J_wet_nights", "2026120100") not in rows
 
 
 def test_experiment_settings_real_exe_refuses_are_caught_and_wps_extras_reach_metgrid(cfg):
@@ -803,6 +811,7 @@ def test_the_best_qualifying_experiment_is_promoted_and_the_rest_say_why(cfg):
     assert "not 0.02 above" in why["A_edmf_off_1km"] and "Nevis gauges" in why["C_thompson_aerosol"]
     assert "costs 5.8 h" in why["D_more_levels"] and "every screen night" in why["H_gf_plus_aerosol"]
     assert "every screen night" in why["E_fine_terrain"]
+    assert "side test" in why["J_wet_nights"] and "side test" in why["H_wet_nights"]
     loose = cfg.promote.model_copy(update={"min_gauge_share": 0.5})
     assert promote.choose(SCREEN, spec, loose)["name"] == "C_thompson_aerosol"
     # Failed once: never again; B is next. Too wet: not picked.
