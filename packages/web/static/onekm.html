@@ -144,7 +144,7 @@ header { align-items: center; padding-bottom: 12px; border-bottom: 1px solid var
 
   <section class="card">
     <h2>Night by night</h2>
-    <p class="sub small">Each run's day-1 skill at 11 km for rain over 0.5 mm in the hour. Green dots clear the useful mark for that night; red ones don't.</p>
+    <p class="sub small">Each run's day-1 skill at 11 km for rain over <span class="u-thr" data-mm="0.5">0.5 mm</span> in the hour. Green dots clear the useful mark for that night; red ones don't.</p>
     <div class="chart" id="nights"></div>
   </section>
 
@@ -164,7 +164,7 @@ header { align-items: center; padding-bottom: 12px; border-bottom: 1px solid var
     <h2>About this check</h2>
     <div class="kv">
       <div>Truth</div><div>Météo-France Antilles radar mosaic (Le Moule, Diamant), 5-minute rain on 500 m pixels, added up to hourly totals on each model's map. Pixels with quality under 40 of 100 are left out. An hour needs 11 of its 12 radar frames.</div>
-      <div>Nevis</div><div>PEAK's forecast map (St Kitts, Nevis and the sea upwind). The radar is 161 km away there, its beam ~1.6 km up, so it can miss the shallowest showers: some "false alarms" may be real.</div>
+      <div>Nevis</div><div>PEAK's forecast map (St Kitts, Nevis and the sea upwind). The radar is <span class="u-km" data-km="161">161 km</span> away there, its beam ~1.6 km up, so it can miss the shallowest showers: some "false alarms" may be real.</div>
       <div>Guadeloupe</div><div>A 1 km grid run each night after the forecast is stored, from the same 3 km run, beside the radar. The 3 km row is that parent grid's own rain.</div>
       <div>Lead</div><div>Day 1 = 6–30 h after the 00 UTC start, day 2 = 30–54 h.</div>
       <div>Updated</div><div id="updated">—</div>
@@ -176,6 +176,14 @@ header { align-items: center; padding-bottom: 12px; border-bottom: 1px solid var
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmt = (v, d = 2) => v == null || !isFinite(v) ? "—" : Number(v).toFixed(d);
+// Units follow the main page's choice (US by default). Grid sizes and skill-score
+// window widths stay in km: they are how the model and the scores are defined.
+const US = (() => { try { return localStorage.getItem("units") !== "metric"; } catch (e) { return true; } })();
+const rU = US ? "in" : "mm";
+const rnum = (mm, d = 1) => mm == null || !isFinite(mm) ? "—" : US ? fmt(mm / 25.4, d <= 1 ? 2 : 3) : fmt(mm, d);
+const rain = (mm, d = 1) => mm == null || !isFinite(mm) ? "—" : `${rnum(mm, d)} ${rU}`;
+const rthr = (mm) => !US ? `${mm} mm` : `${+((mm / 25.4) < 0.1 ? (mm / 25.4).toFixed(3) : (mm / 25.4).toFixed(2))} in`;
+const elev = (m) => US ? `${Math.round(m * 3.28084)} ft` : `${Math.round(m)} m`;
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const S = { sum: null, area: "nevis", model: null, cycle: null, i: 0, thr: "0.5", view: "overlay", lead: null, hour: null, timer: null, cache: {} };
 const LS = (k, v) => { try { if (v === undefined) return localStorage.getItem("onekm." + k); localStorage.setItem("onekm." + k, v); } catch (e) { return null; } };
@@ -248,7 +256,7 @@ function drawScreen() {
       ${cell(nv.ratio, me ? "none" : closer(nv.ratio, cn.ratio))}<td class="n">${nv.caught_fraction == null ? "—" : Math.round(100 * nv.caught_fraction) + "%"}</td></tr>`;
   }).join("");
   $("#screen").innerHTML = `<table class="data"><thead><tr><th>Run</th><th class="n">Guadeloupe 1 km: rain ÷ radar</th><th class="n">… over sea</th><th class="n">… over land</th><th class="n">… skill 21 km</th><th class="n">Its 3 km: rain ÷ radar</th><th class="n">Nevis: rain ÷ gauges</th><th class="n">Rainy gauge hours caught</th></tr></thead><tbody>${rows}</tbody></table>
-    <p class="small muted">Hover a run's name for what it changes. "Now" is cut to the same hours as the tests. Skill: fractions skill score for rain over 0.5 mm in the hour.</p>`;
+    <p class="small muted">Hover a run's name for what it changes. "Now" is cut to the same hours as the tests. Skill: fractions skill score for rain over ${rthr(0.5)} in the hour.</p>`;
 }
 function drawGauges() {
   const card = $("#gauge-card"), G = S.sum.gauges;
@@ -260,18 +268,18 @@ function drawGauges() {
   const verdict = !a.gauge_wet_hours ? badge("none", "No rainy gauge hours yet")
     : a.gauge_wet_hours < 20 ? badge("warning", `Too few to judge: ${a.gauge_wet_hours} rainy gauge hour${a.gauge_wet_hours === 1 ? "" : "s"} (need about 20)`)
     : badge(ratioLevel(a.radar_near_over_gauge), `The radar sees about ${Math.round(100 * (a.radar_near_over_gauge || 0))}% of the gauges' rain`);
-  const row = (name, x) => `<tr><td>${esc(name)}</td><td class="n">${x.pairs}</td><td class="n">${x.gauge_wet_hours}</td><td class="n">${fmt(x.gauge_mm, 1)}</td><td class="n">${fmt(x.radar_mm, 1)}</td><td class="n">${fmt(x.radar_near_mm, 1)}</td><td class="n">${ratioCell(x.radar_near_over_gauge)}</td><td class="n">${x.caught_fraction == null ? "—" : Math.round(100 * x.caught_fraction) + "%"}</td><td class="n">${fmt(x.peak_mm, 1)}</td></tr>`;
-  $("#gauges").innerHTML = `<p style="margin:0 0 8px">${verdict}</p><div class="wrap"><table class="data"><thead><tr><th>Station</th><th class="n">Hours</th><th class="n">Rainy (gauge)</th><th class="n">Gauge mm</th><th class="n">Radar mm</th><th class="n">Radar nearby mm</th><th class="n">Radar ÷ gauge</th><th class="n">Rainy hours radar caught</th><th class="n">PEAK mm</th></tr></thead><tbody>${
-    G.stations.map(x => row(x.station + (x.elevation_m != null ? ` (${Math.round(x.elevation_m)} m)` : ""), x)).join("") + row("All stations", a)
+  const row = (name, x) => `<tr><td>${esc(name)}</td><td class="n">${x.pairs}</td><td class="n">${x.gauge_wet_hours}</td><td class="n">${rnum(x.gauge_mm, 1)}</td><td class="n">${rnum(x.radar_mm, 1)}</td><td class="n">${rnum(x.radar_near_mm, 1)}</td><td class="n">${ratioCell(x.radar_near_over_gauge)}</td><td class="n">${x.caught_fraction == null ? "—" : Math.round(100 * x.caught_fraction) + "%"}</td><td class="n">${rnum(x.peak_mm, 1)}</td></tr>`;
+  $("#gauges").innerHTML = `<p style="margin:0 0 8px">${verdict}</p><div class="wrap"><table class="data"><thead><tr><th>Station</th><th class="n">Hours</th><th class="n">Rainy (gauge)</th><th class="n">Gauge ${rU}</th><th class="n">Radar ${rU}</th><th class="n">Radar nearby ${rU}</th><th class="n">Radar ÷ gauge</th><th class="n">Rainy hours radar caught</th><th class="n">PEAK ${rU}</th></tr></thead><tbody>${
+    G.stations.map(x => row(x.station + (x.elevation_m != null ? ` (${elev(x.elevation_m)})` : ""), x)).join("") + row("All stations", a)
   }</tbody></table></div>
-  <p class="small muted">Totals are over hours when the gauge or the radar had rain (≥ ${G.wet_mm} mm, one tip of a home gauge's bucket). "Caught" = the radar showed at least 0.1 mm nearby in an hour the gauge had rain. PEAK = our 1 km model at the gauge, from the run available before the hour. Since ${esc(localTime(G.since))}.</p>
+  <p class="small muted">Totals are over hours when the gauge or the radar had rain (≥ ${rthr(G.wet_mm)}, one tip of a home gauge's bucket). "Caught" = the radar showed at least ${rthr(0.1)} nearby in an hour the gauge had rain. PEAK = our 1 km model at the gauge, from the run available before the hour. Since ${esc(localTime(G.since))}.</p>
   ${G.recent.length ? `<details><summary class="small">Rainy hours, newest first</summary><div class="wrap"><table class="data"><thead><tr><th>Hour ending</th><th>Station</th><th class="n">Gauge</th><th class="n">Radar</th><th class="n">Nearby</th><th class="n">PEAK</th></tr></thead><tbody>${
-    G.recent.map(x => `<tr><td>${esc(localTime(x.t))}</td><td>${esc(x.station)}</td><td class="n">${fmt(x.gauge_mm, 2)}</td><td class="n">${fmt(x.radar_mm, 2)}</td><td class="n">${fmt(x.radar_near_mm, 2)}</td><td class="n">${fmt(x.peak_mm, 2)}</td></tr>`).join("")
+    G.recent.map(x => `<tr><td>${esc(localTime(x.t))}</td><td>${esc(x.station)}</td><td class="n">${rnum(x.gauge_mm, 2)}</td><td class="n">${rnum(x.radar_mm, 2)}</td><td class="n">${rnum(x.radar_near_mm, 2)}</td><td class="n">${rnum(x.peak_mm, 2)}</td></tr>`).join("")
   }</tbody></table></div></details>` : ""}`;
 }
 function drawModelPicker(a) {
   seg($("#model"), Object.entries(a.models).map(([k, m]) => [k, m.label]), S.model, (k) => { S.model = k; S.cycle = null; drawModelPicker(a); });
-  seg($("#thr"), S.sum.thresholds_mm.map(t => [String(t), `> ${t} mm/h`]), S.thr, (k) => { S.thr = k; drawModelPicker(a); drawLead(a); });
+  seg($("#thr"), S.sum.thresholds_mm.map(t => [String(t), `> ${rthr(t)}/h`]), S.thr, (k) => { S.thr = k; drawModelPicker(a); drawLead(a); });
   seg($("#view"), [["overlay", "Hits & misses"], ["forecast", "Forecast"], ["radar", "Radar"]], S.view, (k) => { S.view = k; drawModelPicker(a); });
   const cyc = a.models[S.model].cycles;
   const sel = $("#cycle");
@@ -356,13 +364,13 @@ function drawMap(h, err) {
   $("#hour-label").textContent = `${localTime(h.t)} (+${h.lead_h} h)`;
   $("#legend").innerHTML = S.view === "overlay"
     ? `<span><i style="background:var(--hit)"></i>Hit ${counts.hit}</span><span><i style="background:var(--miss)"></i>Missed ${counts.miss}</span><span><i style="background:var(--fa)"></i>False alarm ${counts.fa}</span><span><i style="background:var(--land)"></i>Land</span><span><i style="background:var(--sea)"></i>Sea</span><span class="muted">Darker: no usable radar</span>`
-    : `<span class="muted">Colour: mm in the hour, light green 0.2 → magenta 40+.</span>`;
+    : `<span class="muted">Colour: rain in the hour, light green ${rthr(0.2)} → magenta ${rthr(40)}+.</span>`;
   drawHourScores(h);
   cv.onmousemove = (ev) => {
     const r = cv.getBoundingClientRect(), c = Math.floor((ev.clientX - r.left) / (r.width / nc)), rr = Math.floor((ev.clientY - r.top) / (r.height / nr));
     if (c < 0 || c >= nc || rr < 0 || rr >= nr) return hideTip();
     const k = rr * nc + c, o = rd ? mm(rd[k]) : NaN;
-    showTip(ev, `<strong>${fmt(b.lat_max - rr * h.step_deg, 2)}°N ${fmt(-(b.lon_min + c * h.step_deg), 2)}°W</strong><br>Forecast ${fmt(mm(fc[k]), 1)} mm · Radar ${rd ? (isFinite(o) ? fmt(o, 1) + " mm" : "no usable data") : "—"}`);
+    showTip(ev, `<strong>${fmt(b.lat_max - rr * h.step_deg, 2)}°N ${fmt(-(b.lon_min + c * h.step_deg), 2)}°W</strong><br>Forecast ${rain(mm(fc[k]), 1)} · Radar ${rd ? (isFinite(o) ? rain(o, 1) : "no usable data") : "—"}`);
   };
   cv.onmouseleave = hideTip;
 }
@@ -372,7 +380,7 @@ function drawHourScores(h) {
   if (!h.fss) { box.innerHTML = `<p class="small muted">No radar for this hour yet (the archive started on 30 Nov 2026 at 16:45 UTC, and an hour needs 11 of its 12 frames).</p>`; return; }
   const f = h.fss[S.thr], u = f.useful;
   const rows = S.sum.scales_km.map(s => { const v = f.by_scale[String(s)]; return `<tr><td>${s} km</td><td class="n">${fmt(v)}</td><td>${badge(fssLevel(v, u), v == null ? "no rain either" : v >= u ? "useful" : "not useful")}</td></tr>`; }).join("");
-  box.innerHTML = `<p class="small" style="margin-top:0"><strong>This hour</strong>, rain over ${esc(S.thr)} mm: the model rained on ${f.forecast_px} squares, the radar saw ${f.radar_px}, and ${f.hits} overlapped. ${f.radar_px + f.forecast_px === 0 ? "Dry in both: nothing to score." : ""}</p>
+  box.innerHTML = `<p class="small" style="margin-top:0"><strong>This hour</strong>, rain over ${esc(rthr(Number(S.thr)))}: the model rained on ${f.forecast_px} squares, the radar saw ${f.radar_px}, and ${f.hits} overlapped. ${f.radar_px + f.forecast_px === 0 ? "Dry in both: nothing to score." : ""}</p>
     <table class="data"><thead><tr><th>Window</th><th class="n">Skill</th><th>Verdict</th></tr></thead><tbody>${rows}</tbody></table>
     <p class="small muted">Useful mark this hour: ${fmt(u)}. Radar usable on ${Math.round(100 * h.valid_fraction)}% of the map.</p>`;
 }
@@ -417,8 +425,8 @@ function drawHeight(a) {
   const bands = lead(models[0][1]).height.map(b => b.band);
   $("#height").innerHTML = `<table class="data"><thead><tr><th>Terrain</th>${models.map(([, mo]) => `<th class="n">${esc(mo.label)}</th><th class="n">Radar</th><th>Ratio</th>`).join("")}</tr></thead><tbody>${
     bands.map((bn, bi) => `<tr><td>${esc(bn)}</td>${models.map(([, mo]) => { const b = lead(mo).height[bi];
-      return b.pixel_hours ? `<td class="n">${fmt(b.forecast_mm_h, 3)}</td><td class="n">${fmt(b.radar_mm_h, 3)}</td><td>${badge(ratioLevel(b.ratio), b.ratio == null ? "no radar rain" : "×" + fmt(b.ratio))}</td>` : `<td class="n">—</td><td class="n">—</td><td class="muted small">none here</td>`; }).join("")}</tr>`).join("")
-  }</tbody></table><p class="small muted">mm per hour, averaged over every square and hour scored. Ratio = forecast ÷ radar.</p>`;
+      return b.pixel_hours ? `<td class="n">${rnum(b.forecast_mm_h, 3)}</td><td class="n">${rnum(b.radar_mm_h, 3)}</td><td>${badge(ratioLevel(b.ratio), b.ratio == null ? "no radar rain" : "×" + fmt(b.ratio))}</td>` : `<td class="n">—</td><td class="n">—</td><td class="muted small">none here</td>`; }).join("")}</tr>`).join("")
+  }</tbody></table><p class="small muted">${rU} per hour, averaged over every square and hour scored. Ratio = forecast ÷ radar.</p>`;
 }
 function drawDiurnal(a) {
   const models = Object.entries(a.models).filter(([, m]) => lead(m) && lead(m).hours);
@@ -458,6 +466,8 @@ $("#play").onclick = () => {
 };
 window.addEventListener("resize", () => { if (S.hour) drawMap(S.hour); if (S.sum && S.sum.areas) { const a = S.sum.areas[S.area]; drawFss(a); drawNights(a); } });
 load();
+document.querySelectorAll(".u-thr").forEach(e => e.textContent = rthr(Number(e.dataset.mm)));
+if (US) document.querySelectorAll(".u-km").forEach(e => e.textContent = `${Math.round(Number(e.dataset.km) * 0.621371)} mi`);
 </script>
 </body>
 </html>
