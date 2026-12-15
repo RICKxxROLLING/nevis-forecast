@@ -721,7 +721,7 @@ function roundTopBar(x0, w, yTop, yBase) {
 /* ---------- next 4 days ---------- */
 function drawNext(fc) {
   const c = $("#chart-next");
-  const hrs = fc.hours;
+  const hrs = fc.hours.slice(0, 96);   // the day cards get 6 days; this chart stays at 4
   if (!hrs.length || !fc.models.length) { c.innerHTML = '<div class="empty">No forecasts logged yet.</div>'; return; }
   const yMax = niceMax(rv(Math.max(0.5, ...hrs.map(x => x.max ?? 0))));
   const f = frame(c, hrs.length, yMax, dayLabels(hrs), 220, rv);
@@ -2361,7 +2361,7 @@ function redraw() {
 async function load() {
   try {
     const lab = PAGE === "lab";
-    const [s, fc, rc, nc] = await Promise.all([getJSON("/api/summary"), getJSON("/api/forecast"), lab ? getJSON("/api/recent") : null, getJSON("/api/nowcast")]);
+    const [s, fc, rc, nc] = await Promise.all([getJSON("/api/summary"), getJSON("/api/forecast?hours=144"), lab ? getJSON("/api/recent") : null, getJSON("/api/nowcast")]);
     STATE.summary = s; drawSummary(s); LAST = { fc, rc, nc }; redraw();
     if (!lab) {
       if (nc.enabled) getJSON("/api/satellite").then(drawSatellite).catch(() => {});
