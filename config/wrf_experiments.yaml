@@ -137,6 +137,18 @@ experiments:
       domains: {wif_input_opt: 1, num_wif_levels: 30}
     wps: {metgrid: {constants_name: /geog/QNWFA_QNIFA_SIGMA_MONTHLY.dat}}
     cycles: ["2026120400", "2026120500", "2026120600"]
+  C_wet_nights:
+    about: >-
+      C (aerosol-aware Thompson, Kain–Fritsch kept on 9 km, GFS) on 4–6 Dec,
+      2026-12-15. H rained 2.9x the radar on these nights; Grell–Freitas (B)
+      is the suspect. If C stays near the radar here, C alone is the next
+      physics for the nightly. Listed before J_wet_nights so the PC runs it
+      next. Compare with H_wet_nights and control_side_nights.
+    namelist:
+      physics: {mp_physics: [28, 28, 28]}
+      domains: {wif_input_opt: 1, num_wif_levels: 30}
+    wps: {metgrid: {constants_name: /geog/QNWFA_QNIFA_SIGMA_MONTHLY.dat}}
+    cycles: ["2026120400", "2026120500", "2026120600"]
   J_wet_nights:
     about: >-
       J (ARPEGE + aerosol-aware Thompson) on 4–6 Dec, against H_wet_nights.
