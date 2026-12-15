@@ -1761,7 +1761,7 @@ function drawNow() {
   const night = isNight(), word = kind === "sun" && night ? "Clear" : raining ? "Raining" : WX[kind];
   $("#now-wx").innerHTML = wxSvg(kind, night, word) + `<span>${esc(word)}</span>`;
   const src = [];
-  if (L) src.push(`${nc.source === "radar" ? "Radar" : "Satellite"} picture ${ago(L.frame_age_min)}${L.current ? "" : " (out of date)"}`);
+  if (L) src.push(`${nc.source === "radar" || L.published === "radar" ? "Radar" : "Satellite"} picture ${ago(L.frame_age_min)}${L.current ? "" : " (out of date)"}`);
   if (fc && fc.models && fc.models.length) src.push(`models updated ${ago(Math.min(...fc.models.map(m => m.age_min ?? 1e9)))}`);
   $("#now-src").textContent = src.join(" · ");
 }
