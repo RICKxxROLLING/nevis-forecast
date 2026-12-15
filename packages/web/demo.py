@@ -411,6 +411,8 @@ class DemoDatabase:
         by_id = {r["run_id"]: r for r in self.nc_runs}
         rows = []
         for p in self.nc_points:
+            if p.get("point", point) != point:
+                continue
             r = by_id[p["run_id"]]
             if r["status"] in statuses and pd.Timestamp(start) <= pd.Timestamp(r["issued_at"]) <= pd.Timestamp(end):
                 rows.append({"run_id": r["run_id"], "issued_at": r["issued_at"], "frame_time": r["frame_time"],

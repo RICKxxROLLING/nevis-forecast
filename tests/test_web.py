@@ -236,3 +236,24 @@ def test_onekm_page_and_its_endpoints(demo_db, tmp_path):
     assert c.get("/api/onekm/hour", params={"area": "mars", "model": "x", "cycle": "2026-12-01T00:00:00+00:00", "i": 0}
                  ).json() == {"error": "unknown area or model"}
     assert 'href="/1km"' in c.get("/").text
+
+
+def test_the_page_shows_the_nowcast_home_assistant_gets(demo_db, tmp_path):
+    """nowcast.publish = radar: the top tiles use the radar-only run when it ran
+    this cycle (stored as "house|radar"), else the satellite one."""
+    plain = TestClient(create_app(S, demo_db, status_path=tmp_path / "a.json", reports_dir=tmp_path))
+    L = plain.get("/api/nowcast").json()["latest"]
+    assert S.nowcast.publish == "radar" and L["published"] == "satellite"
+
+    class WithRadar(DemoDatabase):
+        def __init__(self, inner):
+            self.__dict__.update(inner.__dict__)
+            last = self.nc_runs[-1]["run_id"]
+            self.nc_points = list(inner.nc_points) + [
+                dict(p, point="house|radar", member_mm=[[0.0] * len(p["valid_end"])] * len(p["member_mm"]))
+                for p in inner.nc_points if p["run_id"] == last and p["point"] == "house"]
+
+    c = TestClient(create_app(S, WithRadar(demo_db), status_path=tmp_path / "b.json", reports_dir=tmp_path))
+    L = c.get("/api/nowcast").json()["latest"]
+    assert L["published"] == "radar"
+    assert all(w["prob"] == 0 and w["calibrated"] is False for w in L["windows"]["house"])

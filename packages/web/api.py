@@ -426,8 +426,18 @@ class WebData:
             latest["current"] = run["status"] in ("ok", "dry") and fresh
             if latest["current"]:
                 cal = calibrate.active(self.db) if hasattr(self.db, "latest_calibrations") else {}
+                # The page shows the nowcast Home Assistant gets (nowcast.publish), when
+                # that variant ran this cycle; else the satellite one, as the publisher does.
+                want = self.s.nowcast.publish if not self.radar_source else "satellite"
+                latest["published"] = "satellite"
                 for name in out["points"]:
-                    pts = self.db.nowcast_points(name, run["issued_at"], run["issued_at"])
+                    pts = self.db.nowcast_points(f"{name}|{want}", run["issued_at"], run["issued_at"]) \
+                        if want != "satellite" else pd.DataFrame()
+                    variant = not pts.empty
+                    if variant:
+                        latest["published"] = want
+                    else:
+                        pts = self.db.nowcast_points(name, run["issued_at"], run["issued_at"])
                     if pts.empty:
                         continue
                     r = pts.iloc[-1]
@@ -438,8 +448,10 @@ class WebData:
                         w = window_stats(ve, np.asarray(r["member_mm"], dtype="float64"), int(r["step_minutes"]),
                                          now, hrs, thr)
                         if w:
-                            x = {"hours": hrs, "prob": _num(calibrate.apply(w["prob"], cal.get(hrs)), 3),
-                                 "prob_raw": _num(w["prob"], 3), "calibrated": hrs in cal,
+                            # The calibration is fitted on the satellite nowcast: a variant goes without it.
+                            c = None if variant else cal.get(hrs)
+                            x = {"hours": hrs, "prob": _num(calibrate.apply(w["prob"], c), 3),
+                                 "prob_raw": _num(w["prob"], 3), "calibrated": c is not None,
                                  "mean_mm": _num(w["mean_mm"], 2),
                                  "p10_mm": _num(w["p10_mm"], 2), "p90_mm": _num(w["p90_mm"], 2),
                                  "prob_satellite": None}
