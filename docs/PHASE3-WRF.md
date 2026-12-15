@@ -277,9 +277,10 @@ PEAK 69.0 mm (12.2 on dry 9 Dec under B, 27.9 on 13 Dec under H against
 over Guadeloupe (control 0.49) and 2.03x the Nevis gauges: B's
 Grell–Freitas is the likely cause (B alone 0.98, H 1.33 on 1–2 Dec).
 
-- The 15 Dec run fell back to config/wrf.yaml by accident: the site still
-  had the pre-#24 scoring at 04:15 UTC, so the side nights sat in the
-  control row and no experiment's hours matched it.
+- The 15 Dec run fell back to config/wrf.yaml by accident: the image could
+  not find wrf_experiments.yaml (installed under site-packages), so the
+  side nights sat in the control row and no experiment's hours matched it.
+  Fixed in #25.
 - The auto-pick now also checks a side test with exactly the same physics
   (same keys bar `about`, `cycles`, `hours`, `needs`): once scored, its rain
   over the radar must also be within 0.6–1.5. That blocks H (2.89). It
