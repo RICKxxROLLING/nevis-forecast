@@ -137,6 +137,14 @@ experiments:
       domains: {wif_input_opt: 1, num_wif_levels: 30}
     wps: {metgrid: {constants_name: /geog/QNWFA_QNIFA_SIGMA_MONTHLY.dat}}
     cycles: ["2026120400", "2026120500", "2026120600"]
+  B_wet_nights:
+    about: >-
+      B (Grell–Freitas on 9 and 3 km) on 4–6 Dec, 2026-12-15: B went on the
+      nightly that night. Same physics as B_gf_3km, so if it rains outside
+      0.6–1.5 of the radar here the auto-pick drops B. Listed first so it
+      runs before C_wet_nights.
+    namelist: {physics: {cu_physics: [3, 3, 0]}}
+    cycles: ["2026120400", "2026120500", "2026120600"]
   C_wet_nights:
     about: >-
       C (aerosol-aware Thompson, Kain–Fritsch kept on 9 km, GFS) on 4–6 Dec,
