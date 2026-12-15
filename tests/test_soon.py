@@ -263,3 +263,43 @@ def test_the_alert_record_reaches_home_assistant():
                                "20 of 45 rain starts warned, typically 6 min ahead")
     r = im.Soon(NOW, "ok", prob=0.1, alert=False, record=rec)
     assert soon_state(r, NOW)["attributes"]["skill"].startswith("last 30 days: 17 of 86")
+
+
+def test_rain_shift_finds_how_far_the_rain_moved():
+    km = im.pixel_km(GRID, HOUSE[0])[0]
+    dx, dy = im.rain_shift(blob(10), blob(4))
+    assert abs(dx - (-6 / km)) <= 1 and dy == 0
+
+
+class FakeMfArchive:
+    def __init__(self, frames):
+        self.frames, self.reads = frames, 0
+
+    def available(self, start, end):
+        return {t: str(t) for t in self.frames if start <= t <= end}
+
+    def _read(self, path):
+        self.reads += 1
+        return next(f for t, f in self.frames.items() if str(t) == path)
+
+
+def test_nevis_gets_a_meteo_france_radar_layer(tmp_path):
+    """A shower whose edge is 3 km upwind, moved 9 km west in 20 min (27 km/h):
+    likely within 10 min. (Big enough to track: 0.3 % of the grid wet.)"""
+    t = NOW - timedelta(minutes=3)
+    job = nevis_job(tmp_path, [[0, 0, 0]] * 10, [[0, 0, 0]] * 10)
+    job.s.site.latitude, job.s.site.longitude = HOUSE
+    job.house = HOUSE
+    job.nj.mf_archive = FakeMfArchive({t - timedelta(minutes=20): blob(18, 6), t: blob(9, 6)})
+    r = job.assess(NOW)
+    rad = r.layers["radar"]
+    assert rad["status"] == "ok" and rad["motion"] == "tracked radar motion" and rad["prob"] >= 0.6
+    assert r.prob >= 0.6 and r.minutes_until is not None
+    job.p = job.p.model_copy(update={"mf_radar_layer": False})
+    assert "radar" not in job.assess(NOW).layers
+
+
+def test_stale_meteo_france_frame_is_left_out(tmp_path):
+    job = nevis_job(tmp_path, [[0, 0, 0]] * 10, [[0, 0, 0]] * 10)
+    job.nj.mf_archive = FakeMfArchive({NOW - timedelta(minutes=11): blob(4)})
+    assert job.assess(NOW).layers["radar"]["status"] == "stale"

@@ -440,6 +440,11 @@ class Imminent(BaseModel):
     # Without it, Nevis rang 31 times in 5 days for 2 rains.
     model_needs_evidence: bool = True
     evidence_probability: float = 0.1
+    # Satellite sites with Météo-France's Antilles radar (Nevis): carry its
+    # newest frame along its own motion as one more layer. Replaying 1–15 Dec
+    # (25 rain starts): 20 warned instead of 12, 16 alerts followed by rain
+    # instead of 11, 46 alerts instead of 37.
+    mf_radar_layer: bool = True
 
 
 class NowcastParams(BaseModel):

@@ -87,6 +87,20 @@ def summarise(arrivals: np.ndarray, window: float, horizon: float) -> tuple[floa
 # -- layers ---------------------------------------------------------------------
 
 
+def rain_shift(a: np.ndarray, b: np.ndarray, max_px: int = 12) -> tuple[int, int]:
+    """(east, south) whole pixels the rain in `b` has moved from `a`, by
+    cross-correlating log rain over the grid (one motion for the area)."""
+    a = np.log1p(np.nan_to_num(np.asarray(a, dtype="float64"), nan=0.0))
+    b = np.log1p(np.nan_to_num(np.asarray(b, dtype="float64"), nan=0.0))
+    a -= a.mean()
+    b -= b.mean()
+    c = np.fft.fftshift(np.fft.irfft2(np.fft.rfft2(b) * np.conj(np.fft.rfft2(a)), s=a.shape))
+    cy, cx = a.shape[0] // 2, a.shape[1] // 2
+    w = c[cy - max_px:cy + max_px + 1, cx - max_px:cx + max_px + 1]
+    iy, ix = np.unravel_index(int(np.argmax(w)), w.shape)
+    return int(ix) - max_px, int(iy) - max_px
+
+
 def radar_arrivals(rate: np.ndarray, grid: Grid, frame_time: datetime, now: datetime, house: tuple[float, float],
                    motion_px_per_min: tuple[float, float], p: ImminentParams, rng: np.random.Generator) -> np.ndarray:
     """Minutes from now until the radar rain reaches the house, per member.
@@ -162,6 +176,8 @@ class SoonJob:
         self.on_since: datetime | None = None
         self.last: Soon | None = None
         self._record: tuple[datetime, dict] | None = None
+        self.mf_frame: tuple[datetime, np.ndarray] | None = None
+        self.mf_motion: tuple[datetime, tuple[float, float]] | None = None
 
     def _track_record(self, now: datetime) -> dict | None:
         """verify() at most once an hour: it reads 30 days of checks and gauge."""
@@ -183,6 +199,31 @@ class SoonJob:
                 fr = src.read(ref, self.nj.grid)
                 self.frame = (fr.time, fr.tb)
         return self.frame
+
+    # Météo-France's Antilles radar at satellite sites (Nevis)
+    def _mf_frame(self, now: datetime) -> tuple[datetime, np.ndarray] | None:
+        arc = self.nj.mf_archive
+        have = arc.available(now - timedelta(minutes=12), now)
+        if not have:
+            return None
+        t = max(have)
+        if self.mf_frame is None or t > self.mf_frame[0]:
+            self.mf_frame = (t, arc._read(str(have[t])))
+        return self.mf_frame
+
+    def _mf_motion(self, t: datetime, rate: np.ndarray, now: datetime) -> tuple[tuple[float, float] | None, str]:
+        """(east, south) px/min: the rain's shift over 20 min, re-tracked every
+        30 min; the stations' or model steering when there is too little rain."""
+        if self.mf_motion is not None and t - self.mf_motion[0] < timedelta(minutes=30):
+            return self.mf_motion[1], "tracked radar motion"
+        arc = self.nj.mf_archive
+        t0 = t - timedelta(minutes=20)
+        have = arc.available(t0, t0)
+        if have and float(np.nanmean(rate >= 0.1)) >= self.s.nowcast.radar_min_motion_wet_fraction:
+            dx, dy = rain_shift(arc._read(str(have[t0])), rate)
+            self.mf_motion = (t, (dx / 20.0, dy / 20.0))
+            return self.mf_motion[1], "tracked radar motion"
+        return self._motion(now)
 
     def _motion(self, now: datetime) -> tuple[tuple[float, float] | None, str]:
         """(east, south) px/min near the house, and where it came from."""
@@ -315,6 +356,27 @@ class SoonJob:
                 pending_sat = {"full": a, "sat": a_sat,
                                "frame_age_min": round((now - last.frame_time).total_seconds() / 60)}
                 primary = True
+
+        if not self.nj.radar_frames and p.mf_radar_layer and getattr(self.nj, "mf_archive", None) is not None:
+            try:
+                fr = self._mf_frame(now)
+                if fr is None:
+                    layers["radar"] = {"status": "unavailable", "detail": "no Météo-France frame in the last 12 min"}
+                else:
+                    age = (now - fr[0]).total_seconds() / 60
+                    if age > p.max_radar_age_minutes:
+                        layers["radar"] = {"status": "stale", "age_min": round(age, 1)}
+                    else:
+                        mv, how = self._mf_motion(fr[0], fr[1], now)
+                        a = radar_arrivals(fr[1], self.nj.grid, fr[0], now, self.house, mv or (0.0, 0.0), p, rng)
+                        pr, mins = summarise(a, p.window_minutes, p.horizon_minutes)
+                        layers["radar"] = {"status": "ok", "age_min": round(age, 1), "motion": how,
+                                           "prob": round(pr, 3), "minutes": None if mins is None else round(mins)}
+                        arrivals.append(a)
+                        primary = True
+            except Exception as e:
+                log.warning("Météo-France radar layer failed: %s", e)
+                layers["radar"] = {"status": "unavailable", "detail": str(e)}
 
         nc = self.s.nowcast.nearcast
         if nc.enabled and any(st.rain_key for st in self.s.stations):
