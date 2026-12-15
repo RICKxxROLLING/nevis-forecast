@@ -194,5 +194,6 @@ def _side_cycles() -> set[str]:
         from nevis_forecast.wrf import experiments as wx
 
         return wx.side_cycles(wx.load())
-    except Exception:
+    except Exception as e:                       # loud: a silent miss mixes side nights into the control
+        log.warning("screen: experiments file unreadable (%s); side nights stay in the control", e)
         return set()

@@ -11,6 +11,7 @@ same hours (verify/screen.py).
 from __future__ import annotations
 
 import json
+import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -23,7 +24,17 @@ STORE_PREFIX = "exp"
 
 
 def default_path() -> Path:
-    return Path(__file__).resolve().parents[2] / "config" / "wrf_experiments.yaml"
+    """The repo's config/ (a checkout, as on the PC), else the folder of
+    NEVIS_CONFIG's settings.yaml (the image: /app/config, where the package
+    itself is installed under site-packages)."""
+    name = "wrf_experiments.yaml"
+    here = Path(__file__).resolve().parents[2] / "config" / name
+    if here.is_file():
+        return here
+    env = os.environ.get("NEVIS_CONFIG")
+    if env and (Path(env).parent / name).is_file():
+        return Path(env).parent / name
+    return here
 
 
 def load(path: str | Path | None = None) -> dict:

@@ -880,3 +880,16 @@ def test_wet_soil_also_writes_netcdf3_wrfinput_whose_soil_is_on_the_time_record(
     assert sm.shape == (1, 4, 1, 2) and np.allclose(sm[0, :, 0, 0], 0.412) and np.allclose(sm[0, :, 0, 1], 0.242)
     assert r["land_points"] == 1
 
+
+
+def test_the_experiments_file_is_found_in_the_image_layout(tmp_path, monkeypatch):
+    """Installed under site-packages (the image), the repo's config/ is not
+    beside the package: NEVIS_CONFIG's folder (/app/config) is used."""
+    from nevis_forecast.wrf import experiments as wx
+
+    real = wx.default_path().read_text(encoding="utf-8")
+    (tmp_path / "wrf_experiments.yaml").write_text(real, encoding="utf-8")
+    monkeypatch.setenv("NEVIS_CONFIG", str(tmp_path / "settings.yaml"))
+    monkeypatch.setattr(wx, "__file__", str(tmp_path / "venv" / "site-packages" / "nevis_forecast" / "wrf" / "experiments.py"))
+    assert wx.default_path() == tmp_path / "wrf_experiments.yaml"
+    assert wx.side_cycles(wx.load()) == {"2026120400", "2026120500", "2026120600"}
