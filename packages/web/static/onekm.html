@@ -89,7 +89,7 @@ header { align-items: center; padding-bottom: 12px; border-bottom: 1px solid var
 <main>
   <header>
     <span class="brand"><svg aria-hidden="true" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#2a78d6"/><path transform="translate(3.6 1.2) scale(.7)" d="M7 19.5a4.5 4.5 0 0 1-.6-8.96 6 6 0 0 1 11.5-1.4A5.2 5.2 0 0 1 17.5 19.5z" fill="#fff"/><path d="M9.5 18l-.8 2M13 18l-.8 2M16.5 18l-.8 2" stroke="#cfe3fb" stroke-width="1.6" stroke-linecap="round"/></svg><h1>1 km model check</h1></span>
-    <nav><a href="/">← Nevis forecast</a><a href="/#h-wrf">PEAK on the main page</a><a href="/#h-scores">Scores and weekly reports</a><a href="/api/onekm">Data (JSON)</a></nav>
+    <nav><a href="/">← Forecast</a><a href="/lab">Lab</a><a href="/lab#h-wrf">PEAK</a><a href="/lab#h-scores">Scores and weekly reports</a><a href="/api/onekm">Data (JSON)</a></nav>
   </header>
   <p class="sub">Our own 1 km model's rain maps, hour by hour, against what Météo-France's radars on Guadeloupe and Martinique actually saw. Verification only: nothing here changes the forecast.</p>
   <div class="banner" id="status">Loading…</div>
@@ -203,7 +203,7 @@ function seg(el, items, cur, on) {
   el.querySelectorAll("button").forEach(b => b.onclick = () => on(b.dataset.k));
 }
 function localTime(iso) {
-  return new Date(iso).toLocaleString([], { timeZone: "America/St_Kitts", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return new Date(iso).toLocaleString("en-GB", { timeZone: "America/St_Kitts", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) + " AST";
 }
 
 async function load() {

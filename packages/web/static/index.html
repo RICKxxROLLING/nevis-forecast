@@ -168,18 +168,18 @@ header { align-items: center; padding-bottom: 12px; border-bottom: 1px solid var
 .now-stat { border: 1px solid transparent; transition: border-color .15s; }
 .now-stat .label { display: flex; align-items: center; gap: 6px; }
 .now-stat .label .ic { color: var(--s1); }
-.days-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px; margin: 6px 0 16px; }
+.days-strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin: 6px 0 16px; }
 .day { border: 1px solid var(--ring); border-radius: 12px; padding: 10px 12px 12px; text-align: center; background: var(--surface); }
 .day.today { background: var(--hero); border-color: var(--hero-ring); }
 .day .dname { font-weight: 600; font-size: 13px; }
 .day .ddate { color: var(--muted); font-size: 12px; }
 .day svg { width: 52px; height: 52px; display: block; margin: 6px auto 2px; }
 .day .dword { font-size: 12px; color: var(--text-2); min-height: 1.45em; }
-.day .dmm { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.day .dmm { white-space: nowrap; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
 .day .drange { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .day .dbar { height: 4px; border-radius: 2px; background: var(--wash); margin-top: 8px; overflow: hidden; }
 .day .dbar i { display: block; height: 100%; background: var(--wx-rain); border-radius: 2px; }
-@media (max-width: 480px) { .hero-wx svg { width: 64px; height: 64px; } .days-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; } .day { padding: 8px 6px 10px; } .day svg { width: 40px; height: 40px; } .day .dmm { font-size: 17px; } }
+@media (max-width: 480px) { .hero-wx svg { width: 64px; height: 64px; } .days-strip { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; } .day .ddate, .day .drange { font-size: 10px; } .day .dword { display: none; } .day { padding: 8px 6px 10px; } .day svg { width: 40px; height: 40px; } .day .dmm { font-size: 15px; } }
 details.more > summary { display: inline-flex; align-items: center; gap: 4px; }
 details.more > summary::before { content: ""; width: 14px; height: 14px; background: currentColor; transition: transform .15s;
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E") center / contain no-repeat;
@@ -193,6 +193,42 @@ footer .grow { flex: 1; }
 .legend button.key { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
 .legend button.key.off { opacity: .4; text-decoration: line-through; }
 .legend i.line.thick { height: 4px; }
+/* ---------- two pages: Forecast (/) and Lab (/lab) ---------- */
+.two > * { min-width: 0; }
+@media (max-width: 800px) { .two { grid-template-columns: minmax(0, 1fr); } }
+canvas { max-width: 100%; }
+body[data-page="forecast"] .lab-only, body[data-page="lab"] .fc-only { display: none !important; }
+.pages { display: flex; gap: 4px; margin-left: auto; }
+.pages a { color: var(--text-2); text-decoration: none; font-size: 14px; padding: 4px 12px; border-radius: 999px; border: 1px solid transparent; }
+.pages a:hover { border-color: var(--ring); }
+.pages a[aria-current="page"] { background: var(--surface); border-color: var(--ring); color: var(--text); font-weight: 600; }
+.hero-house { margin: 2px 0 12px; }
+.hero-house .gate-sub { margin: 0 0 2px; }
+.map-col { max-width: 760px; margin: 0 auto; }
+#radar-box canvas { margin: 0 auto; }
+details.about { margin: 8px 0 0; font-size: 12px; color: var(--text-2); }
+details.about summary { cursor: pointer; color: var(--s1); list-style: none; }
+details.about summary::-webkit-details-marker { display: none; }
+details.about[open] summary { margin-bottom: 6px; }
+details.about p { margin: 4px 0; }
+.lab-link a { display: flex; align-items: center; gap: 12px; color: var(--text); text-decoration: none; }
+.lab-link .ic { width: 22px; height: 22px; color: var(--s1); flex: none; }
+.lab-link strong { display: block; font-size: 16px; }
+.lab-link span.muted { font-size: 13px; }
+.lab-link .go { margin-left: auto; }
+.day .drng { position: relative; height: 6px; border-radius: 3px; background: var(--wash); margin-top: 8px; }
+.day .drng i { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: color-mix(in srgb, var(--wx-rain) 45%, transparent); min-width: 3px; }
+.day .drng b { position: absolute; top: -2px; width: 4px; height: 10px; margin-left: -2px; border-radius: 2px; background: var(--wx-rain); }
+body[data-page="lab"] main { display: flex; flex-direction: column; }
+body[data-page="lab"] main > * { order: 5; }
+body[data-page="lab"] main > header { order: 0; }
+body[data-page="lab"] #banners { order: 1; }
+body[data-page="lab"] #rank-card { order: 2; }
+body[data-page="lab"] #acc-card { order: 3; }
+body[data-page="lab"] #days-card { order: 4; }
+body[data-page="lab"] main > footer { order: 9; }
+#rank-chart .bar-lbl { fill: var(--text); font-size: 12px; }
+@media (max-width: 480px) { .nc-cell .nowrap { white-space: normal; } }
 </style>
 </head>
 <body>
@@ -239,11 +275,12 @@ footer .grow { flex: 1; }
     <span class="brand"><svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg><h1 id="title">Nevis forecast</h1></span>
     <nav class="muted" id="site-links" aria-label="Other sites" style="font-size:13px"></nav>
     <span class="muted" id="updated" style="font-size:13px"></span>
-    <span class="seg" id="units" role="group" aria-label="Units"><button type="button" data-u="us" aria-pressed="true">in · mph</button><button type="button" data-u="metric" aria-pressed="false">mm · km/h</button></span>
+    <nav class="pages" aria-label="Pages"><a href="/" data-p="forecast">Forecast</a><a href="/lab" data-p="lab">Lab</a><a href="/1km" class="lab-only hidden" id="nav-1km">1 km</a></nav>
+    <span class="seg" id="units" role="group" aria-label="Units"><button type="button" data-u="us" aria-pressed="true" title="inches, mph">in</button><button type="button" data-u="metric" aria-pressed="false" title="millimetres, km/h">mm</button></span>
   </header>
   <div id="banners"></div>
 
-  <section class="hero" aria-labelledby="now-head" id="now">
+  <section class="hero fc-only" aria-labelledby="now-head" id="now">
     <div class="hero-top">
       <div>
         <div class="kicker"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Right now</div>
@@ -251,6 +288,10 @@ footer .grow { flex: 1; }
         <p id="now-sub"></p>
       </div>
       <div class="hero-wx" id="now-wx"><svg role="img" aria-labelledby="now-wx-label"><use href="#i-unknown"/></svg><span id="now-wx-label"></span></div>
+    </div>
+    <div class="hero-house hidden" id="hero-house">
+      <div class="gate-sub">Chance of rain at the house, every 10 minutes</div>
+      <div class="chart" id="radar-house"></div>
     </div>
     <div class="now-stats" id="now-stats">
       <div class="now-stat hidden" id="now-10m-tile"><div class="label"><svg class="ic" aria-hidden="true"><use href="#i-timer"/></svg>Next 10 min</div><div class="value" id="now-10m">—</div><div class="detail" id="now-10m-detail">chance of rain</div></div>
@@ -265,28 +306,24 @@ footer .grow { flex: 1; }
     <div class="kicker"><svg class="ic" aria-hidden="true"><use href="#i-radar"/></svg>The next few hours</div>
     <h2 id="st-soon-h">Where the rain is now</h2>
     <p class="sub" id="st-soon-sub"></p>
-    <div class="seg view-tabs hidden" id="soon-view" role="tablist" aria-label="Picture">
+    <div class="seg view-tabs hidden fc-only" id="soon-view" role="tablist" aria-label="Picture">
       <button type="button" role="tab" data-view="radar" aria-pressed="true" aria-selected="true">Synthetic radar</button><button type="button" role="tab" data-view="sat" aria-pressed="false" aria-selected="false">Satellite</button>
     </div>
-    <div class="radar-main hidden" aria-labelledby="h-radar" id="radar-card">
-      <h3 id="h-radar">Synthetic radar over Nevis, next 3½ hours</h3>
-      <p class="sub" id="radar-sub"></p>
-      <p class="skill" id="radar-status"></p>
-      <div class="two">
-        <div>
+    <div class="radar-main hidden fc-only" aria-labelledby="h-radar" id="radar-card">
+      <div class="map-col">
+          <h3 id="h-radar" class="hidden">Synthetic radar over Nevis, next 3½ hours</h3>
           <div class="chart" id="radar-box"><canvas id="radar" aria-label="Synthetic radar animation over Nevis"></canvas></div>
           <div class="sat-bar"><button id="radar-play" type="button">Pause</button><input id="radar-pos" type="range" min="0" max="0" value="0" aria-label="Time step"><span id="radar-time"></span></div>
           <div class="sat-bar"><span>Light</span><span class="ramp" id="radar-ramp"></span><span>Heavy</span><span class="muted">colour: rain rate if it rains (<span data-rate="0.2" data-bare>0.2</span> → <span data-rate="40">40 mm/h</span>) · faint: unlikely, solid: likely; under 10% not drawn</span></div>
-          <p class="muted" style="font-size:11px;margin:4px 0 0">Coastline © OpenStreetMap contributors · terrain: AWS Terrain Tiles (SRTM).</p>
-        </div>
-        <div>
-          <div class="gate-sub">Chance of rain at the house, by 10 minutes</div>
-          <div class="chart" id="radar-house"></div>
-          <p class="muted" style="font-size:12px;margin:6px 0 0">Hover the map for the chance of rain and the rate if it rains. The rain field is blended from ~1 km squares, so its edges are softer than the forecast's real precision.</p>
-        </div>
+          <details class="about"><summary>About this map</summary>
+            <p id="radar-sub"></p>
+            <p class="skill" id="radar-status"></p>
+            <p><span data-touch="Tap">Hover</span> the map for the chance of rain and the rate if it rains<span data-touch=", and to pause or play"></span>. The rain field is blended from ~1 km squares, so its edges are softer than the forecast's real precision.</p>
+            <p class="muted">Coastline © OpenStreetMap contributors · terrain: AWS Terrain Tiles (SRTM).</p>
+          </details>
       </div>
     </div>
-    <div id="sat-block">
+    <div id="sat-block" class="fc-only">
     <div class="row" style="margin-bottom:2px"><div class="gate-sub" style="margin:0" id="sat-title">Satellite, last 2 hours</div>
       <div class="seg hidden" id="sat-mode" role="group" aria-label="Satellite channel"><button type="button" data-mode="ir" aria-pressed="true">Infrared</button><button type="button" data-mode="vis" aria-pressed="false">Visible</button></div></div>
     <p class="sub" style="font-size:12px;margin-bottom:6px" id="sat-sub">GOES-19 10.3 µm infrared. Grey: warm cloud or sea, which the proxy treats as dry. Colour: tops cold enough for the proxy to call rain. Arrows: estimated motion over the next hour.</p>
@@ -294,7 +331,7 @@ footer .grow { flex: 1; }
     <div class="sat-bar"><button id="sat-play" type="button">Pause</button><input id="sat-pos" type="range" min="0" max="0" value="0" aria-label="Frame"><span id="sat-time"></span></div>
     <div class="sat-bar"><span>Warm</span><span class="ramp" id="sat-ramp"></span><span>Cold</span><span id="sat-thr"></span></div>
     </div>
-    <details class="more">
+    <details class="more lab-only">
       <summary>Show the numbers</summary>
       <div class="inner hidden" aria-labelledby="h-soon" id="soon-card">
         <h3 id="h-soon">Rain alert, next 10 minutes</h3>
@@ -321,19 +358,19 @@ footer .grow { flex: 1; }
     </details>
   </section>
 
-  <section class="card story" aria-labelledby="st-days-h">
+  <section class="card story" aria-labelledby="st-days-h" id="days-card">
     <div class="kicker"><svg class="ic" aria-hidden="true"><use href="#i-calendar"/></svg>The next few days</div>
     <h2 id="st-days-h">The forecast</h2>
     <p class="sub" id="st-days-sub"></p>
-    <div class="days-strip" id="days-strip" aria-label="Rain each day, median of the models"></div>
-    <div class="row">
+    <div class="days-strip fc-only" id="days-strip" aria-label="Rain each day, median of the models"></div>
+    <div class="row lab-only">
       <div class="sub" style="margin:0">Rain each day, by model. Local days (<span class="tza">AST</span>); * marks a day only partly ahead.</div>
       <div class="seg" role="group" aria-label="View"><button aria-pressed="true" data-view="chart">Chart</button><button aria-pressed="false" data-view="table">Table</button></div>
     </div>
-    <div class="legend" id="days-legend"></div>
-    <div class="chart" id="chart-days"></div>
-    <div class="scroll hidden" id="table-days"></div>
-    <div class="radar-main wrf hidden" aria-labelledby="h-wrf" id="wrf-card">
+    <div class="legend lab-only" id="days-legend"></div>
+    <div class="chart lab-only" id="chart-days"></div>
+    <div class="scroll hidden lab-only" id="table-days"></div>
+    <div class="radar-main wrf hidden lab-only" aria-labelledby="h-wrf" id="wrf-card">
       <h3 id="h-wrf">PEAK, our own 1 km model, next 2 days <span class="trial">Trial</span></h3>
       <p class="sub" id="wrf-sub"></p>
       <p class="skill" id="wrf-status"></p>
@@ -352,11 +389,11 @@ footer .grow { flex: 1; }
           <div class="legend hidden" id="wrf-house-key"></div>
           <div class="chart" id="wrf-house"></div>
           <p class="skill" id="wrf-agree-sum" style="margin:6px 0 0"></p>
-          <p class="muted" style="font-size:12px;margin:6px 0 0">Each night's run also covers the next day, so the first day is forecast twice: by the newest run and by the one the night before. Where they agree the picture is steadier; where they differ, treat either as a guess. A comparison of two runs, not a chance of rain. Click the chart to jump the map to that hour.</p>
+          <p class="muted" style="font-size:12px;margin:6px 0 0">Each night's run also covers the next day, so the first day is forecast twice: by the newest run and by the one the night before. Where they agree the picture is steadier; where they differ, treat either as a guess. A comparison of two runs, not a chance of rain. <span data-touch="Tap">Click</span> the chart to jump the map to that hour.</p>
         </div>
       </div>
     </div>
-    <details class="more">
+    <details class="more lab-only">
       <summary>Show the numbers</summary>
       <div class="inner">
         <h3 id="h-next">Hour by hour, next 4 days</h3>
@@ -390,7 +427,18 @@ footer .grow { flex: 1; }
     </details>
   </section>
 
-  <section class="card story" aria-labelledby="st-clim-h" id="clim-card">
+  <section class="card lab-link fc-only">
+    <a href="/lab"><svg class="ic" aria-hidden="true"><use href="#i-target"/></svg><span><strong>How good is this forecast?</strong><span class="muted">Scores for every model, our own 1 km model, the climate, and how the system is running.</span></span><svg class="ic go" aria-hidden="true"><use href="#i-chevron"/></svg></a>
+  </section>
+
+  <section class="card story lab-only" aria-labelledby="rank-h" id="rank-card">
+    <div class="kicker"><svg class="ic" aria-hidden="true"><use href="#i-target"/></svg>Which model to trust here</div>
+    <h2 id="rank-h">Average error a day ahead, at the gauge</h2>
+    <p class="sub" id="rank-sub">Each model's day-ahead rain total against the scored gauge. Shorter bar: closer to what fell.</p>
+    <div class="chart" id="rank-chart"></div>
+  </section>
+
+  <section class="card story lab-only" aria-labelledby="st-clim-h" id="clim-card">
     <div class="kicker"><svg class="ic" aria-hidden="true"><use href="#i-history"/></svg>Is this a normal year?</div>
     <h2 id="st-clim-h">Rain this year against the long-term normal</h2>
     <p class="sub" id="clim-sub">Rain over days, months and years against the 1991–2020 normal.</p>
@@ -412,12 +460,17 @@ footer .grow { flex: 1; }
     </details>
   </section>
 
-  <section class="card story" aria-labelledby="st-acc-h">
+  <section class="card story lab-only" aria-labelledby="st-acc-h" id="acc-card">
     <div class="kicker"><svg class="ic" aria-hidden="true"><use href="#i-target"/></svg>How good have the forecasts been?</div>
     <h2 id="st-acc-h">Forecast against what actually fell</h2>
     <p class="sub" id="recent-sub"></p>
-    <div class="legend" id="recent-legend"></div>
-    <div class="chart" id="chart-recent"></div>
+    <details class="more keep-closed">
+      <summary>Show the day-by-day chart</summary>
+      <div class="inner">
+        <div class="legend" id="recent-legend"></div>
+        <div class="chart" id="chart-recent"></div>
+      </div>
+    </details>
     <details class="more">
       <summary>Show the numbers</summary>
       <div class="inner" aria-labelledby="h-scores">
@@ -450,7 +503,7 @@ footer .grow { flex: 1; }
     </details>
   </section>
 
-  <section class="card story" aria-labelledby="st-sys-h">
+  <section class="card story lab-only" aria-labelledby="st-sys-h" id="system">
     <div class="kicker"><svg class="ic" aria-hidden="true"><use href="#i-pulse"/></svg>Behind the scenes</div>
     <h2 id="st-sys-h">Checking the system…</h2>
     <details class="more">
@@ -469,7 +522,7 @@ footer .grow { flex: 1; }
 
   <footer>
     <span class="grow">Rain forecast for one house, from weather models, satellite, radar and nearby gauges.</span>
-    <a href="/health"><svg class="ic" aria-hidden="true"><use href="#i-pulse"/></svg>Health</a><a href="/api/docs"><svg class="ic" aria-hidden="true"><use href="#i-code"/></svg>API</a>
+    <a href="/lab#system"><svg class="ic" aria-hidden="true"><use href="#i-pulse"/></svg>Health</a><a href="/api/docs"><svg class="ic" aria-hidden="true"><use href="#i-code"/></svg>API</a>
   </footer>
 </main>
 <div class="tip" id="tip"></div>
@@ -481,6 +534,13 @@ const $ = (s) => document.querySelector(s);
 const NS = "http://www.w3.org/2000/svg";
 let TZ = "America/St_Kitts";
 let STATE = { scores: null, window: "day1_24h", models: [] };
+// Two pages share this file: "/" (forecast) and "/lab" (the scores and workings).
+const PAGE = document.body.dataset.page === "lab" ? "lab" : "forecast";
+document.body.dataset.page = PAGE;
+document.querySelectorAll(".pages a[data-p]").forEach(a => { if (a.dataset.p === PAGE) a.setAttribute("aria-current", "page"); });
+const TOUCH = window.matchMedia && window.matchMedia("(hover: none)").matches;
+if (TOUCH) document.querySelectorAll("[data-touch]").forEach(e => e.textContent = e.dataset.touch);
+if (PAGE === "lab") document.querySelectorAll("details.more:not(.keep-closed)").forEach(d => d.open = true);
 
 function el(tag, attrs = {}, parent) {
   const e = document.createElementNS(NS, tag);
@@ -833,6 +893,7 @@ function drawConvergence(cv) {
 function drawGate(gt) {
   if (gt) STATE.gate = gt;
   gt = STATE.gate; if (!gt) return;
+  drawRank();
   $("#gate-card").classList.toggle("hidden", gt.enabled === false);
   if (gt.enabled === false) return;
   $("#gate-note").classList.toggle("hidden", !gt.interim_station);
@@ -895,6 +956,29 @@ function drawGate(gt) {
   }
 }
 
+
+function drawRank() {
+  const gt = STATE.gate, box = $("#rank-chart"); if (!gt || !box) return;
+  $("#rank-card").classList.toggle("hidden", gt.enabled === false);
+  const rows = (gt.models || []).filter(x => x.n > 0 && x.mae_mm != null).sort((a, b) => a.mae_mm - b.mae_mm);
+  if (!rows.length) { box.innerHTML = '<div class="empty">No day-ahead cases yet.</div>'; return; }
+  const n = Math.max(...rows.map(x => x.n));
+  $("#rank-sub").textContent = `Each model's day-ahead rain total against the scored gauge, over up to ${n} days. Shorter bar: closer to what fell. PEAK is our own 1 km trial.`;
+  const best = rows.find(x => !isTrial(x.model)) || rows[0];
+  $("#rank-h").textContent = `${modelName(best.model)} has been closest a day ahead`;
+  box.innerHTML = "";
+  const W = box.clientWidth || 600, RH = 30, lw = Math.min(150, W * 0.36), rw = 96, H = RH * rows.length + 4;
+  const top = Math.max(...rows.map(x => x.mae_mm)), X = (v) => lw + v / top * (W - lw - rw);
+  const order = STATE.models.length ? STATE.models : rows.map(x => x.model);
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": "Average day-ahead error by model" }, box);
+  rows.forEach((x, k) => {
+    const y = k * RH + 4, i = order.indexOf(x.model), trial = isTrial(x.model);
+    el("text", { x: lw - 8, y: y + RH / 2 + 1, "text-anchor": "end", class: "bar-lbl", "dominant-baseline": "middle" }, svg).textContent = modelName(x.model).replace(" (trial)", "");
+    el("rect", { x: lw, y: y + 5, width: Math.max(2, X(x.mae_mm) - lw), height: RH - 12, rx: 4,
+      fill: trial ? "none" : color(i < 0 ? k : i), stroke: trial ? "var(--text)" : "none", "stroke-dasharray": trial ? "4 3" : "" }, svg);
+    el("text", { x: X(x.mae_mm) + 6, y: y + RH / 2 + 1, "dominant-baseline": "middle" }, svg).textContent = `${rain(x.mae_mm, 2)} · ${x.n} days`;
+  });
+}
 
 /* ---------- multi-year climate ---------- */
 let CLIM = null;
@@ -1128,7 +1212,7 @@ function radarBase(r, v) {
   const dpr = window.devicePixelRatio || 1;
   const cv = document.createElement("canvas"); cv.width = v.W * dpr; cv.height = v.H * dpr;
   const ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const sea = ctx.createLinearGradient(0, 0, 0, v.H); sea.addColorStop(0, "#121211"); sea.addColorStop(1, "#171716");
+  const sea = ctx.createLinearGradient(0, 0, 0, v.H); sea.addColorStop(0, "#0d2436"); sea.addColorStop(1, "#103049");
   ctx.fillStyle = sea; ctx.fillRect(0, 0, v.W, v.H);
   const g = RADAR.geo;
   if (g && g.lines && !g.terrain) {
@@ -1177,7 +1261,7 @@ function radarLayer(r, st) {
     const rate = at(st.rate, y, x) / Math.max(p, 0.05);
     const col = rampColor(Math.max(0.2, rate)), o = 4 * (a * W + c);
     img.data[o] = col[0]; img.data[o + 1] = col[1]; img.data[o + 2] = col[2];
-    img.data[o + 3] = Math.round(255 * Math.min(0.92, 0.2 + 0.85 * Math.sqrt(Math.min(1, (p - 0.1) / 0.55))));
+    img.data[o + 3] = Math.round(255 * Math.min(0.95, 0.38 + 0.8 * Math.sqrt(Math.min(1, (p - 0.1) / 0.55))));
   }
   const cv = document.createElement("canvas"); cv.width = W; cv.height = H; cv.getContext("2d").putImageData(img, 0, 0);
   return cv;
@@ -1205,7 +1289,7 @@ function drawRadar(r) {
   if (r) RADAR.data = r;
   r = RADAR.data; if (!r) return;
   const card = $("#radar-card");
-  if (!r.enabled) { card.classList.add("hidden"); applyView(); return; }
+  if (!r.enabled) { card.classList.add("hidden"); $("#hero-house").classList.add("hidden"); applyView(); return; }
   card.classList.remove("hidden"); applyView();
   $("#radar-sub").textContent = unitText(r.label || "");
   if (r.source === "radar") $("#h-radar").textContent = `Radar nowcast around ${STATE.siteName || "the house"}, next 3½ hours`;
@@ -1233,7 +1317,10 @@ function radarFrame(i) {
   const r = RADAR.data; if (!r || !r.frames) return;
   RADAR.i = i; $("#radar-pos").value = i;
   const cv = $("#radar"), st = r.frames[i];
-  const v = radarView(r, cv.parentElement.clientWidth || 400), dpr = window.devicePixelRatio || 1;
+  let v = radarView(r, cv.parentElement.clientWidth || 400);
+  const capH = Math.round(window.innerHeight * 0.6);
+  if (window.innerWidth < 800 && v.H > capH) v = radarView(r, Math.floor(v.W * capH / v.H));
+  const dpr = window.devicePixelRatio || 1;
   cv.width = v.W * dpr; cv.height = v.H * dpr; cv.style.width = `${v.W}px`; cv.style.height = `${v.H}px`;
   const ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.drawImage(radarBase(r, v), 0, 0, v.W, v.H);
@@ -1252,6 +1339,11 @@ function radarFrame(i) {
     if (k === "house") { ctx.fillStyle = "#fff"; ctx.font = "600 12px system-ui, sans-serif"; ctx.fillText(STATE.siteName || "House", x + 8, y - 9); ctx.font = "11px system-ui, sans-serif"; }
   }
   const mins = Math.round((new Date(st.t) - new Date(r.issued_at)) / 60000);
+  const stamp = `${new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit" }).format(new Date(st.t))} ${TZA()}${st.measured ? "" : mins > 0 ? ` · in ${mins} min` : ""}`;
+  ctx.font = "600 13px system-ui, sans-serif"; ctx.textBaseline = "bottom";
+  const sw = ctx.measureText(stamp).width + 14;
+  ctx.fillStyle = "rgba(0,0,0,0.55)"; ctx.fillRect(8, v.H - 30, sw, 22);
+  ctx.fillStyle = "#fff"; ctx.fillText(stamp, 15, v.H - 12);
   $("#radar-time").textContent = st.measured ? `${fmtHour(st.t)} ${TZA()} · measured` : `${fmtHour(st.t)} ${TZA()} · +${mins} min forecast`;
   if (r.source === "hybrid") {
     const tag = st.measured ? "MEASURED" : "FORECAST";
@@ -1283,14 +1375,19 @@ $("#radar-box").addEventListener("pointermove", (ev) => {
     `<div style="font-weight:600">${esc(fmtHour(st.t))} ${TZA()}${st.measured ? " · measured" : ""}</div>${body}`);
 });
 $("#radar-box").addEventListener("pointerleave", hideTip);
+$("#radar-box").addEventListener("click", () => { if (TOUCH) radarPlay(!RADAR.playing); });
 function drawRadarHouse(r) {
   const box = $("#radar-house"), h = r.points.house; if (!h) { box.innerHTML = ""; return; }
   const b = r.bounds;
   const a = Math.max(0, Math.min(r.shape[0] - 1, Math.round((b.lat_max - h.lat) / r.step_deg)));
   const c2 = Math.max(0, Math.min(r.shape[1] - 1, Math.round((h.lon - b.lon_min) / r.step_deg)));
   const vals = r.steps.map(s => s.prob[a][c2]);
+  const fresh = r.status === "ok";
+  $("#hero-house").classList.toggle("hidden", !fresh);
+  RADAR.house = fresh ? r.steps.map((s, i) => ({ t: s.t, p: vals[i] })) : null;
+  drawNow();
   box.innerHTML = "";
-  const W = box.clientWidth || 300, H = 160, m = { l: 36, r: 8, t: 8, b: 22 };
+  const W = box.clientWidth || 300, H = PAGE === "forecast" ? 110 : 160, m = { l: 36, r: 8, t: 8, b: 22 };
   const iw = W - m.l - m.r, ih = H - m.t - m.b, bw = iw / vals.length;
   const Y = (v) => m.t + ih - v * ih;
   const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": "Chance of rain at the house by 10 minutes" }, box);
@@ -1299,7 +1396,7 @@ function drawRadarHouse(r) {
   for (const v of [0, 0.5, 1]) el("text", { x: m.l - 6, y: Y(v) + 4, "text-anchor": "end" }, svg).textContent = `${v * 100}%`;
   vals.forEach((v, i) => {
     if (v > 0) el("path", { d: roundTopBar(m.l + i * bw + 1, Math.max(1, bw - 2), Y(v), Y(0)), fill: "var(--s1)" }, svg);
-    if (i % 6 === 5) el("text", { x: m.l + (i + 0.5) * bw, y: H - 6, "text-anchor": "middle" }, svg).textContent = `+${(i + 1) * 10}′`;
+    if (i % 6 === 5) el("text", { x: m.l + (i + 0.5) * bw, y: H - 6, "text-anchor": "middle" }, svg).textContent = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit" }).format(new Date(r.steps[i].t));
   });
   el("line", { class: "baseline", x1: m.l, x2: W - m.r, y1: Y(0), y2: Y(0) }, svg);
   const hit = el("rect", { x: m.l, y: 0, width: iw, height: H, fill: "transparent" }, svg);
@@ -1365,7 +1462,7 @@ function wrfBase(w, v) {
   const dpr = window.devicePixelRatio || 1;
   const cv = document.createElement("canvas"); cv.width = v.W * dpr; cv.height = v.H * dpr;
   const ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const sea = ctx.createLinearGradient(0, 0, 0, v.H); sea.addColorStop(0, "#121211"); sea.addColorStop(1, "#171716");
+  const sea = ctx.createLinearGradient(0, 0, 0, v.H); sea.addColorStop(0, "#0d2436"); sea.addColorStop(1, "#103049");
   ctx.fillStyle = sea; ctx.fillRect(0, 0, v.W, v.H);
   // The model's 1 km heights, interpolated to the screen's pixels so the hills
   // are smooth, not squares. With the real coastline they are clipped to it
@@ -1416,6 +1513,7 @@ function wrfLayer(w, F) {
 function drawWrf(w) {
   const card = $("#wrf-card");
   if (!w || !w.enabled || !w.steps || !w.steps.length) { card.classList.add("hidden"); return; }
+  $("#nav-1km").classList.remove("hidden");
   WRF.data = w; WRF.frames = wrfDecode(w); WRF.agree = wrfAgreeDecode(w); WRF.base = null;
   card.classList.remove("hidden");
   const L = w.lagged || {}, both = (L.members || []).some(x => x > 1);
@@ -1644,6 +1742,14 @@ function drawNow() {
     if (sOk && S.raining_now) head = "Raining now";
     else if (sOk && S.alert) head = S.minutes_until != null && S.minutes_until >= 1 ? `Rain expected in about ${Math.round(S.minutes_until)} minutes` : "Rain expected within 10 minutes";
   }
+  // Next shower at the house, from the 10-minute chances under the map.
+  const hs = RADAR.house, rainingNow = S && sOk && S.raining_now;
+  if (hs && hs.length && !rainingNow) {
+    const k = hs.findIndex(x => x.p >= 0.5), k3 = hs.findIndex(x => x.p >= 0.3);
+    const at = (x) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit" }).format(new Date(new Date(x.t).getTime() - 10 * 60000));
+    const when = k >= 0 ? `Next shower likely from about ${at(hs[k])}.` : k3 >= 0 ? `A shower is possible from about ${at(hs[k3])}.` : "";
+    if (when) sub = `${when} ${sub}`.trim();
+  }
   $("#now-head").textContent = head; $("#now-sub").textContent = sub;
   const raining = !!(S && sOk && S.raining_now), alert = !!(S && sOk && S.alert);
   let kind = "unknown";
@@ -1694,8 +1800,8 @@ function drawSoonHead() {
     const m = L.motion || {};
     h = m.reliable !== false && m.speed_kmh ? `Rain nearby, moving from the ${(COMPASS_WORD[compass(m.from_deg)] || compass(m.from_deg))} at about ${speed(m.speed_kmh)}` : "Rain nearby";
   }
-  if (L) sub = radar ? "Measured rain from weather radar, the last 2 hours. The chances in the banner above come from moving this forward."
-    : "Synthetic radar: the forecast for the next 3½ hours drawn as a map. Satellite: the cloud tops of the last 2 hours, which the forecast starts from.";
+  if (L) sub = PAGE === "lab" ? "How the live forecast for the next few hours is made, and how it has done."
+    : radar ? "Radar of the last 2 hours, carried forward along the rain's motion." : "The next 3½ hours as a map, from satellite, radar and nearby stations.";
   $("#st-soon-h").textContent = h; $("#st-soon-sub").textContent = sub;
 }
 function drawDaysHead() {
@@ -1718,10 +1824,11 @@ function drawDaysHead() {
     : "The models broadly agree.";
 }
 function drawDayStrip(fc, ops) {
-  const days = fc.days.filter(d => ops(d).some(v => v != null)).slice(0, 6);
+  const days = fc.days.filter(d => ops(d).some(v => v != null)).slice(0, 5);
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(new Date());
   const rows = days.map(d => { const v = ops(d).filter(x => x != null); return { d, mm: median(v), lo: Math.min(...v), hi: Math.max(...v) }; });
-  const top = Math.max(5, ...rows.map(r => r.mm || 0));
+  const top = Math.max(5, ...rows.map(r => r.hi || 0));
+  $("#days-strip").style.gridTemplateColumns = `repeat(${Math.max(3, rows.length)}, minmax(0, 1fr))`;
   $("#days-strip").innerHTML = rows.map(({ d, mm, lo, hi }) => {
     const iso = d.date + "T16:00:00Z", kind = dayKind(mm), isToday = d.date === today;
     const name = isToday ? "Today" : new Intl.DateTimeFormat("en-GB", { timeZone: TZ, weekday: "short" }).format(new Date(iso));
@@ -1731,7 +1838,7 @@ function drawDayStrip(fc, ops) {
       ${wxSvg(kind, false)}<div class="dword">${esc(WX[kind])}</div>
       <div class="dmm">${esc(mm != null && mm < 0.2 ? `0 ${rU()}` : rainWords(mm))}</div>
       <div class="drange" title="Range across the models">${hi - lo >= 0.2 ? `models ${rnum(lo, lo < 10 ? 1 : 0)}–${rain(hi, hi < 10 ? 1 : 0)}` : "models agree"}</div>
-      <div class="dbar" aria-hidden="true"><i style="width:${Math.min(100, 100 * (mm || 0) / top).toFixed(0)}%"></i></div></div>`;
+      <div class="drng" aria-hidden="true"><i style="left:${(100 * lo / top).toFixed(1)}%;width:${(100 * (hi - lo) / top).toFixed(1)}%"></i><b style="left:${(100 * (mm || 0) / top).toFixed(1)}%"></b></div></div>`;
   }).join("");
 }
 function drawClimHead(c) {
@@ -1758,14 +1865,16 @@ function drawAccHead() {
     const best = rows.filter(r => r.n >= MIN_CASES).reduce((a, b) => ((b.bss_vs_climatology ?? -9) > (a.bss_vs_climatology ?? -9) ? b : a));
     const beats = (best.bss_vs_climatology ?? -1) > 0 && best.csi > (best.persistence_csi ?? 1);
     const name = modelName(best.forecast.replace(/^(open-meteo|meteo-france) /, ""));
-    h = beats ? `${name} has been the most useful a day ahead` : "No model has beaten simple rules of thumb yet";
+    h = beats ? `${name} has called rain or no rain best a day ahead` : "No model has beaten simple rules of thumb yet at calling rain days";
   }
   $("#st-acc-h").textContent = h;
 }
 function drawSysHead(s) {
   if (!s) return;
   const bad = Object.entries(s.health.checks || {}).filter(([, v]) => v && v.ok === false).map(([k]) => ({ database: "the database", forecasts: "the model forecasts", ha_ingest: "the Home Assistant feed", nowcast: "the live forecast" }[k] || k));
-  $("#st-sys-h").textContent = bad.length ? `Needs attention: ${bad.join(", ")}` : "Everything is running normally";
+  const st = STATE.stations || [], off = st.filter(x => x.status === "frozen").length, flag = st.filter(x => x.status === "warning").length;
+  const stn = [off ? `${off} station${off > 1 ? "s" : ""} not reporting` : "", flag ? `${flag} station${flag > 1 ? "s" : ""} with flagged data` : ""].filter(Boolean).join(", ");
+  $("#st-sys-h").textContent = bad.length ? `Needs attention: ${bad.join(", ")}${stn ? `; ${stn}` : ""}` : stn ? `Running normally; ${stn}` : "Everything is running normally";
 }
 document.querySelectorAll("details.more").forEach(d => d.addEventListener("toggle", () => { if (d.open) redraw(); }));
 
@@ -2197,14 +2306,14 @@ function drawSummary(s) {
   document.title = s.title || "Nevis forecast";
   const nav = $("#site-links");
   if (nav) nav.innerHTML = (s.links || []).map(l => `<a href="${esc(l.url)}">${icon("pin")}${esc(l.name)}</a>`).join(" ");
-  document.title = `${s.title || "Nevis forecast"} · ${s.site.name}`;
+  document.title = `${PAGE === "lab" ? "Lab · " : ""}${s.title || "Nevis forecast"} · ${s.site.name}`;
   $("#phase").textContent = `Project phase ${s.phase}.`;
   const banners = [];
   if (document.body.dataset.demo) banners.push("<strong>Demo data.</strong> Everything on this page is synthetic, for developing the page. None of it is a real forecast or observation.");
   const stn = s.rain_source.station;
   const stnText = stn ? `<a href="${esc(stn.url)}" rel="noopener" target="_blank">${esc(stn.name)} ${icon("external")}</a>` : esc(s.rain_source.entity_id || "");
   STATE.stationHtml = stn ? stnText : "";
-  if (s.rain_source.interim_station) banners.push(`<strong>Observations come from a nearby weather station</strong>${stnText ? ` (${stnText})` : ""}, not the house. Scores here mean "rain near ${esc(s.site.name)}" until a gauge at the house is paired.`);
+  if (s.rain_source.interim_station && PAGE === "lab") banners.push(`<strong>Observations come from a nearby weather station</strong>${stnText ? ` (${stnText})` : ""}, not the house. Scores here mean "rain near ${esc(s.site.name)}" until a gauge at the house is paired.`);
   const st = (s.jobs || {}).settings;
   if (st && st.ok === false) banners.push(`<strong>Settings file is out of date.</strong> ${esc(st.detail || "Some features are switched off until settings.yaml is updated.")}`);
   $("#banners").innerHTML = banners.map(b => `<div class="banner">${icon(b.startsWith("<strong>Settings") ? "alert" : "info")}<div>${b}</div></div>`).join("");
@@ -2251,12 +2360,17 @@ function redraw() {
 }
 async function load() {
   try {
-    const [s, fc, rc, nc] = await Promise.all([getJSON("/api/summary"), getJSON("/api/forecast"), getJSON("/api/recent"), getJSON("/api/nowcast")]);
+    const lab = PAGE === "lab";
+    const [s, fc, rc, nc] = await Promise.all([getJSON("/api/summary"), getJSON("/api/forecast"), lab ? getJSON("/api/recent") : null, getJSON("/api/nowcast")]);
     STATE.summary = s; drawSummary(s); LAST = { fc, rc, nc }; redraw();
-    if (nc.enabled) getJSON("/api/satellite").then(drawSatellite).catch(() => {});
+    if (!lab) {
+      if (nc.enabled) getJSON("/api/satellite").then(drawSatellite).catch(() => {});
+      if (nc.enabled) Promise.all([RADAR.geo ? RADAR.geo : getJSON("/api/geo").catch(() => null), getJSON("/api/radar")]).then(([g, r]) => { RADAR.geo = g; drawRadar(r); }).catch(e => { $("#radar-status").innerHTML = `<span class="muted">Synthetic radar unavailable: ${esc(e.message)}</span>`; });
+      else { $("#radar-card").classList.add("hidden"); applyView(); }
+      if (nc.enabled) getJSON("/api/soon").then(x => { drawSoon(x); drawNow(); }).catch(() => {});
+      return;
+    }
     if (nc.enabled) getJSON("/api/calibration").then(drawCalibration).catch(() => {});
-    if (nc.enabled) Promise.all([RADAR.geo ? RADAR.geo : getJSON("/api/geo").catch(() => null), getJSON("/api/radar")]).then(([g, r]) => { RADAR.geo = g; drawRadar(r); }).catch(e => { $("#radar-status").innerHTML = `<span class="muted">Synthetic radar unavailable: ${esc(e.message)}</span>`; });
-    else { $("#radar-card").classList.add("hidden"); applyView(); }
     if (nc.enabled) getJSON("/api/soon").then(x => { drawSoon(x); drawNow(); }).catch(() => {});
     // Trial 1 km model: needs the coastline from /api/geo for its outline.
     Promise.all([RADAR.geo ? RADAR.geo : getJSON("/api/geo").catch(() => null), getJSON("/api/wrf")]).then(([g, w]) => { if (g) RADAR.geo = g; drawWrf(w); }).catch(() => $("#wrf-card").classList.add("hidden"));
@@ -2275,6 +2389,7 @@ const QC_NAMES = { stuck: "stuck sensor", range: "impossible value", lone_wet: "
   missed: "missed rain others caught", ratio: "week's total far off the others" };
 function drawStations(d) {
   const st = (d && d.stations) || [];
+  STATE.stations = st; drawSysHead(STATE.summary);
   if (!st.length) { $("#stations-card").classList.add("hidden"); return; }
   $("#stations-card").classList.remove("hidden");
   $("#station-tiles").innerHTML = st.map(x => {
@@ -2291,10 +2406,14 @@ function drawStations(d) {
       <div class="value">${r.mm == null ? "—" : esc(rain(r.mm, 1))}</div>${badge}<div class="detail">${esc(detail)}</div></div>`;
   }).join("");
 }
+function reportName(n) {
+  const m = /(\d{4})(\d{2})(\d{2})/.exec(n);
+  return m ? `Week to ${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : n.replace("verify_", "").replace(".html", "");
+}
 async function reportsList() {
   const list = await getJSON("/api/reports").catch(() => []);
   $("#reports").innerHTML = list.length
-    ? `<ul style="margin:6px 0 0;padding-left:18px">${list.filter(r => r.name.endsWith(".html")).slice(0, 12).map(r => `<li><a href="${esc(r.url)}">${esc(r.name.replace("verify_", "").replace(".html", ""))}</a></li>`).join("")}</ul>`
+    ? `<ul style="margin:6px 0 0;padding-left:18px">${list.filter(r => r.name.endsWith(".html")).slice(0, 12).map(r => `<li><a href="${esc(r.url)}">${esc(reportName(r.name))}</a></li>`).join("")}</ul>`
     : '<p class="muted" style="margin:6px 0 0">None yet. The first one is written on Monday at 06:00 UTC.</p>';
 }
 document.querySelectorAll("[data-view]").forEach(b => b.addEventListener("click", () => {

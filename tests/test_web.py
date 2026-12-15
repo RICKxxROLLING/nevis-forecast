@@ -257,3 +257,11 @@ def test_the_page_shows_the_nowcast_home_assistant_gets(demo_db, tmp_path):
     L = c.get("/api/nowcast").json()["latest"]
     assert L["published"] == "radar"
     assert all(w["prob"] == 0 and w["calibrated"] is False for w in L["windows"]["house"])
+
+
+def test_forecast_and_lab_are_one_page_file(client):
+    """/ is the forecast and /lab the scores and workings: the same file, told apart by data-page."""
+    f, lab = client.get("/"), client.get("/lab")
+    assert f.status_code == lab.status_code == 200
+    assert '<body data-page="forecast"' in f.text and '<body data-page="lab"' in lab.text
+    assert 'href="/lab"' in f.text and 'id="rank-card"' in lab.text

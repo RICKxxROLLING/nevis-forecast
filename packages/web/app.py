@@ -58,9 +58,17 @@ def create_app(settings: Settings, db, *, status_path: Path | None = None,
             resp.headers["X-Robots-Tag"] = "noindex, nofollow"
         return resp
 
+    # One page file, two pages: the forecast, and the Lab (scores and workings).
+    forecast_html = index_html.replace("<body", '<body data-page="forecast"', 1)
+    lab_html = index_html.replace("<body", '<body data-page="lab"', 1)
+
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     def index():
-        return HTMLResponse(index_html, headers={"Cache-Control": "no-cache"})
+        return HTMLResponse(forecast_html, headers={"Cache-Control": "no-cache"})
+
+    @app.get("/lab", response_class=HTMLResponse, include_in_schema=False)
+    def lab_page():
+        return HTMLResponse(lab_html, headers={"Cache-Control": "no-cache"})
 
     @app.get("/1km", response_class=HTMLResponse, include_in_schema=False)
     def onekm_page():
