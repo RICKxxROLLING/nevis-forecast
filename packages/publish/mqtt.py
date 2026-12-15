@@ -79,6 +79,9 @@ ENTITIES = (
     Entity("sensor", "minutes_until_rain", "Minutes until rain", "minutes_until_rain", ("soon",), "min", None,
            "measurement", "mdi:timer-outline", precision=0, topic="soon"),
     Entity("sensor", "forecast_rain_24h", "Forecast rain next 24 h", "forecast_rain_24h", ("models",), "mm", None, "measurement", "mdi:weather-pouring", precision=1),
+    # Local calendar days, the same model median as the site's day cards.
+    Entity("sensor", "rain_today", "Forecast rain rest of today", "rain_today", ("days",), "mm", None, "measurement", "mdi:calendar-today", precision=1),
+    Entity("sensor", "rain_tomorrow", "Forecast rain tomorrow", "rain_tomorrow", ("days",), "mm", None, "measurement", "mdi:calendar-arrow-right", precision=1),
     Entity("sensor", "nowcast_age", "Nowcast age", "nowcast_age", (), "min", "duration", "measurement", "mdi:timer-sand", True, precision=0),
     Entity("sensor", "catchment_ratio", "Catchment ratio", "catchment_ratio", ("catch",), "gal/in", None, "measurement", "mdi:home-roof", True, precision=0),
     # running | stale | error | starting. Only the last will takes it away.
@@ -110,8 +113,37 @@ def nowcast_source(res: NowcastResult | None, settings: Settings) -> str:
     return s
 
 
+def daily_rain(vals, now: datetime, tz: str, n_days: int = 5) -> list[dict]:
+    """Per-local-day model rain from hourly rows (run_id, valid_time, value):
+    the median, lowest and highest model total for the rest of today and the
+    next days. A run missing any hour of a day gets no total for it, as on
+    the site's day cards."""
+    import pandas as pd
+
+    now_ts = pd.Timestamp(now)
+    v = vals[vals["valid_time"] > now_ts].copy()
+    if v.empty:
+        return []
+    v["day"] = pd.DatetimeIndex(v["valid_time"]).tz_convert(tz).date
+    today = now_ts.tz_convert(tz).date()
+    out = []
+    for day, g in v.groupby("day"):
+        # Hourly valid times of that local day still to come (00:00..23:00,
+        # grouped by date as the site does).
+        first = max(pd.Timestamp(day).tz_localize(tz), now_ts.floor("h") + pd.Timedelta(hours=1))
+        last = (pd.Timestamp(day) + pd.Timedelta(hours=23)).tz_localize(tz)
+        need = int((last - first) / pd.Timedelta(hours=1)) + 1
+        tot = g.groupby("run_id")["value"].agg(lambda x: x.sum() if x.notna().sum() >= need else float("nan")).dropna()
+        if not len(tot):
+            continue
+        out.append({"date": str(day), "rest_of_day": day == today, "median_mm": round(float(tot.median()), 1),
+                    "min_mm": round(float(tot.min()), 1), "max_mm": round(float(tot.max()), 1), "models": int(len(tot))})
+    return out[:n_days]
+
+
 def build_state(res: NowcastResult | None, settings: Settings, catch_gal_per_in: float | None,
-                forecast_24h: dict | None, now: datetime | None = None, skill: dict | None = None) -> dict:
+                forecast_24h: dict | None, now: datetime | None = None, skill: dict | None = None,
+                days: list[dict] | None = None) -> dict:
     """The JSON published on nevis/state, plus which layers are online."""
     now = now or utcnow()
     if catch_gal_per_in is not None and not (CATCH_RANGE[0] <= catch_gal_per_in <= CATCH_RANGE[1]):
@@ -149,6 +181,18 @@ def build_state(res: NowcastResult | None, settings: Settings, catch_gal_per_in:
         # No bias correction exists yet (Phase 2): the 24 h figure is the raw
         # model consensus.
         st["forecast_24h_mode"] = forecast_24h.get("mode", "pass_through")
+    days_ok = False
+    if days:
+        from datetime import timedelta
+        from zoneinfo import ZoneInfo
+
+        today = now.astimezone(ZoneInfo(settings.site.timezone)).date()
+        by = {d["date"]: d for d in days}
+        t, tm = by.get(str(today)), by.get(str(today + timedelta(days=1)))
+        # Late in the evening there may be no hour of today left to forecast.
+        st["rain_today"] = t["median_mm"] if t else None
+        st["rain_tomorrow"] = tm["median_mm"] if tm else None
+        days_ok = tm is not None
     if skill is not None:
         st["nowcast_skill"] = round(100 * skill["bss"])
     attrs = {
@@ -167,6 +211,9 @@ def build_state(res: NowcastResult | None, settings: Settings, catch_gal_per_in:
                                if forecast_24h and forecast_24h.get("mode") == "corrected"
                                else "raw multi-model median, NOT corrected (Phase 2 MOS still learning)")),
         "chance_24h": (forecast_24h or {}).get("probs"),
+        # Raw model output by local day (median and the models' range), for
+        # dashboards; uncorrected, like the site's day cards.
+        "daily_rain": days or [],
         "nowcast_skill": (f"Brier skill vs persistence, 1 h, last {skill['days']} days: {skill['n']} hours "
                           f"({skill['n_wet']} rainy) at {skill['gauge']}") if skill else
                          "not enough scored hours yet",
@@ -185,7 +232,7 @@ def build_state(res: NowcastResult | None, settings: Settings, catch_gal_per_in:
         attrs["steering"] = (f"from {steer['from_deg']}° at {steer['speed_kmh']} km/h ({steer['source']})"
                              if steer else None)
     layers = {"nowcast": nowcast_ok, "catch": catch_gal_per_in is not None, "models": forecast_24h is not None,
-              "skill": skill is not None}
+              "skill": skill is not None, "days": days_ok}
     return {"state": st, "attributes": attrs, "layers": layers}
 
 
@@ -318,7 +365,8 @@ class MqttPublisher:
         ex = self.extras()
         catch, fc24 = ex[0], ex[1]
         skill = ex[2] if len(ex) > 2 else None
-        payload = build_state(res, self.s, catch, fc24, skill=skill)
+        days = ex[3] if len(ex) > 3 else None
+        payload = build_state(res, self.s, catch, fc24, skill=skill, days=days)
         self._frame_time = res.frame_time if res is not None else None
         self._last_payload = payload
         self._send(payload)
@@ -366,8 +414,8 @@ class MqttPublisher:
 
 
 def extras_from_db(settings: Settings, db):
-    """Catchment ratio, the raw 24 h multi-model median and the 1 h nowcast
-    skill (recomputed at most hourly), for publishing."""
+    """Catchment ratio, the raw 24 h multi-model median, the 1 h nowcast
+    skill (recomputed at most hourly) and rain by local day, for publishing."""
     import time
 
     import numpy as np
@@ -383,12 +431,17 @@ def extras_from_db(settings: Settings, db):
         except Exception as e:
             log.warning("catchment lookup failed: %s", e)
         fc = None
+        days = None
         try:
             now = utcnow()
             runs = [r for r in db.latest_runs(settings.forecast_models())
                     if (now - r["fetched_at"]).total_seconds() < settings.web.forecast_max_age_minutes * 60]
             if runs:
                 vals = db.run_values([r["run_id"] for r in runs], ["precipitation"])
+                try:
+                    days = daily_rain(vals, now, settings.site.timezone)
+                except Exception as e:
+                    log.warning("daily rain failed: %s", e)
                 vals = vals[(vals["valid_time"] > now) & (vals["valid_time"] <= now + np.timedelta64(24, "h"))]
                 # Only runs covering all 24 hours: a partial sum reads as drier.
                 totals = vals.groupby("run_id")["value"].sum(min_count=24).dropna()
@@ -414,6 +467,6 @@ def extras_from_db(settings: Settings, db):
                 log.warning("nowcast skill failed: %s", e)
                 cache["skill"] = None
             cache["at"] = time.monotonic()
-        return catch, fc, cache["skill"]
+        return catch, fc, cache["skill"], days
 
     return get

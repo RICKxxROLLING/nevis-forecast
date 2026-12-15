@@ -150,3 +150,41 @@ def test_readings_in_inches_are_converted_on_the_way_in():
     assert to_canonical("rain", "in", 0.031496062992126) == pytest.approx(0.8)
     with pytest.raises(Exception):
         to_canonical("rain", None, 1.0)          # an unknown unit is refused, never assumed mm
+
+
+def hourly(runs: dict[str, float], start, hours: int, missing: dict | None = None) -> pd.DataFrame:
+    """mm per hour by run, hour-ending valid times from `start`."""
+    rows = []
+    for rid, mm in runs.items():
+        for k in range(1, hours + 1):
+            t = pd.Timestamp(start) + pd.Timedelta(hours=k)
+            if missing and rid in missing and k in missing[rid]:
+                continue
+            rows.append({"run_id": rid, "valid_time": t, "value": mm})
+    return pd.DataFrame(rows)
+
+
+def test_rain_by_local_day_matches_the_day_cards():
+    from nevis_forecast.publish.mqtt import daily_rain
+
+    # 12:00 UTC is 08:00 in Nevis (UTC-4): 15 hours of today still to come.
+    vals = hourly({"a": 0.1, "b": 0.3, "c": 0.2}, NOW, 72, missing={"c": {30}})
+    days = daily_rain(vals, NOW, "America/St_Kitts")
+    today, tomorrow = days[0], days[1]
+    assert today["date"] == "2027-03-01" and today["rest_of_day"] and today["models"] == 3
+    assert today["median_mm"] == pytest.approx(0.2 * 15, abs=0.05)
+    # Run c misses an hour of tomorrow: no total for it, not a drier one.
+    assert tomorrow["models"] == 2 and tomorrow["min_mm"] == pytest.approx(2.4) and tomorrow["max_mm"] == pytest.approx(7.2)
+    assert all(d["models"] for d in days) and len(days) <= 5
+
+
+def test_today_and_tomorrow_reach_home_assistant():
+    days = [{"date": "2027-03-01", "median_mm": 3.0}, {"date": "2027-03-02", "median_mm": 4.4}]
+    p = build_state(result(), S, None, None, NOW, days=days)
+    assert p["state"]["rain_today"] == 3.0 and p["state"]["rain_tomorrow"] == 4.4 and p["layers"]["days"]
+    assert p["attributes"]["daily_rain"] == days
+    q = build_state(result(), S, None, None, NOW)
+    assert "rain_tomorrow" not in q["state"] and not q["layers"]["days"]
+    ids = {c["default_entity_id"]: c for c in discovery_payloads(S).values()}
+    assert ids["sensor.nevis_rain_tomorrow"]["unit_of_measurement"] == "mm"
+    assert {"topic": "nevis/days/availability"} in ids["sensor.nevis_rain_tomorrow"]["availability"]
