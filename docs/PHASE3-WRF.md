@@ -267,6 +267,30 @@ The nightly run also keeps its GFS boundary files in
 `~/nevis-wrf/gfs-archive` (120 days, ~60 MB a night), so any past night can
 be re-run.
 
+## Too wet after the switch (checked 2026-12-15)
+
+The auto-pick put B on the nightly from the 9 Dec run and H from 12 Dec.
+Day-ahead at the house gauge (12 UTC issue), 5–14 Dec: gauge 15.8 mm,
+PEAK 69.0 mm (12.2 on dry 9 Dec under B, 27.9 on 13 Dec under H against
+1.3), Météo-France 11.1, ECMWF 15.2. The gate's bias ratio for PEAK went from
+0.44 (4 Dec) to 2.4. On the wet 4–6 Dec side nights H made 2.89x the radar
+over Guadeloupe (control 0.49) and 2.03x the Nevis gauges: B's
+Grell–Freitas is the likely cause (B alone 0.98, H 1.33 on 1–2 Dec).
+
+- The 15 Dec run fell back to config/wrf.yaml by accident: the site still
+  had the pre-#24 scoring at 04:15 UTC, so the side nights sat in the
+  control row and no experiment's hours matched it.
+- The auto-pick now also checks a side test with exactly the same physics
+  (same keys bar `about`, `cycles`, `hours`, `needs`): once scored, its rain
+  over the radar must also be within 0.6–1.5. That blocks H (2.89). It
+  picks B for the 16 Dec run (Riley's call, 2026-12-15).
+- B_wet_nights (B on 4–6 Dec) runs first, so a too-wet B is dropped by the
+  same rule; then C_wet_nights (C alone), the likely next physics; then
+  the rest of J_wet_nights.
+- C is held back by the gauge rule (7.3 mm at the Nevis gauges on 1–2 Dec
+  against the nightly's 12.5); that rests on 9 wet hours, none caught by
+  any test.
+
 ## Terrain on the 1 km grid (investigated 2026-12-07)
 
 The 1 km grid has Nevis at 597 m and St Kitts at 781 m (real 985 and
