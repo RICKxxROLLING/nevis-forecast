@@ -62,6 +62,7 @@ class Soon:
     window_minutes: int = 10
     layers: dict = field(default_factory=dict)
     detail: str = ""
+    record: dict | None = None      # verify(): how the alerts have done lately
 
     @property
     def available(self) -> bool:
@@ -160,6 +161,17 @@ class SoonJob:
         self.alert_on = False
         self.on_since: datetime | None = None
         self.last: Soon | None = None
+        self._record: tuple[datetime, dict] | None = None
+
+    def _track_record(self, now: datetime) -> dict | None:
+        """verify() at most once an hour: it reads 30 days of checks and gauge."""
+        if self._record is None or now - self._record[0] >= timedelta(hours=1):
+            try:
+                self._record = (now, verify(self.s, self.db, now))
+            except Exception as e:
+                log.warning("rain-soon record failed: %s", e)
+                self._record = (now, self._record[1] if self._record else None)
+        return self._record[1]
 
     # newest radar frame, at most one read per new frame
     def _radar_frame(self, now: datetime) -> tuple[datetime, np.ndarray] | None:
@@ -373,6 +385,7 @@ class SoonJob:
             log.exception("rain-soon check failed")
             r = Soon(now, "unavailable", window_minutes=self.p.window_minutes, detail=str(e))
         self._update_alert(r)
+        r.record = self._track_record(now)
         self.last = r
         if hasattr(self.db, "insert_soon"):
             try:

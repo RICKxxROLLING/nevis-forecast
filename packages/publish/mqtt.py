@@ -189,6 +189,17 @@ def build_state(res: NowcastResult | None, settings: Settings, catch_gal_per_in:
     return {"state": st, "attributes": attrs, "layers": layers}
 
 
+def soon_skill(rec: dict | None) -> str:
+    """The alert's track record in words, as the page gives it."""
+    if not rec or not rec.get("alerts") and not rec.get("rain_starts"):
+        return "unverified: not enough alert history yet"
+    a, hit = rec.get("alerts") or 0, rec.get("alerts_followed_by_rain") or 0
+    n, w = rec.get("rain_starts") or 0, rec.get("rain_starts_warned") or 0
+    lead = rec.get("median_lead_min")
+    return (f"last {rec.get('days', 30)} days: {hit} of {a} alerts followed by rain; "
+            f"{w} of {n} rain starts warned" + (f", typically {round(lead)} min ahead" if lead is not None else ""))
+
+
 def soon_state(r, now: datetime | None = None) -> dict:
     """State, attributes and availability for the rain-soon entities.
     minutes_until_rain is null (HA: unknown) when rain within the horizon is
@@ -211,7 +222,7 @@ def soon_state(r, now: datetime | None = None) -> dict:
         "sources": {k: v.get("status", "ok") if isinstance(v, dict) and "status" in v else "ok" for k, v in ly.items()},
         "chance_by_source": {k: round(100 * v["prob"]) for k, v in ly.items() if isinstance(v, dict) and v.get("prob") is not None},
         "motion": (ly.get("radar") or {}).get("motion") or (ly.get("stations") or {}).get("steering"),
-        "skill": "unverified: the page counts alerts followed by rain once there is history",
+        "skill": soon_skill(getattr(r, "record", None) if r is not None else None),
     }
     return {"state": st, "attributes": attrs, "layers": {"soon": ok}}
 

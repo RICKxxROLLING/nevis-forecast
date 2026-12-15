@@ -251,3 +251,15 @@ def test_model_gate_can_be_turned_off(tmp_path):
     job = nevis_job(tmp_path, wet, [[0, 0, 0]] * 10)
     job.p = job.p.model_copy(update={"model_needs_evidence": False})
     assert job.assess(NOW).prob >= 0.6
+
+
+def test_the_alert_record_reaches_home_assistant():
+    from nevis_forecast.publish.mqtt import soon_skill
+
+    assert soon_skill(None).startswith("unverified")
+    rec = {"days": 30, "alerts": 86, "alerts_followed_by_rain": 17, "rain_starts": 45,
+           "rain_starts_warned": 20, "median_lead_min": 6.5}
+    assert soon_skill(rec) == ("last 30 days: 17 of 86 alerts followed by rain; "
+                               "20 of 45 rain starts warned, typically 6 min ahead")
+    r = im.Soon(NOW, "ok", prob=0.1, alert=False, record=rec)
+    assert soon_state(r, NOW)["attributes"]["skill"].startswith("last 30 days: 17 of 86")
