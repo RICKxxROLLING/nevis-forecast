@@ -13,6 +13,9 @@ Before each nightly run this picks the experiment to adopt, if any:
     (no trading a dry bias for a wet one);
   - at the Nevis gauges it keeps at least `min_gauge_share` of the nightly's
     rain (the forecast is for Nevis; Guadeloupe is where the radar is good);
+  - a side test with the same physics on other nights (its own `cycles:`),
+    once scored, also keeps its rain over the radar in that range (H rained
+    1.3x the radar on the screen's two nights but 2.9x on wet 4-6 Dec);
   - it costs at most `max_cost_factor` times the screen's expected hours,
     needs no other parent model, and has not failed a nightly run;
 
@@ -87,6 +90,8 @@ def choose(screen: dict | None, spec: dict, rule: Promote, failed: set[str] = fr
             why = f"rain {g.get('rain_ratio')} of the radar, outside {rule.rain_ratio_min:g}–{rule.rain_ratio_max:g}"
         elif gauge0 and ((r.get("nevis_gauges") or {}).get("model_mm") or 0) < rule.min_gauge_share * gauge0:
             why = f"under {rule.min_gauge_share:.0%} of the nightly's rain at the Nevis gauges"
+        elif side := _side_nights_fail(e, spec, rows, rule):
+            why = side
         else:
             why = None
             if best is None or s > best[1]:
@@ -160,3 +165,23 @@ def nightly_config(cfg: WrfConfig, spec: dict | None = None, get=None) -> tuple[
         return cfg, None
     print(f"physics: {name} (promoted from the screen: {st['why'].get(name, '')})")
     return wx.adopt(cfg, spec, name), name
+
+
+_NOT_PHYSICS = {"about", "cycles", "hours", "needs"}
+
+
+def _physics(e: dict) -> dict:
+    return {k: v for k, v in (e or {}).items() if k not in _NOT_PHYSICS}
+
+
+def _side_nights_fail(e: dict, spec: dict, rows: dict, rule: Promote) -> str | None:
+    """The reason a side test of the same physics rules this one out, or None."""
+    mine = _physics(e)
+    for name, other in spec.get("experiments", {}).items():
+        if not other.get("cycles") or _physics(other) != mine:
+            continue
+        ratio = ((rows.get(name) or {}).get("wrf_1km_gp") or {}).get("rain_ratio")
+        if ratio is not None and not rule.rain_ratio_min <= ratio <= rule.rain_ratio_max:
+            return (f"rain {ratio} of the radar on {name}'s nights, outside "
+                    f"{rule.rain_ratio_min:g}–{rule.rain_ratio_max:g}")
+    return None

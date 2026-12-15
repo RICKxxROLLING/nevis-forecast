@@ -881,7 +881,6 @@ def test_wet_soil_also_writes_netcdf3_wrfinput_whose_soil_is_on_the_time_record(
     assert r["land_points"] == 1
 
 
-
 def test_the_experiments_file_is_found_in_the_image_layout(tmp_path, monkeypatch):
     """Installed under site-packages (the image), the repo's config/ is not
     beside the package: NEVIS_CONFIG's folder (/app/config) is used."""
@@ -893,3 +892,21 @@ def test_the_experiments_file_is_found_in_the_image_layout(tmp_path, monkeypatch
     monkeypatch.setattr(wx, "__file__", str(tmp_path / "venv" / "site-packages" / "nevis_forecast" / "wrf" / "experiments.py"))
     assert wx.default_path() == tmp_path / "wrf_experiments.yaml"
     assert wx.side_cycles(wx.load()) == {"2026120400", "2026120500", "2026120600"}
+
+
+def test_a_side_test_too_wet_on_its_own_nights_blocks_the_same_physics(cfg):
+    from nevis_forecast.wrf import experiments as wx, promote
+
+    spec = wx.load()
+    rows = [dict(r) for r in SCREEN["rows"] if r["name"] != "H_gf_plus_aerosol"]
+    rows.append({"name": "H_gf_plus_aerosol", "cycles": ["2026-12-01", "2026-12-02"],
+                 "wrf_1km_gp": {"hours": 36, "rain_ratio": 1.33, "fss_11": 0.23, "fss_21": 0.277},
+                 "nevis_gauges": {"model_mm": 21.0}})
+    screen = {"rows": rows}
+    assert promote.choose(screen, spec, cfg.promote)["name"] == "H_gf_plus_aerosol"
+    # As scored 15 Dec: H's physics made 2.9x the radar on wet 4-6 Dec.
+    wet = {"name": "H_wet_nights", "cycles": ["2026-12-04", "2026-12-05", "2026-12-06"],
+           "wrf_1km_gp": {"hours": 54, "rain_ratio": 2.89, "fss_11": 0.258, "fss_21": 0.324}}
+    pick = promote.choose({"rows": rows + [wet]}, spec, cfg.promote)
+    assert pick["name"] == "B_gf_3km"
+    assert "H_wet_nights's nights" in pick["why"]["H_gf_plus_aerosol"]
