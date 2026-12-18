@@ -103,7 +103,7 @@ home_assistant:
     # total" (left Riemann, hours, 1-minute max sub-interval so steady rain
     # keeps counting), then a daily Utility meter "Tempest rain today" on it,
     # resetting at local midnight. This service only reads it.
-    - {key: rain_today,        entity_id: sensor.weather_station_tempest_rain_today, kind: daily_total, quantity: rain}
+    - {key: rain_today,        entity_id: sensor.tempest_rain_today,          kind: daily_total, quantity: rain}
     - {key: precip_type,       entity_id: sensor.weather_station_precipitation_type,    kind: event,       quantity: label}
     - {key: wind_speed,        entity_id: sensor.weather_station_wind_speed_average,    kind: instant,     quantity: speed}
     - {key: wind_direction,    entity_id: sensor.weather_station_wind_direction_average, kind: instant,    quantity: angle}
