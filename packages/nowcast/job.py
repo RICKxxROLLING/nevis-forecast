@@ -349,17 +349,22 @@ class NowcastJob:
     def _station_wind(self, now: datetime) -> list[tuple[float, float]]:
         src, specs, unit = self._units()
         out = []
-        for st in self.s.stations:
-            if not st.wind_speed_key or not st.wind_direction_key:
+        # The stations' anemometers, and the house's own (the Tempest's
+        # wind_speed / wind_direction keys) when it has one.
+        pairs = [(st.wind_speed_key, st.wind_direction_key) for st in self.s.stations]
+        if "wind_speed" in specs and "wind_direction" in specs:
+            pairs.append(("wind_speed", "wind_direction"))
+        for speed_key, dir_key in pairs:
+            if not speed_key or not dir_key:
                 continue
             latest = []
-            for k in (st.wind_speed_key, st.wind_direction_key):
+            for k in (speed_key, dir_key):
                 df = self.db.load_observations(src, k, now - timedelta(minutes=30), now)
                 df = df[df["value"].notna()] if not df.empty else df
                 latest.append(None if df.empty else float(df["value"].iloc[-1]))
-            if None in latest or st.wind_speed_key not in specs:
+            if None in latest or speed_key not in specs:
                 continue
-            kmh = units.to_canonical(specs[st.wind_speed_key].quantity, unit.get(st.wind_speed_key), latest[0]) * 3.6
+            kmh = units.to_canonical(specs[speed_key].quantity, unit.get(speed_key), latest[0]) * 3.6
             out.append((kmh, latest[1]))
         return out
 
