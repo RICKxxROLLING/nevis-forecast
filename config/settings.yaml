@@ -443,3 +443,7 @@ web:
   title: Nevis forecast
   links:
     - {name: Beach, url: "https://beach.hireclan.org"}
+  # The page's "observed rain" comes from the house Tempest (from 2026-12-18),
+  # while models are still scored at ISAINT11995 (pairing above) until the
+  # Tempest has a few weeks of history.
+  observed_rain_key: rain_rate

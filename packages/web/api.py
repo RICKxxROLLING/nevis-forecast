@@ -134,6 +134,17 @@ class WebData:
         return self.s.scoring_point() != "house"
 
     @property
+    def observed_rain_key(self) -> str:
+        """The rain the page shows as observed: web.observed_rain_key, else
+        the scored gauge's."""
+        return self.s.web.observed_rain_key or self.rain_key
+
+    @property
+    def observed_at_station(self) -> bool:
+        """True when the rain shown comes from a gauge away from the house."""
+        return any(st.rain_key == self.observed_rain_key for st in self.s.stations)
+
+    @property
     def rain_station(self) -> dict | None:
         """The away-from-house gauge that verification scores, by its public
         Weather Underground ID (names and positions are public there)."""
@@ -217,6 +228,10 @@ class WebData:
                 "entity_id": next((e.entity_id for e in self.s.home_assistant.entities if e.key == self.rain_key), None),
                 "interim_station": self.interim_station,
                 "station": self.rain_station,
+            },
+            "observed_source": {
+                "key": self.observed_rain_key,
+                "at_house": not self.observed_at_station,
             },
             "coverage": cov,
             "health": self.health(),
@@ -303,7 +318,7 @@ class WebData:
     def recent(self, days: int = 7, min_lead_h: int = 24) -> dict:
         now = utcnow()
         start = now - timedelta(days=days)
-        obs = self.db.load_obs_hourly(self.rain_key, start, now)
+        obs = self.db.load_obs_hourly(self.observed_rain_key, start, now)
         fc = self.db.dayahead_forecasts(PRECIP, start, now, min_lead_h)
         hrs = pd.date_range(pd.Timestamp(start).ceil("h"), pd.Timestamp(now).floor("h"), freq="h", tz="UTC")
         o = obs.set_index("hour_end") if not obs.empty else pd.DataFrame(columns=["value", "complete"])
@@ -327,8 +342,8 @@ class WebData:
             })
         return {
             "generated_at": now.isoformat(),
-            "rain_source": self.rain_key,
-            "interim_station": self.interim_station,
+            "rain_source": self.observed_rain_key,
+            "interim_station": self.observed_at_station,
             "min_lead_h": min_lead_h,
             "models_with_history": models,
             "trial_models": trial,
