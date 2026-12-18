@@ -52,8 +52,8 @@ def test_catchment_skips_without_house_sensors():
 
 
 def test_interim_pairing_is_the_station():
-    assert S.pairing["precipitation"] == "pws3_rain_today"
-    assert S.scoring_point() == "ISAINTGE361"
+    assert S.pairing["precipitation"] == "pws4_rain_today"
+    assert S.scoring_point() == "ISAINT11995"
 
 
 def test_cli_prints_one_line_not_traceback(monkeypatch, capsys):

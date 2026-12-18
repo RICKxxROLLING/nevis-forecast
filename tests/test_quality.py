@@ -118,7 +118,7 @@ class FakeDB:
         return self.flags
 
 
-def test_run_flags_and_the_scored_gauge_reads_them_back_as_incomplete():
+def test_run_flags_and_a_gauge_reads_them_back_as_incomplete():
     idx = hrs(72)
     v = np.zeros(72)
     v[40] = 9.0                    # Pond Hill alone, radar dry
@@ -137,5 +137,7 @@ def test_run_flags_and_the_scored_gauge_reads_them_back_as_incomplete():
     assert int(h["complete"].sum()) == 71
     hl = q.health(S, db, end)
     ge = next(s for s in hl["stations"] if s["station"] == "ISAINTGE361")
-    assert ge["scored"] and ge["flags"]["lone_wet"] == 1
+    assert ge["flags"]["lone_wet"] == 1
+    # The shipped config scores the Nevis Cottage station, not Pond Hill.
+    assert [st["station"] for st in hl["stations"] if st["scored"]] == ["ISAINT11995"]
     assert {"key": "pws3_humidity", "flags": ["stuck"]} in ge["sensors"]
