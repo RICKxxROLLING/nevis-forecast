@@ -204,6 +204,12 @@ class Ingestor:
             if tol and row.unit:
                 tol = to_canonical(row.quantity, row.unit, tol)
             hourly = hourly_rollup(obs, row.kind, hour_ends, coverage, tol)
+            # Coverage is per source, not per sensor: before a new sensor's
+            # first reading its hours are unobserved, not "covered, no rain".
+            window = hour_ends[0] - pd.Timedelta(hours=1)
+            first = self.db.first_observation(int(row.series_id)) or end
+            if first > window:
+                hourly = mask_stale(hourly, [(window.to_pydatetime(), first)])
             if stale.get(row.key):
                 hourly = mask_stale(hourly, stale[row.key])
             unit = CANONICAL.get(row.quantity, "")

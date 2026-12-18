@@ -190,6 +190,11 @@ class Database:
             cur.execute("SELECT * FROM obs_series WHERE source = %s", (source,))
             return pd.DataFrame(cur.fetchall())
 
+    def first_observation(self, series_id: int) -> datetime | None:
+        """When this series' first reading was stored; None if it has none."""
+        with self.conn() as c:
+            return c.execute("SELECT min(ts) FROM observation WHERE series_id = %s", (series_id,)).fetchone()[0]
+
     def load_observations(self, source: str, key: str, start: datetime, end: datetime) -> pd.DataFrame:
         """Rows in [start, end) plus the last row before start, so cumulative
         and instant series have a baseline at the window edge."""

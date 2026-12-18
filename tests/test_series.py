@@ -94,3 +94,50 @@ def test_mask_stale_hides_frozen_hours_and_the_catch_up_hour():
     assert out["complete"].tolist() == [True, False, False, False, True, True]
     assert out["value"].iloc[1] is None and out["value"].iloc[3] is None
     assert out["value"].iloc[0] == 0.0
+
+
+@pytest.mark.parametrize("kind,quantity,unit", [("rate", "rain_rate", "mm/h"), ("daily_total", "rain", "mm"),
+                                                ("instant", "temperature", "°C")])
+def test_rollup_hours_before_a_sensors_first_reading_are_unobserved(kind, quantity, unit):
+    """A sensor added while the service is already running: the source is
+    covered throughout, but the new gauge saw nothing before its first reading."""
+    from nevis_forecast.config import load_settings
+    from nevis_forecast.obs.ingest import Ingestor
+
+    settings = load_settings().model_copy(update={"stations": []})
+
+    class FakeDB:
+        def __init__(self, first):
+            self.first, self.rows = first, {}
+
+        def series_meta(self, source):
+            return pd.DataFrame([{"series_id": 1, "key": "new", "kind": kind, "quantity": quantity, "unit": unit}])
+
+        def coverage_intervals(self, source, start, end):
+            return [(h(-5), h(10))]
+
+        def first_observation(self, series_id):
+            return self.first
+
+        def load_observations(self, source, key, start, end):
+            rows = [] if self.first is None else [(self.first, 0.0, None)]
+            return pd.DataFrame(rows, columns=["ts", "value", "state"])
+
+        def upsert_obs_hourly(self, rows):
+            self.rows = {r[1]: (r[2], r[5]) for r in rows}
+            return len(self.rows)
+
+    db = FakeDB(h(3, 30))
+    Ingestor(settings, db, None, "", "").rollup(h(0), h(6))
+    for n in range(1, 5):                       # hour 4 holds the first reading, part-way through
+        value, complete = db.rows[h(n)]
+        assert pd.isna(value) and not complete
+    assert db.rows[h(5)] == (0.0, True) and db.rows[h(6)] == (0.0, True)
+
+    db = FakeDB(None)                           # never reported at all
+    Ingestor(settings, db, None, "", "").rollup(h(0), h(6))
+    assert all(pd.isna(v) and not c for v, c in db.rows.values())
+
+    db = FakeDB(h(-3))                          # an established sensor is untouched
+    Ingestor(settings, db, None, "", "").rollup(h(0), h(6))
+    assert all(v == (0.0, True) for v in db.rows.values())
