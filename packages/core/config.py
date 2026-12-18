@@ -218,6 +218,10 @@ class Web(BaseModel):
     # The Phase 3 "is a 1 km model needed?" tracker (a Nevis question).
     gate_tracker: bool = True
     links: list[dict[str, str]] = []
+    # The rain shown on the page as "observed" (the recent-rain chart and its
+    # label). None: the scored gauge, pairing.precipitation. Set it to the
+    # house gauge's key while scoring stays on a station with more history.
+    observed_rain_key: str | None = None
 
 
 class Station(BaseModel):
@@ -725,6 +729,8 @@ def load_settings(path: str | Path | None = None) -> Settings:
     missing = sorted(set(settings.pairing.values()) - keys)
     if missing:
         raise ValueError(f"pairing refers to unknown entity keys: {missing}")
+    if settings.web.observed_rain_key and settings.web.observed_rain_key not in keys:
+        raise ValueError(f"web.observed_rain_key refers to an unknown entity key: {settings.web.observed_rain_key}")
     names = [st.name for st in settings.stations]
     if len(set(names)) != len(names) or "house" in names:
         raise ValueError("station names must be unique and not 'house'")

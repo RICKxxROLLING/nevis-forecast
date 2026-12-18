@@ -1884,7 +1884,7 @@ function drawRecent(rc) {
   const c = $("#chart-recent");
   $("#recent-sub").innerHTML = rc.interim_station
     ? `Observed rain comes from <strong>${STATE.stationHtml || esc(rc.rain_source)}</strong>, a nearby weather station, not the house.`
-    : `Observed rain comes from <strong>${esc(rc.rain_source)}</strong>.`;
+    : `Observed rain comes from the house's own weather station.`;
   const hrs = rc.hours;
   if (!hrs.length || hrs.every(x => x.observed == null && x.observed_partial == null && x.forecast_median == null)) {
     c.innerHTML = '<div class="empty">No observations or day-ahead forecasts for this period yet.</div>'; return;
@@ -2313,7 +2313,10 @@ function drawSummary(s) {
   const stn = s.rain_source.station;
   const stnText = stn ? `<a href="${esc(stn.url)}" rel="noopener" target="_blank">${esc(stn.name)} ${icon("external")}</a>` : esc(s.rain_source.entity_id || "");
   STATE.stationHtml = stn ? stnText : "";
-  if (s.rain_source.interim_station && PAGE === "lab") banners.push(`<strong>Observations come from a nearby weather station</strong>${stnText ? ` (${stnText})` : ""}, not the house. Scores here mean "rain near ${esc(s.site.name)}" until a gauge at the house is paired.`);
+  const atHouse = s.observed_source && s.observed_source.at_house;
+  if (s.rain_source.interim_station && PAGE === "lab") banners.push(atHouse
+    ? `<strong>Rain shown here comes from the house's own weather station.</strong> Models are still scored against a nearby station${stnText ? ` (${stnText})` : ""}, which has a longer record, until the house station has a few weeks of history.`
+    : `<strong>Observations come from a nearby weather station</strong>${stnText ? ` (${stnText})` : ""}, not the house. Scores here mean "rain near ${esc(s.site.name)}" until a gauge at the house is paired.`);
   const st = (s.jobs || {}).settings;
   if (st && st.ok === false) banners.push(`<strong>Settings file is out of date.</strong> ${esc(st.detail || "Some features are switched off until settings.yaml is updated.")}`);
   $("#banners").innerHTML = banners.map(b => `<div class="banner">${icon(b.startsWith("<strong>Settings") ? "alert" : "info")}<div>${b}</div></div>`).join("");
