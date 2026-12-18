@@ -141,3 +141,36 @@ def test_rollup_hours_before_a_sensors_first_reading_are_unobserved(kind, quanti
     db = FakeDB(h(-3))                          # an established sensor is untouched
     Ingestor(settings, db, None, "", "").rollup(h(0), h(6))
     assert all(v == (0.0, True) for v in db.rows.values())
+
+
+def test_a_sensor_without_a_unit_does_not_stop_the_rollup(monkeypatch):
+    """The Tempest's lightning count has no unit. Read through pandas it came
+    back as NaN and crashed the rollup for every sensor after it."""
+    from contextlib import nullcontext
+    from unittest.mock import MagicMock
+
+    from nevis_forecast.config import load_settings
+    from nevis_forecast.db import Database
+    from nevis_forecast.obs.ingest import Ingestor
+
+    cur = MagicMock()
+    cur.fetchall.return_value = [
+        {"series_id": 1, "key": "lightning_count", "kind": "daily_total", "quantity": "count", "unit": None},
+        {"series_id": 2, "key": "gauge", "kind": "daily_total", "quantity": "rain", "unit": "in"},
+    ]
+    conn = MagicMock()
+    conn.cursor.return_value = nullcontext(cur)
+    db = Database.__new__(Database)
+    done = {}
+    monkeypatch.setattr(db, "conn", lambda: nullcontext(conn), raising=False)
+    monkeypatch.setattr(db, "coverage_intervals", lambda *a: [(h(-5), h(10))], raising=False)
+    monkeypatch.setattr(db, "first_observation", lambda sid: h(-3), raising=False)
+    monkeypatch.setattr(db, "load_observations", lambda *a: pd.DataFrame(
+        [(h(-3), 0.0, None), (h(0, 30), 1.0, None)], columns=["ts", "value", "state"]), raising=False)
+    monkeypatch.setattr(db, "upsert_obs_hourly", lambda rows: done.update({(r[0], r[1]): r[2] for r in rows}) or 1,
+                        raising=False)
+
+    assert db.series_meta("x")["unit"].tolist() == [None, "in"]
+    Ingestor(load_settings().model_copy(update={"stations": []}), db, None, "", "").rollup(h(0), h(2))
+    assert done[("lightning_count", h(1))] == 1.0
+    assert done[("gauge", h(1))] == pytest.approx(25.4)
