@@ -46,9 +46,9 @@ async def test_supervisor_survives_ha_failures(tmp_path):
     assert "401" in svc.status["jobs"]["ha_live"]["detail"]
 
 
-def test_catchment_skips_without_house_sensors():
-    # The shipped config has the cistern's caught-today total but no house rain gauge or volume yet.
-    assert set(catchment_missing_keys(S.home_assistant)) == {"rain_today", "cistern_volume"}
+def test_catchment_has_its_house_sensors():
+    # The shipped config has the Tempest's rain_today and the cistern's volume and caught-today total.
+    assert catchment_missing_keys(S.home_assistant) == []
 
 
 def test_interim_pairing_is_the_station():

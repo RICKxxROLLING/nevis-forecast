@@ -74,7 +74,8 @@ def test_summary_labels_interim_station(client):
     # The page names the scored gauge by its public ID, never an empty "()".
     st = s["rain_source"]["station"]
     assert st["name"] == S.scoring_point() and st["url"].endswith(st["name"])
-    assert s["catchment"]["available"] is False and "Tempest" in s["catchment"]["reason"]
+    # The Tempest and cistern volume are configured, so it waits for storms, not sensors.
+    assert s["catchment"]["available"] is False and "Tempest" not in s["catchment"]["reason"]
     assert 0 <= s["coverage"]["14d"] <= 1
 
 

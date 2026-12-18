@@ -85,25 +85,35 @@ home_assistant:
     - {key: pws4_wind_speed,     entity_id: sensor.isaint11995_wind_speed,           kind: instant,     quantity: speed}
     - {key: pws4_wind_direction, entity_id: sensor.isaint11995_wind_direction_degrees, kind: instant,   quantity: angle}
 
-    # Tempest at the house — uncomment once installed, confirm IDs with
-    # `nevis check-entities`, then switch `pairing` below to these keys.
-    # `sensor.tempest_rain_today` is built in Figtree HA (so it keeps working
-    # when the VPN to Beach is down): an Integral helper over the Tempest's
-    # precipitation INTENSITY (mm/h), method left, unit hours, then a daily
-    # Utility meter on that integral. NOT a utility meter on the per-minute
-    # precipitation sensor: it rises and falls, and a meter only counts rises.
-    # The day resets at local midnight (America/St_Kitts). This service only
-    # reads it; it publishes no competing total.
-    # - {key: rain_today,        entity_id: sensor.tempest_rain_today,            kind: daily_total, quantity: rain}
-    # - {key: precip_type,       entity_id: sensor.tempest_precipitation_type,    kind: event,       quantity: label}
-    # - {key: wind_speed,        entity_id: sensor.tempest_wind_speed_average,    kind: instant,     quantity: speed}
-    # - {key: wind_direction,    entity_id: sensor.tempest_wind_direction_average, kind: instant,    quantity: angle}
-    # - {key: pressure,          entity_id: sensor.tempest_air_pressure,          kind: instant,     quantity: pressure}
-    # - {key: humidity,          entity_id: sensor.tempest_humidity,              kind: instant,     quantity: percent}
-    # - {key: temperature,       entity_id: sensor.tempest_temperature,           kind: instant,     quantity: temperature}
-    # - {key: solar_radiation,   entity_id: sensor.tempest_irradiance,            kind: instant,     quantity: irradiance}
-    # - {key: lightning_count,   entity_id: sensor.tempest_lightning_count,       kind: daily_total, quantity: count}
-    # - {key: lightning_distance, entity_id: sensor.tempest_lightning_average_distance, kind: instant, quantity: distance}
+    # Tempest at the house (WeatherFlow, local UDP integration in Figtree HA,
+    # device "Weather Station", entities sensor.weather_station_*). Added to
+    # Figtree HA 2026-12-18; units in/h, in, °F, %, inHg, mph, °, W/m², mi.
+    # Rain the same way as Beach's Tempest: the INTENSITY sensor, integrated
+    # over time by this service (kind: rate). Not a utility meter on the
+    # per-minute precipitation sensor: it resets every minute and a meter
+    # only counts rises, so it under-counts.
+    # Not the scored gauge yet: pairing below stays on ISAINT11995 until the
+    # Tempest has a few weeks of history (Riley's call when to switch). To
+    # switch: pairing precipitation: rain_rate, temperature_2m: temperature,
+    # relative_humidity_2m: humidity, and verification.calibration
+    # require_key: rain_rate, as in config/beach/settings.yaml.
+    - {key: rain_rate,         entity_id: sensor.weather_station_precipitation_intensity, kind: rate,   quantity: rain_rate}
+    # Daily total for the catchment ratio (rain into the tank per day), built
+    # in Figtree HA from the same intensity: Integral helper "Tempest rain
+    # total" (left Riemann, hours, 1-minute max sub-interval so steady rain
+    # keeps counting), then a daily Utility meter "Tempest rain today" on it,
+    # resetting at local midnight. This service only reads it.
+    - {key: rain_today,        entity_id: sensor.weather_station_tempest_rain_today, kind: daily_total, quantity: rain}
+    - {key: precip_type,       entity_id: sensor.weather_station_precipitation_type,    kind: event,       quantity: label}
+    - {key: wind_speed,        entity_id: sensor.weather_station_wind_speed_average,    kind: instant,     quantity: speed}
+    - {key: wind_direction,    entity_id: sensor.weather_station_wind_direction_average, kind: instant,    quantity: angle}
+    # Station pressure (~29.2 inHg), not sea level, like ISAINT9262's.
+    - {key: pressure,          entity_id: sensor.weather_station_air_pressure,          kind: instant,     quantity: pressure}
+    - {key: humidity,          entity_id: sensor.weather_station_humidity,              kind: instant,     quantity: percent}
+    - {key: temperature,       entity_id: sensor.weather_station_temperature,           kind: instant,     quantity: temperature}
+    - {key: solar_radiation,   entity_id: sensor.weather_station_irradiance,            kind: instant,     quantity: irradiance}
+    - {key: lightning_count,   entity_id: sensor.weather_station_lightning_count,       kind: daily_total, quantity: count}
+    - {key: lightning_distance, entity_id: sensor.weather_station_lightning_average_distance, kind: instant, quantity: distance}
 
     # Cistern (ESPHome radar gauge). Installed and adopted in Figtree HA
     # (friendly_name Cistern) on 2026-12-10; the three uncommented lines were
@@ -111,7 +121,9 @@ home_assistant:
     # cistern handover (2026-11-13) expects: confirm in HA before enabling.
     # The catchment ratio needs these AND the Tempest `rain_today`; until
     # both exist the catchment job skips itself and says why.
-    # - {key: cistern_volume,    entity_id: sensor.cistern_cistern_volume,        kind: instant,     quantity: volume}
+    # cistern_volume confirmed live 2026-12-18 (gal): with the Tempest's
+    # rain_today it lets the catchment job run.
+    - {key: cistern_volume,    entity_id: sensor.cistern_cistern_volume,        kind: instant,     quantity: volume}
     # - {key: cistern_usable_depth, entity_id: sensor.cistern_usable_depth,       kind: instant,     quantity: length}
     - {key: cistern_caught_today, entity_id: sensor.cistern_water_caught_today, kind: daily_total, quantity: volume}
     - {key: cistern_overflowing, entity_id: binary_sensor.cistern_cistern_overflowing, kind: event, quantity: label}
