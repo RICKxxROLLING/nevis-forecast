@@ -2086,7 +2086,7 @@ function drawCalibration(c) {
   }
   const items = (c.gate && c.gate.items) || [];
   if (c.status === "waiting") {
-    p.innerHTML = statusBadge("none", "Auto-calibration off") + ` <span class="muted">— turns on by itself once there is enough verification data at the house gauge (${esc(c.require_key)}), over the last ${c.lookback_days} days:</span>`;
+    p.innerHTML = statusBadge("none", "Auto-calibration off") + ` <span class="muted">— turns on by itself once models are scored at the house's own gauge and it has enough data there, over the last ${c.lookback_days} days:</span>`;
     bars.innerHTML = items.map(it => {
       const pc = Math.round(100 * Math.min(1, it.have / it.need));
       const lab = it.need === 1 ? (it.have ? "yes" : "not yet") : `${it.have} / ${it.need}`;

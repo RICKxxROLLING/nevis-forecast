@@ -322,7 +322,7 @@ class DemoDatabase:
 
     def latest_calibrations(self):
         gate = {"open": False, "scored_key": "pws_rain_today", "items": [
-            {"name": "house gauge (rain_today) is the scored gauge", "have": 0, "need": 1},
+            {"name": "models scored at the house's own gauge (still a nearby station; switch planned once the house gauge has a few weeks of data)", "have": 0, "need": 1},
             {"name": "complete hourly cases", "have": 212, "need": 500},
             {"name": "rainy hours", "have": 9, "need": 40}]}
         return [{"window_h": h, "adopted": False, "n": 212, "n_wet": 9, "params": None, "brier_raw": None,

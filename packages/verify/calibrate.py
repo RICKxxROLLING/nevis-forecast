@@ -87,7 +87,8 @@ def gate(settings: Settings, n: int, n_wet: int) -> dict:
     c = settings.verification.calibration
     key = settings.pairing.get("precipitation")
     items = [
-        {"name": f"house gauge ({c.require_key}) is the scored gauge", "have": int(key == c.require_key), "need": 1},
+        {"name": "models scored at the house's own gauge"
+         + ("" if key == c.require_key else " (still a nearby station; switch planned once the house gauge has a few weeks of data)"), "have": int(key == c.require_key), "need": 1},
         {"name": "complete hourly cases", "have": n, "need": c.min_cases},
         {"name": "rainy hours", "have": n_wet, "need": c.min_wet},
     ]
