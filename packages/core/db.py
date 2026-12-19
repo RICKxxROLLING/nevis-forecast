@@ -188,7 +188,12 @@ class Database:
     def series_meta(self, source: str) -> pd.DataFrame:
         with self.conn() as c, c.cursor(row_factory=dict_row) as cur:
             cur.execute("SELECT * FROM obs_series WHERE source = %s", (source,))
-            return pd.DataFrame(cur.fetchall())
+            meta = pd.DataFrame(cur.fetchall())
+        if not meta.empty:
+            # A sensor without a unit (a count) must read back as None: pandas
+            # can turn it into NaN, which the unit conversions choke on.
+            meta["unit"] = meta["unit"].astype(object).where(meta["unit"].notna(), None)
+        return meta
 
     def first_observation(self, series_id: int) -> datetime | None:
         """When this series' first reading was stored; None if it has none."""
