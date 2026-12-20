@@ -21,6 +21,11 @@ cycles: ["2026120100", "2026120200"]
 work_dir: ~/nevis-wrf/experiments
 # A run is only started if it should finish this long before 04:15 UTC.
 finish_by_utc: "03:45"
+# When the nightly run starts (scripts/register-wrf-task.ps1). An experiment
+# still running this many minutes before it stops itself, even if a game
+# froze it, so the nightly run never waits; it runs again another day.
+nightly_utc: "04:15"
+stop_before_nightly_minutes: 5
 expected_hours: 4.5
 
 experiments:

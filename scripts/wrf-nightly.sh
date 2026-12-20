@@ -20,10 +20,11 @@ fi
 LOG="$LOGS/$CYCLE.log"
 
 exec 9>"$LOGS/.lock"
-# A daytime physics experiment should be done by 03:45 UTC. If one overruns
-# (paused while a game was on, say), give it 30 min, then stop it: it runs
-# again another day, and the night comes first.
-if ! flock -w 1800 9; then
+# The nightly run comes first. A daytime physics experiment should be done
+# by 03:45 UTC and stops itself at 04:10 if it is not (it ran slow, or a
+# game froze it). If one still holds the PC a minute after the start, stop
+# it now: it runs again another day.
+if ! flock -w 60 9; then
     if [ "$(cat "$LOGS/.lock-holder" 2>/dev/null)" = experiments ]; then
         echo "$(date -Is) an experiment overran; stopping it for $CYCLE" >> "$LOGS/skipped.log"
         "$REPO/scripts/wrf-pause.sh" stop-experiments
