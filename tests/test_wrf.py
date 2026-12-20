@@ -740,6 +740,48 @@ def test_an_experiment_stopped_for_the_nightly_run_starts_no_new_step(cfg, wrf_h
     assert not runner.Runner(cfg, CYCLE, job="nightly")._interrupted()
 
 
+def test_no_experiment_starts_in_the_half_hour_before_the_nightly_run():
+    """It used to: past 03:45 the deadline rolled on to tomorrow's, so a run
+    could start at 03:50 and hold the PC through 04:15."""
+    from nevis_forecast.wrf import experiments as wx
+    spec = {"finish_by_utc": "03:45", "expected_hours": 4.5, "experiments": {"x": {"hours": 0.1}}}
+    t = lambda d, h, m=0: datetime(2026, 12, d, h, m, tzinfo=UTC)  # noqa: E731
+    for hm in ((3, 46), (3, 50), (4, 0), (4, 14)):
+        assert not wx.can_start(t(5, *hm), spec, "x"), hm
+    assert wx.can_start(t(5, 3, 30), spec, "x")            # 6 min of work, done by 03:45
+    assert wx.next_nightly(t(5, 3, 50), spec) == t(5, 4, 15)
+    assert wx.next_nightly(t(5, 14, 15), spec) == t(6, 4, 15)
+    assert wx.stop_at(t(5, 14, 15), spec) == t(6, 4, 10)
+
+
+def test_an_experiment_out_of_time_stops_itself_for_the_nightly_run(cfg, wrf_home, monkeypatch):
+    """Even frozen by a game: it must not be holding the PC at 04:15."""
+    from nevis_forecast.wrf import pause
+    wrf_home.mkdir()
+    calls = []
+    monkeypatch.setattr(pause.subprocess, "run", lambda argv, **kw: calls.append(argv) or
+                        type("R", (), {"stdout": "abc\n"})())
+    now = [datetime(2026, 12, 6, 4, 0, tzinfo=UTC)]
+    stop = datetime(2026, 12, 6, 4, 10, tzinfo=UTC)
+    local = cfg.model_copy(update={"executor": "local"})
+    r = runner.Runner(local, CYCLE, job="experiment", clock=lambda: now[0], stop_at=stop)
+    r.run_dir.mkdir(parents=True)
+    r.exec("true", r.run_dir)                              # still in time
+    assert calls == []
+    now[0] = stop
+    with pytest.raises(RuntimeError, match="nightly"):
+        r.exec("true", r.run_dir)
+    assert ["docker", "stop", "-t", "30", "abc"] in calls and r._interrupted()
+    # A game's pause does not hold it past its time either.
+    import time as _t
+    pause.flag_path().write_text(f"{_t.time():.0f} {_t.time() + 3600:.0f}")
+    r2 = runner.Runner(local, CYCLE, job="experiment", clock=lambda: now[0], stop_at=stop)
+    with pytest.raises(RuntimeError, match="nightly"):
+        r2.exec("true", r.run_dir)
+    # The nightly run has no stop time.
+    assert runner.Runner(local, CYCLE, job="nightly", stop_at=stop).stop_at is None
+
+
 def _wrfinput(path, smois, isltyp, land):
     with h5py.File(path, "w") as f:
         f["SMOIS"] = np.full((1, 4, *land.shape), smois, dtype="float32")

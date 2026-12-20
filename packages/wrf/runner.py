@@ -70,11 +70,14 @@ def latest_cycle(cfg: WrfConfig, now: datetime, ready_after_hours: float = 4.0) 
 
 class Runner:
     def __init__(self, cfg: WrfConfig, cycle: datetime, dry_run: bool = False, clock=lambda: datetime.now(UTC),
-                 job: str = "nightly"):
+                 job: str = "nightly", stop_at: datetime | None = None):
         self.cfg, self.cycle, self.dry_run, self.clock = cfg, cycle, dry_run, clock
         # Labels its containers, so the pause and the nightly run's
         # preemption can tell the nightly run from an experiment.
         self.job = job
+        # An experiment stops itself at this time (just before the nightly
+        # run), even mid-step or frozen by a game (experiments.stop_at).
+        self.stop_at = stop_at if job == "experiment" else None
         self.layout: Layout = place(cfg)
         self.work = Path(cfg.work_dir).expanduser()
         self.run_dir = self.work / "runs" / f"{cycle:%Y%m%d%H}"
@@ -86,6 +89,16 @@ class Runner:
     def _interrupted(self) -> bool:
         """An experiment the nightly run has stopped (scripts/wrf-pause.sh)."""
         return self.job == "experiment" and pause.interrupted_since(self.started)
+
+    def _overdue(self) -> bool:
+        """An experiment past its stop time: stop it now, so the nightly run
+        finds the PC free (it would otherwise wait for it)."""
+        if self.stop_at is None or self.dry_run or self.clock() < self.stop_at:
+            return False
+        if not self._interrupted():
+            log.warning("experiment still running at %s; stopping it for the nightly run", self.stop_at)
+            pause.stop_experiments("the nightly run (out of time)")
+        return True
 
     # --- paths as the container sees them ---------------------------------
     def cpath(self, p: Path) -> str:
@@ -109,8 +122,8 @@ class Runner:
         # Paused (a game is on): an experiment starts nothing new until it
         # is lifted. The nightly forecast is never paused.
         if self.job != "nightly":
-            pause.wait_while_paused(stop=self._interrupted)
-        if self._interrupted():
+            pause.wait_while_paused(stop=lambda: self._interrupted() or self._overdue())
+        if self._overdue() or self._interrupted():
             raise RuntimeError("stopped for the nightly run")
         proc = subprocess.Popen(argv, cwd=None if self.cfg.executor == "docker" else cwd,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -122,6 +135,9 @@ class Runner:
                 # Frozen by a pause the watcher no longer refreshes: thaw it.
                 if pause.expired():
                     pause.lift()
+                # Out of time before the nightly run: this stops the
+                # experiment's container, and the step ends with it.
+                self._overdue()
         (cwd / "last_step.log").write_text(out[-20000:] + "\n--- stderr ---\n" + err[-20000:],
                                            encoding="utf-8")
         if proc.returncode != 0:
@@ -418,6 +434,8 @@ class Runner:
                             rec["downscale"][ds.domain.name] = {"status": "ok",
                                                                 "steps": self.step_downscale(ds, store_extra)}
                         except Exception as e:   # verification only: the forecast is already stored
+                            if not self.dry_run and self._interrupted():
+                                raise               # stopped for the nightly run: stop here
                             log.exception("downscale %s failed", ds.domain.name)
                             rec["downscale"][ds.domain.name] = {"status": "failed", "error": str(e)}
                         self._save(rec)

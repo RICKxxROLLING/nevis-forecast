@@ -129,6 +129,25 @@ def wait_while_paused(poll_s: float = 10, sleep=time.sleep, stop=lambda: False) 
         waited += poll_s
 
 
+def stop_experiments(reason: str = "the nightly run") -> None:
+    """What `wrf-pause.sh stop-experiments` does: mark the experiment
+    interrupted, thaw its containers if a game froze them, and stop them."""
+    interrupt_path().parent.mkdir(parents=True, exist_ok=True)
+    interrupt_path().touch()
+    try:
+        ids = subprocess.run(["docker", "ps", "-aq", "--filter", f"label={LABEL}=experiment"],
+                             capture_output=True, text=True, timeout=60).stdout.split()
+        if ids:
+            subprocess.run(["docker", "unpause", *ids], capture_output=True, timeout=60)
+            subprocess.run(["docker", "stop", "-t", "30", *ids], capture_output=True, timeout=120)
+    except (OSError, subprocess.SubprocessError):
+        log.exception("could not stop the experiment containers")
+    p = home() / "logs" / "pause.log"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with p.open("a", encoding="utf-8") as fh:
+        fh.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} stopped the running experiment for {reason}\n")
+
+
 def interrupted_since(started: float) -> bool:
     """The nightly run stopped this run (an experiment) after it started."""
     try:

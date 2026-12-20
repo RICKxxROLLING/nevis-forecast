@@ -173,12 +173,38 @@ def next_pending(base: WrfConfig, spec: dict) -> tuple[str, str] | None:
     return None
 
 
+def _hhmm(spec: dict, key: str, default: str) -> tuple[int, int]:
+    hh, mm = (int(x) for x in str(spec.get(key, default)).split(":"))
+    return hh, mm
+
+
+def next_nightly(now: datetime, spec: dict) -> datetime:
+    """When the nightly run next starts (`nightly_utc`, 04:15 UTC by
+    default, as scripts/register-wrf-task.ps1 sets it)."""
+    hh, mm = _hhmm(spec, "nightly_utc", "04:15")
+    at = now.astimezone(UTC).replace(hour=hh, minute=mm, second=0, microsecond=0)
+    return at if at > now else at + timedelta(days=1)
+
+
+def stop_at(now: datetime, spec: dict) -> datetime:
+    """The latest an experiment may still be running: a few minutes before
+    the next nightly run (`stop_before_nightly_minutes`, 5 by default). An
+    experiment still going then (it ran slow, or a game froze it) stops
+    itself, so the nightly run never waits for it; it runs again another
+    day."""
+    return next_nightly(now, spec) - timedelta(minutes=float(spec.get("stop_before_nightly_minutes", 5)))
+
+
 def can_start(now: datetime, spec: dict, name: str | None = None) -> bool:
-    """Only if it should be done well before the nightly run at 04:15 UTC."""
-    hh, mm = (int(x) for x in str(spec.get("finish_by_utc", "03:45")).split(":"))
-    deadline = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+    """Only if it should be done well before the next nightly run (by
+    `finish_by_utc` on that run's day)."""
+    hh, mm = _hhmm(spec, "finish_by_utc", "03:45")
+    # The deadline belongs to the next nightly run. Between 03:45 and 04:15
+    # it is today's, already passed, so nothing starts (it used to roll on
+    # to tomorrow's and let a run start minutes before the nightly).
+    deadline = next_nightly(now, spec).replace(hour=hh, minute=mm)
     if deadline <= now:
-        deadline += timedelta(days=1)
+        return False
     # The nightly run holds the PC from 04:15 to ~14:00 UTC; never start in it.
     if 4 <= now.astimezone(UTC).hour < 13:
         return False
