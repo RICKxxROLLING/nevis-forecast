@@ -91,6 +91,22 @@ def test_ratio_flags_the_outlier_not_its_neighbours():
     assert q.rain_ratio({k: rain[k] for k in "AB"}, {"A": "a", "B": "b"}, "America/St_Kitts", 7, 10, 3) == []
 
 
+def test_ratio_compares_gauges_over_the_same_hours():
+    idx = hrs(24 * 7, datetime(2026, 12, 1, 4, tzinfo=UTC))
+    wet = np.zeros(len(idx))
+    wet[24:30], wet[100] = 8.0, 2.0
+    off = wet.copy()
+    off[20:40] = np.nan                               # offline through the wet spell
+    keys = {"A": "a", "B": "b", "C": "c", "D": "d"}
+    rain = {"A": pd.Series(wet, index=idx), "B": pd.Series(wet, index=idx), "C": pd.Series(off, index=idx)}
+    assert q.rain_ratio(rain, keys, "America/St_Kitts", 7, 1, 3) == []
+    # A gauge added this week neither gets flagged nor hides a bad one.
+    new = wet.copy()
+    new[:130] = np.nan
+    rain = {**rain, "C": pd.Series(wet * 0.1, index=idx), "D": pd.Series(new, index=idx)}
+    assert {f.key for f in q.rain_ratio(rain, keys, "America/St_Kitts", 7, 1, 3)} == {"c"}
+
+
 class FakeDB:
     """Raw hourly rows; flags are applied the way the database does."""
 

@@ -84,6 +84,9 @@ class FakeDB:
         d["ts"] = pd.to_datetime(d["ts"], utc=True)
         return d[d["ts"] < pd.Timestamp(end)]
 
+    def load_obs_hourly(self, key, start, end):
+        return pd.DataFrame(columns=["hour_end", "value", "complete"])
+
     def series_meta(self, src):
         return pd.DataFrame({"key": ["rain_rate"], "unit": ["mm/h"]})
 
@@ -213,6 +216,26 @@ def test_verify_counts_hits_and_lead_time():
     assert v["rain_starts"] == 1 and v["rain_starts_warned"] == 1 and v["median_lead_min"] == 8
 
 
+def test_alerts_the_gauge_could_not_judge_are_not_false_alarms():
+    """An alert before the gauge was added, one while it was not reporting,
+    and one whose window is still open: none of them is a miss."""
+    alerts = (-600, -180, -60, -4)                          # minutes from now
+    rows = [{"issued_at": NOW + timedelta(minutes=m + k), "status": "ok", "prob": 0.7, "minutes_until": None,
+             "raining_now": False, "alert": k == 0} for m in alerts for k in (0, 2)]
+    gone = pd.Timestamp(NOW - timedelta(minutes=180)).ceil("h")
+
+    class DB(FakeDB):
+        def load_soon(self, start, end):
+            return pd.DataFrame(rows)
+
+        def load_obs_hourly(self, key, start, end):
+            return pd.DataFrame({"hour_end": [gone], "value": [None], "complete": [False]})
+
+    v = im.verify(BEACH, DB([(NOW - timedelta(minutes=400), 0.0, "0")]), NOW, days=1)
+    assert v["alerts"] == 1 and v["alerts_followed_by_rain"] == 0
+    assert im.verify(BEACH, DB(), NOW, days=1)["alerts"] == 0        # no gauge at all
+
+
 def nevis_job(tmp_path, full_mm, sat_mm, raining_stations=()):
     s = NEVIS.model_copy(deep=True)
     s.site.latitude, s.site.longitude = 17.15, -62.6
@@ -303,3 +326,22 @@ def test_stale_meteo_france_frame_is_left_out(tmp_path):
     job = nevis_job(tmp_path, [[0, 0, 0]] * 10, [[0, 0, 0]] * 10)
     job.nj.mf_archive = FakeMfArchive({NOW - timedelta(minutes=11): blob(4)})
     assert job.assess(NOW).layers["radar"]["status"] == "stale"
+
+
+def test_dry_radar_at_nevis_moves_with_the_wind_not_the_cloud_tops(tmp_path):
+    """Too little rain to track: the saved motion field is how the satellite's
+    high clouds move (here to the east), not the showers in the trades."""
+    t = NOW - timedelta(minutes=3)
+    job = nevis_job(tmp_path, [[0, 0, 0]] * 10, [[0, 0, 0]] * 10)
+    job.house = HOUSE
+    v = np.zeros((2, *GRID.shape))
+    v[0] = 5.0
+    np.savez_compressed(tmp_path / "motion_latest.npz", velocity=v, frame_time=np.array(t.isoformat()),
+                        step_minutes=np.array(10), reliable=np.array(True))
+    job.nj._station_wind = lambda now: [(20.0, 90.0)]
+    job.nj.mf_archive = FakeMfArchive({})
+    (east, _), how = job._mf_motion(t, np.zeros(GRID.shape), NOW)
+    assert how == "station wind" and east < 0
+    job.nj.radar_frames = True                       # Beach: the field is tracked from the radar itself
+    (east, _), how = job._motion(NOW)
+    assert how == "tracked radar motion" and east > 0

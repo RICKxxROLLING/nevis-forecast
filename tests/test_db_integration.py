@@ -185,3 +185,38 @@ def test_mos_attempts_are_recorded_and_only_promoted_ones_are_active(db):
                          "promoted": False, "path": None, "reason": "kept", "metrics": {}})
     assert db.active_mos_model()["version"] == "mos-v1-a"
     assert db.latest_mos_attempt()["version"] == "mos-v1-b"
+
+
+def test_a_sensor_dropout_is_unobserved_not_dry_or_still_raining(db):
+    """Home Assistant is up, the sensor is "unavailable" for five hours. A wet
+    rate must not go on raining, a daily total must not read as dry, and it
+    must not matter where in the outage the rolling window begins."""
+    from types import SimpleNamespace as NS
+
+    from nevis_forecast.obs.ingest import Ingestor
+
+    rate = EntitySpec(key="rate", entity_id="sensor.rate", kind="rate", quantity="rain_rate")
+    total = EntitySpec(key="total", entity_id="sensor.total", kind="daily_total", quantity="rain")
+    a, b = db.upsert_series("ha:test", rate, "mm/h"), db.upsert_series("ha:test", total, "mm")
+    db.add_coverage("ha:test", "live", T0 - timedelta(hours=5), T0 + timedelta(hours=50))
+    at = lambda m: T0 + timedelta(minutes=m)  # noqa: E731
+    db.insert_observations([
+        ObsRow(a, at(-60), 0.0, None), ObsRow(a, at(10), 12.0, None), ObsRow(a, at(70), None, "unavailable"),
+        ObsRow(a, at(310), 0.0, None),
+        ObsRow(b, at(-60), 0.0, None), ObsRow(b, at(10), 2.0, None), ObsRow(b, at(70), None, "unavailable"),
+        ObsRow(b, at(310), 9.0, None), ObsRow(b, at(400), 10.0, None)])
+    ing = Ingestor(NS(home_assistant=NS(source_name="ha:test", reset_noise_tolerance={}), stations=[]), db, None, "", "")
+    for start in (0, 4, 5):
+        ing.rollup(T0 + timedelta(hours=start), T0 + timedelta(hours=8))
+        for key, wet, after in (("rate", 10.0, 0.0), ("total", 2.0, 1.0)):
+            got = {r.hour_end.hour: (r.value, r.complete) for r in db.load_obs_hourly(
+                key, T0, T0 + timedelta(hours=8), raw=True).itertuples()}
+            assert got[1] == (pytest.approx(wet), True)
+            assert all(got[h][1] is False or not got[h][1] for h in range(2, 7)), (key, start, got)
+            assert got[7] == (pytest.approx(after), True)
+
+    # A blip across the window's edge: the total still has its baseline.
+    db.insert_observations([ObsRow(b, at(539), None, "unavailable"), ObsRow(b, at(541), 13.0, None)])
+    ing.rollup(T0 + timedelta(hours=10), T0 + timedelta(hours=11))
+    h = db.load_obs_hourly("total", T0 + timedelta(hours=9), T0 + timedelta(hours=10), raw=True)
+    assert h["value"].iloc[0] == pytest.approx(3.0) and bool(h["complete"].iloc[0])

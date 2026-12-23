@@ -198,3 +198,22 @@ def test_station_peak_series_scores_through_score_window():
     rows = {r.forecast: r for r in score_window(hr, fc, Window(name="next_1h", start_h=0, length_h=1), S)}
     r = rows["wrf-home wrf_1km"]
     assert r.kind == "trial model" and r.s.n > 100 and r.s.csi == pytest.approx(1.0)
+
+
+def test_a_total_exactly_at_the_threshold_is_not_rain():
+    """0.1 mm steps: a running sum turns 0.2 mm into 0.20000000000000018, and
+    "more than 0.2 mm" then counted it as rain, depending on what came before."""
+    rng = np.random.default_rng(0)
+    tenths = rng.choice([0, 0, 0, 1, 1, 2, 3, 7, 14, 52], size=5000)
+    hr = hourly(tenths / 10)
+    exact = pd.Series(tenths, index=hr["hour_end"]).rolling(3).sum()
+    t = window_totals(hr, 0, 3)["observed"].shift(3).dropna()
+    past = persistence(hr, 3).dropna()
+    fc = pd.DataFrame({"fetched_at": T0, "valid_time": hr["hour_end"], "value": tenths / 10})
+    ends = hr["hour_end"].iloc[2:]
+    for got in (t, past):
+        assert ((got > 0.2) == (exact.reindex(got.index) > 2)).all()
+    model = []
+    for k in range(0, 200):                       # windows starting k h after one issue time
+        model.append(model_window_forecast(fc, pd.DatetimeIndex([T0]), k, 3).iloc[0] > 0.2)
+    assert model == list(exact.reindex(ends).to_numpy()[:200] > 2)

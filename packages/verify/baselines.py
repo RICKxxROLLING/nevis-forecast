@@ -12,6 +12,11 @@ import math
 import numpy as np
 import pandas as pd
 
+# Forecasts come in 0.1 mm steps, so totals often land exactly on the rain
+# threshold. A running sum leaves 0.2 mm as 0.20000000000000018, which then
+# counts as rain: totals are rounded to this many decimals (mm) first.
+SUM_DECIMALS = 6
+
 
 def window_totals(hourly: pd.DataFrame, start_h: int, length_h: int) -> pd.DataFrame:
     """For each issue time t on the hourly grid: observed total over the
@@ -26,7 +31,7 @@ def window_totals(hourly: pd.DataFrame, start_h: int, length_h: int) -> pd.DataF
     val = s["value"].astype("float64")
     comp = s["complete"].fillna(False).astype(bool) & val.notna()
     # Window (t+start, t+start+length] = hour_ends t+start+1 ... t+start+length.
-    tot = val.rolling(length_h, min_periods=length_h).sum()
+    tot = val.rolling(length_h, min_periods=length_h).sum().round(SUM_DECIMALS)
     ok = comp.rolling(length_h, min_periods=length_h).sum() == length_h
     shift = start_h + length_h
     return pd.DataFrame({
@@ -43,7 +48,7 @@ def persistence(hourly: pd.DataFrame, length_h: int) -> pd.Series:
     s = s.reindex(idx)
     val = s["value"].astype("float64")
     comp = s["complete"].fillna(False).astype(bool) & val.notna()
-    tot = val.rolling(length_h, min_periods=length_h).sum()
+    tot = val.rolling(length_h, min_periods=length_h).sum().round(SUM_DECIMALS)
     ok = comp.rolling(length_h, min_periods=length_h).sum() == length_h
     return tot.where(ok)
 
@@ -97,7 +102,7 @@ def model_window_forecast(fc: pd.DataFrame, issue_times: pd.DatetimeIndex, start
     # only where the run has `length_h` consecutive hourly values ending there.
     fc = fc.sort_values(["fetched_at", "valid_time"]).reset_index(drop=True)
     g = fc.groupby("fetched_at", sort=False)
-    total = g["value"].rolling(length_h, min_periods=length_h).sum().reset_index(level=0, drop=True)
+    total = g["value"].rolling(length_h, min_periods=length_h).sum().reset_index(level=0, drop=True).round(SUM_DECIMALS)
     span = fc["valid_time"] - g["valid_time"].shift(length_h - 1)
     total = total.where(span == pd.Timedelta(hours=length_h - 1))
     lookup = pd.Series(total.to_numpy(), index=pd.MultiIndex.from_arrays([fc["fetched_at"], fc["valid_time"]]))

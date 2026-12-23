@@ -118,6 +118,18 @@ def test_gauge_check_pairs_radar_with_each_gauge(tmp_path):
     assert a["gauge_mm"] == 2.4 and 1.1 < a["radar_near_mm"] < 1.3          # radar saw half the gauge's rain
     assert 0.45 < a["radar_near_over_gauge"] < 0.55
     assert g["recent"][0]["station"] == st.name and g["recent"][0]["gauge_mm"] == 2.4
+    assert a["peak_over_gauge"] is None               # no PEAK map for these hours: no ratio, not 0
+
+    # PEAK has a map for the first of two wet hours: only that hour's gauge rain counts.
+    class Wet(DB):
+        def load_obs_hourly(self, key, start, end):
+            return super().load_obs_hourly(key, start, end).assign(value=[2.0, 6.0])
+
+    f = field(lambda la, lo: np.full_like(la, 1 / 12), hours=1)                    # 1 mm in the hour
+    f.cycle = f.issued_at = T0 - timedelta(hours=1)
+    f.valid_end = [t1]
+    a = onekm.gauge_check(s, Wet(), spatial.RadarHours(tmp_path), [f], T0 + timedelta(hours=3), 1)["all"]
+    assert a["gauge_mm"] == 8.0 and a["peak_over_gauge"] == 0.5
 
 
 def test_screen_scores_each_experiment_beside_the_nightly_run(tmp_path, monkeypatch):
@@ -164,3 +176,25 @@ def test_screen_scores_each_experiment_beside_the_nightly_run(tmp_path, monkeypa
                           T0 - timedelta(days=1))
     names = [r["name"] for r in out["rows"]]
     assert names == ["control_side_nights", "B_gf_3km"]
+
+
+def test_the_screens_nights_never_age_out(tmp_path, monkeypatch):
+    """The nightly run's physics is chosen from fixed past nights: a moving
+    45-day window must not drop them."""
+    from nevis_forecast.verify import screen
+    from test_antilles import S as SETTINGS
+
+    asked = []
+
+    class DB:
+        def wrf_verify_fields_since(self, since):
+            asked.append(since)
+            return []
+
+    spec = {"cycles": ["2026120200", "2026120100"], "experiments": {"X": {"cycles": ["2026113000"]}, "Y": {}}}
+    monkeypatch.setattr(screen, "_spec", lambda: spec)
+    late = datetime(2027, 3, 1, tzinfo=UTC)
+    screen.evaluate(SETTINGS, DB(), None, late, late - timedelta(days=45))
+    early = datetime(2026, 11, 1, tzinfo=UTC)
+    screen.evaluate(SETTINGS, DB(), None, late, early)
+    assert asked == [datetime(2026, 11, 30, tzinfo=UTC), early]

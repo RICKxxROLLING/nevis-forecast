@@ -226,12 +226,15 @@ class SoonJob:
         return self._motion(now)
 
     def _motion(self, now: datetime) -> tuple[tuple[float, float] | None, str]:
-        """(east, south) px/min near the house, and where it came from."""
+        """(east, south) px/min near the house, and where it came from. The
+        saved motion field is only used at radar sites: elsewhere it is how
+        the satellite's high cloud tops move, which is not how the trade
+        showers under them do."""
         g = self.nj.grid
         kx, ky = pixel_km(g, self.house[0])
         path = Path(self.s.goes.tiles_dir) / "motion_latest.npz"
         try:
-            if path.exists():
+            if self.nj.radar_frames and path.exists():
                 with np.load(path) as z:
                     ft = datetime.fromisoformat(str(z["frame_time"]))
                     reliable = bool(z["reliable"]) if "reliable" in z else True
@@ -495,6 +498,23 @@ def rain_onsets(settings: Settings, db, start: datetime, end: datetime, dry_gap_
     return [t for t in out if t >= pd.Timestamp(start)], key
 
 
+def _gauge_observed(settings: Settings, db, key: str, start: datetime, now: datetime):
+    """A test (t0, t1) → was the gauge reading throughout? From its first
+    stored reading, leaving out hours the rollup marked incomplete."""
+    df = db.load_observations(settings.home_assistant.source_name, key, start, now)
+    df = df[df["value"].notna()]
+    first = pd.to_datetime(df["ts"], utc=True).min() if not df.empty else None
+    h = db.load_obs_hourly(key, start, now)
+    bad = set(pd.to_datetime(h.loc[~h["complete"].astype(bool), "hour_end"], utc=True)) if not h.empty else set()
+
+    def observed(t0, t1) -> bool:
+        if first is None or t0 < first or t1 > pd.Timestamp(now):
+            return False
+        return not {pd.Timestamp(t0).ceil("h"), pd.Timestamp(t1).ceil("h")} & bad
+
+    return observed
+
+
 def verify(settings: Settings, db, now: datetime, days: int = 30) -> dict:
     """How the alerts have done: alerts followed by rain, and rain starts
     that were warned of (with how many minutes' notice)."""
@@ -511,6 +531,11 @@ def verify(settings: Settings, db, now: datetime, days: int = 30) -> dict:
     starts = rows[al & ~prev]
     forecast_alerts = starts[~starts["raining_now"].fillna(False).astype(bool)]
     win = timedelta(minutes=settings.nowcast.imminent.window_minutes + 10)
+    # An alert can only be judged where the gauge was reading, and once its
+    # window is over: before the gauge was added it was not a false alarm.
+    judged = _gauge_observed(settings, db, key, start, now)
+    warned_at = pd.to_datetime(forecast_alerts["issued_at"], utc=True)
+    forecast_alerts = forecast_alerts.loc[np.array([judged(t, t + win) for t in warned_at], dtype=bool)]
     on = pd.DatetimeIndex(onsets) if onsets else pd.DatetimeIndex([], tz="UTC")
     # Only score rain starts while the check was running (a usable check in
     # the 10 minutes before), not ones from before it existed or during gaps.
@@ -525,9 +550,8 @@ def verify(settings: Settings, db, now: datetime, days: int = 30) -> dict:
     out["alerts"] = int(len(forecast_alerts))
     out["alerts_followed_by_rain"] = hits
     leads, warned = [], 0
-    at = pd.to_datetime(forecast_alerts["issued_at"], utc=True)
     for o in on:
-        before = at[(at <= o) & (at >= o - timedelta(minutes=30))]
+        before = warned_at[(warned_at <= o) & (warned_at >= o - timedelta(minutes=30))]
         if len(before):
             warned += 1
             leads.append((o - before.max()).total_seconds() / 60)
