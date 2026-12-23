@@ -16,7 +16,7 @@ from nevis_forecast.units import CANONICAL, mm_to_in, to_canonical
 
 from . import catchment as catch
 from .ha_client import HAClient, HAEntityMissing, HATokenError, hourly_statistics, live_states, sleep_backoff
-from .series import backfill_window, hourly_rollup, increments, mask_stale, parse_state, stale_intervals
+from .series import backfill_window, dropouts, hourly_rollup, increments, mask_stale, parse_state, stale_intervals
 
 log = logging.getLogger(__name__)
 
@@ -135,13 +135,16 @@ class Ingestor:
 
             async def on_connected():
                 nonlocal attempt
-                attempt = 0
                 now = utcnow()
                 last = await asyncio.to_thread(self.db.last_covered_end, self.ha.source_name)
-                state["cov"] = await asyncio.to_thread(self.db.add_coverage, self.ha.source_name, "live", now, now)
                 b0, b1 = backfill_window(last, now, margin, initial_lookback)
                 log.info("live connected; backfilling %s → %s", b0.isoformat(), b1.isoformat())
                 await asyncio.to_thread(self.backfill, b0, b1)
+                # Only now: a live interval recorded before a backfill that
+                # fails would become the next "last covered" moment, and the
+                # outage would never be fetched.
+                state["cov"] = await asyncio.to_thread(self.db.add_coverage, self.ha.source_name, "live", now, now)
+                attempt = 0
                 self.on_status(True, f"connected; backfilled from {b0.isoformat()}")
                 state["flusher"] = asyncio.create_task(self._flush_loop(buffer, state["cov"]))
 
@@ -169,16 +172,19 @@ class Ingestor:
 
     def _flush(self, buffer: list[ObsRow], coverage_id: int) -> None:
         rows = buffer[:]
-        del buffer[: len(rows)]
         now = utcnow()
         self.db.insert_observations(rows)
+        del buffer[: len(rows)]                  # stored; a failed insert keeps them for the next try
         # Coverage only advances to moments whose data is safely stored.
         self.db.extend_coverage(coverage_id, now)
 
     async def _flush_loop(self, buffer: list[ObsRow], coverage_id: int, every_s: float = 15) -> None:
         while True:
             await asyncio.sleep(every_s)
-            await asyncio.to_thread(self._flush, buffer, coverage_id)
+            try:
+                await asyncio.to_thread(self._flush, buffer, coverage_id)
+            except Exception as e:               # database restarting: the rows wait in the buffer
+                log.warning("could not store %d live rows, will retry: %s", len(buffer), e)
 
     # -- derived ----------------------------------------------------------------
 
@@ -197,6 +203,7 @@ class Ingestor:
             if row.kind == "event":
                 continue
             obs = self.db.load_observations(self.ha.source_name, row.key, hour_ends[0] - pd.Timedelta(hours=1), end)
+            gone = dropouts(obs, hour_ends[0] - pd.Timedelta(hours=1), end)
             obs = obs.dropna(subset=["value"]).copy() if not obs.empty else obs
             if not obs.empty:
                 obs["value"] = [to_canonical(row.quantity, row.unit, v) for v in obs["value"]]
@@ -210,6 +217,9 @@ class Ingestor:
             first = self.db.first_observation(int(row.series_id)) or end
             if first > window:
                 hourly = mask_stale(hourly, [(window.to_pydatetime(), first)])
+            # Home Assistant answered but this sensor did not: neither dry nor
+            # still raining at the last rate. Its hours are unobserved.
+            hourly = mask_stale(hourly, gone)
             if stale.get(row.key):
                 hourly = mask_stale(hourly, stale[row.key])
             unit = CANONICAL.get(row.quantity, "")

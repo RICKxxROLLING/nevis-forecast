@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 from nevis_forecast.obs.series import (
-    backfill_window, covered_seconds, hourly_rollup, increments, merge_intervals, parse_state, uncovered,
+    backfill_window, covered_seconds, dropouts, hourly_rollup, increments, merge_intervals, parse_state, uncovered,
 )
 
 T0 = datetime(2026, 11, 1, tzinfo=UTC)
@@ -174,3 +174,110 @@ def test_a_sensor_without_a_unit_does_not_stop_the_rollup(monkeypatch):
     Ingestor(load_settings().model_copy(update={"stations": []}), db, None, "", "").rollup(h(0), h(2))
     assert done[("lightning_count", h(1))] == 1.0
     assert done[("gauge", h(1))] == pytest.approx(25.4)
+
+
+def _frame(rows):
+    df = pd.DataFrame(rows, columns=["ts", "value"])
+    df["ts"] = pd.to_datetime(df["ts"], utc=True)
+    return df.astype({"value": "float64"})
+
+
+def test_dropouts_are_the_long_spells_without_a_number():
+    obs = _frame([(h(0), 1.0), (h(1), None), (h(1, 2), 1.0),                    # 2 min: a reconnect
+                  (h(2), None), (h(2, 1), None), (h(4), 1.0), (h(5), None)])
+    assert dropouts(obs, h(0), h(6)) == [(h(2), h(4)), (h(5), h(6))]
+    assert dropouts(obs, h(4, 30), h(6)) == [(h(5), h(6))]
+
+
+class _IngestDB:
+    """The parts of the database live ingest writes to."""
+
+    def __init__(self, covered_to):
+        self.cov, self.rows, self.fail = [[covered_to - timedelta(days=1), covered_to]], [], False
+
+    def upsert_series(self, *a):
+        return 1
+
+    def last_covered_end(self, src):
+        return max(c[1] for c in self.cov)
+
+    def add_coverage(self, src, method, start, end):
+        self.cov.append([start, end])
+        return len(self.cov) - 1
+
+    def extend_coverage(self, i, end):
+        self.cov[i][1] = max(self.cov[i][1], end)
+
+    def insert_observations(self, rows):
+        if self.fail:
+            raise RuntimeError("database restarting")
+        self.rows += rows
+        return len(rows)
+
+
+def _ingestor(db, client=None):
+    from types import SimpleNamespace as NS
+
+    from nevis_forecast.config import EntitySpec
+    from nevis_forecast.obs.ingest import Ingestor
+
+    ha = NS(entities=[EntitySpec(key="r", entity_id="sensor.r", kind="rate", quantity="rain_rate")], source_name="x",
+            reset_noise_tolerance={}, backfill_chunk_hours=24, reconnect_backfill_margin_minutes=10)
+    return Ingestor(NS(home_assistant=ha, stations=[], pairing={}), db, client, "", "")
+
+
+def test_a_failed_backfill_is_tried_again_from_the_same_place(monkeypatch):
+    import asyncio
+
+    from nevis_forecast.obs import ingest
+    from nevis_forecast.obs.ha_client import HATokenError
+
+    last = datetime.now(UTC) - timedelta(hours=5)
+    starts = []
+
+    class Client:
+        def unit_of(self, eid):
+            return "mm/h"
+
+        def history_chunked(self, ids, start, end, chunk):
+            starts.append(start)
+            if len(starts) == 1:
+                raise RuntimeError("Home Assistant is still starting")
+            yield start, end, {}
+
+    async def live(url, token, ids, on_connected):
+        await on_connected()
+        raise HATokenError("end of test")
+        yield
+
+    async def no_wait(attempt):
+        pass
+
+    monkeypatch.setattr(ingest, "live_states", live)
+    monkeypatch.setattr(ingest, "sleep_backoff", no_wait)
+    with pytest.raises(HATokenError):
+        asyncio.run(_ingestor(_IngestDB(last), Client()).run_live(asyncio.Event()))
+    assert starts == [last - timedelta(minutes=10)] * 2
+
+
+def test_live_rows_survive_a_database_restart():
+    import asyncio
+
+    from nevis_forecast.db import ObsRow
+
+    db = _IngestDB(h(0))
+    ing = _ingestor(db)
+    cov = db.add_coverage("x", "live", h(1), h(1))
+    buffer = [ObsRow(1, h(1), 2.0, None)]
+
+    async def go():
+        db.fail = True
+        task = asyncio.create_task(ing._flush_loop(buffer, cov, 0.01))
+        await asyncio.sleep(0.1)
+        assert not task.done() and len(buffer) == 1 and db.cov[cov][1] == h(1)     # nothing claimed yet
+        db.fail = False
+        await asyncio.sleep(0.1)
+        task.cancel()
+
+    asyncio.run(go())
+    assert len(db.rows) == 1 and not buffer and db.cov[cov][1] > h(1)

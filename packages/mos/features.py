@@ -109,7 +109,7 @@ def current(s: Settings, db, now: datetime) -> pd.DataFrame | None:
     """Features for the next 24 h from now, from the latest fresh runs."""
     m = s.mos
     runs = [r for r in db.latest_runs(s.forecast_models())
-            if (now - r["fetched_at"]).total_seconds() < s.web.forecast_max_age_minutes * 60]
+            if (now - r["fetched_at"]).total_seconds() < s.web.model_max_age_minutes * 60]
     if not runs:
         return None
     vals = db.run_values([r["run_id"] for r in runs],

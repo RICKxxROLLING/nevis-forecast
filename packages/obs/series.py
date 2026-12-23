@@ -92,6 +92,33 @@ def stale_intervals(samples: list[pd.DataFrame], start: datetime, end: datetime,
     return gaps
 
 
+# A sensor gone for no longer than this is treated as holding its value (a
+# reconnect, a restart of its integration); longer, the hours are unobserved.
+MAX_DROPOUT = timedelta(minutes=5)
+
+
+def dropouts(obs: pd.DataFrame, start: datetime, end: datetime,
+             tolerance: timedelta = MAX_DROPOUT) -> list[tuple[datetime, datetime]]:
+    """Spells longer than `tolerance`, touching [start, end], in which the
+    sensor itself had no number ("unavailable", "unknown"): from the first
+    such state to the next reading, or to `end`. `obs`: columns ts, value,
+    with the non-numeric rows still in."""
+    if obs.empty:
+        return []
+    out, since = [], None
+    d = obs.sort_values("ts")
+    for t, v in zip(d["ts"], d["value"]):
+        if pd.isna(v):
+            since = t if since is None else since
+        elif since is not None:
+            out.append((since, t))
+            since = None
+    if since is not None:
+        out.append((since, pd.Timestamp(end)))
+    return [(s.to_pydatetime(), e.to_pydatetime()) for s, e in out
+            if e - s > tolerance and e > pd.Timestamp(start)]
+
+
 def mask_stale(hourly: pd.DataFrame, stale: list[tuple[datetime, datetime]]) -> pd.DataFrame:
     """Mark hours (hour_end - 1h, hour_end] that touch a stale spell as
     unobserved: value None, complete False. The hour in which the spell ends

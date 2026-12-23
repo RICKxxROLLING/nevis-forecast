@@ -103,6 +103,7 @@ def gauge_check(settings: Settings, db, radar: spatial.RadarHours, fields: list[
     rad = {t: radar.hour(g, t, now) for t in hours}
     stations, recent = [], []
     tot = {"pairs": 0, "wet": 0, "gauge_mm": 0.0, "radar_mm": 0.0, "radar_near_mm": 0.0, "peak_mm": 0.0,
+           "peak_gauge_mm": 0.0,               # the gauges' rain in the hours PEAK has a map for
            "gauge_wet": 0, "caught": 0, "radar_wet": 0, "confirmed": 0}
     for st in settings.stations:
         if not st.rain_key:
@@ -136,7 +137,9 @@ def gauge_check(settings: Settings, db, radar: spatial.RadarHours, fields: list[
                 s["gauge_mm"] += gv
                 s["radar_mm"] += rp
                 s["radar_near_mm"] += rn
-                s["peak_mm"] += pk or 0.0
+                if pk is not None:
+                    s["peak_mm"] += pk
+                    s["peak_gauge_mm"] += gv
                 recent.append({"t": t.isoformat(), "station": st.name, "gauge_mm": round(gv, 2),
                                "radar_mm": round(rp, 2), "radar_near_mm": round(rn, 2),
                                "peak_mm": None if pk is None else round(pk, 2)})
@@ -154,7 +157,7 @@ def _gauge_result(s: dict) -> dict:
             "radar_mm": round(s["radar_mm"], 2), "radar_near_mm": round(s["radar_near_mm"], 2),
             "peak_mm": round(s["peak_mm"], 2),
             "radar_over_gauge": r(s["radar_mm"], s["gauge_mm"]), "radar_near_over_gauge": r(s["radar_near_mm"], s["gauge_mm"]),
-            "peak_over_gauge": r(s["peak_mm"], s["gauge_mm"]),
+            "peak_over_gauge": r(s["peak_mm"], s["peak_gauge_mm"]),
             "gauge_wet_hours": s["gauge_wet"], "caught_fraction": r(s["caught"], s["gauge_wet"]),
             "radar_wet_hours": s["radar_wet"], "confirmed_fraction": r(s["confirmed"], s["radar_wet"])}
 

@@ -18,7 +18,7 @@ experiment's lead are used, so experiment and control cover the same hours.
 from __future__ import annotations
 
 import logging
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import pandas as pd
@@ -136,7 +136,10 @@ def gauge_scores(runs: dict, settings, db, max_lead: dict) -> dict:
 
 
 def evaluate(settings, db, radar: spatial.RadarHours, now, since) -> dict | None:
-    runs = load(db, since)
+    # The experiments are fixed past nights, so a moving window would drop them
+    # one by one, and with them the nightly run's choice of physics.
+    first = _first_cycle()
+    runs = load(db, min(since, first) if first else since)
     if not runs:
         return None
     # The control is cut to the longest lead any experiment ran for that cycle.
@@ -187,6 +190,14 @@ def _spec() -> dict:
         return wx.load()
     except Exception:
         return {}
+
+
+def _first_cycle() -> datetime | None:
+    """The earliest night any experiment is set to run."""
+    spec = _spec()
+    cycles = [*spec.get("cycles", []),
+              *(c for e in spec.get("experiments", {}).values() for c in e.get("cycles") or [])]
+    return min((datetime.strptime(str(c), "%Y%m%d%H").replace(tzinfo=UTC) for c in cycles), default=None)
 
 
 def _side_cycles() -> set[str]:

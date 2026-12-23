@@ -133,21 +133,29 @@ def rain_ratio(rain: dict[str, pd.Series], keys: dict[str, str], tz: str, days: 
     """Each local day, compare each gauge's total over the `days` days ending
     that day with the median of all gauges; flag that day's hours of a gauge
     off by more than `band` either way. Needs three gauges, so one bad gauge
-    cannot move the median far."""
+    cannot move the median far.
+
+    Totals are over the hours every compared gauge reported, or a gauge that
+    was offline for the wet part of the week would look far too dry. One with
+    less than half the hours is left out rather than shrinking them for all."""
     out = []
     if len(rain) < 3:
         return out
     local = {n: s.copy() for n, s in rain.items()}
     for s in local.values():
         s.index = s.index.tz_convert(tz)
-    daily = pd.DataFrame({n: s.groupby(s.index.date).sum(min_count=1) for n, s in local.items()}).sort_index()
-    for i, day in enumerate(daily.index):
+    table = pd.DataFrame(local).sort_index()
+    dates = np.array(table.index.date)
+    all_days = sorted(set(dates))
+    for i, day in enumerate(all_days):
         if i + 1 < days:
             continue
-        win = daily.iloc[i + 1 - days:i + 1]
-        tot = win.sum(min_count=1)
-        if tot.isna().any():
+        win = table[(dates >= all_days[i + 1 - days]) & (dates <= day)]
+        win = win.loc[:, win.notna().sum() >= len(win) / 2]
+        common = win.dropna()
+        if win.shape[1] < 3 or len(common) < len(win) / 2:
             continue
+        tot = common.sum()
         med = statistics.median(tot.tolist())
         for n, v in tot.items():
             if max(v, med) < min_mm:
@@ -155,7 +163,7 @@ def rain_ratio(rain: dict[str, pd.Series], keys: dict[str, str], tz: str, days: 
             ratio = v / med if med > 0 else float("inf")
             if ratio > band or ratio < 1 / band:
                 hours = local[n].index[local[n].index.date == day]
-                txt = f"{days}-day total {v:.0f} mm vs median {med:.0f} mm of all gauges"
+                txt = f"{days}-day total {v:.0f} mm vs median {med:.0f} mm of all gauges, same hours"
                 out.extend(Flag(keys[n], h.tz_convert("UTC").to_pydatetime(), "ratio", txt) for h in hours)
     return out
 

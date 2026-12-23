@@ -197,6 +197,11 @@ class Web(BaseModel):
     port: int = 8080
     # /health fails when the newest forecast fetch is older than this.
     forecast_max_age_minutes: float = 120
+    # A single model's newest run counts in the 24 h and daily totals until it
+    # is this old. AROME-Antilles is stored once per 6 h run (~1 h of slack for
+    # a late one, and one for a slow download), so the limit above, which is
+    # about the hourly logger being alive, would drop it two hours in three.
+    model_max_age_minutes: float = 480
     # /health fails when live HA ingest has not confirmed data for this long.
     ingest_max_age_minutes: float = 10
     # Scores on the page cover this many days, recomputed at most this often.

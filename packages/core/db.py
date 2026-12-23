@@ -202,13 +202,19 @@ class Database:
 
     def load_observations(self, source: str, key: str, start: datetime, end: datetime) -> pd.DataFrame:
         """Rows in [start, end) plus the last row before start, so cumulative
-        and instant series have a baseline at the window edge."""
+        and instant series have a baseline at the window edge. When that row
+        is not a number (the sensor was unavailable), the last reading before
+        it comes too: without it, rain that a daily total catches up with
+        after a dropout would have nothing to be measured from."""
         with self.conn() as c, c.cursor(row_factory=dict_row) as cur:
             cur.execute(
                 """
                 WITH s AS (SELECT series_id FROM obs_series WHERE source = %(src)s AND key = %(key)s)
                 (SELECT o.ts, o.value, o.state FROM observation o JOIN s USING (series_id)
                   WHERE o.ts < %(start)s ORDER BY o.ts DESC LIMIT 1)
+                UNION
+                (SELECT o.ts, o.value, o.state FROM observation o JOIN s USING (series_id)
+                  WHERE o.ts < %(start)s AND o.value IS NOT NULL ORDER BY o.ts DESC LIMIT 1)
                 UNION ALL
                 (SELECT o.ts, o.value, o.state FROM observation o JOIN s USING (series_id)
                   WHERE o.ts >= %(start)s AND o.ts < %(end)s)

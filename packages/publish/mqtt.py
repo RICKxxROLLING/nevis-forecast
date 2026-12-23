@@ -435,7 +435,7 @@ def extras_from_db(settings: Settings, db):
         try:
             now = utcnow()
             runs = [r for r in db.latest_runs(settings.forecast_models())
-                    if (now - r["fetched_at"]).total_seconds() < settings.web.forecast_max_age_minutes * 60]
+                    if (now - r["fetched_at"]).total_seconds() < settings.web.model_max_age_minutes * 60]
             if runs:
                 vals = db.run_values([r["run_id"] for r in runs], ["precipitation"])
                 try:

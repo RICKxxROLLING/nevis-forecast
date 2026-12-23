@@ -159,3 +159,32 @@ def test_stored_metrics_are_plain_json(tmp_path):
     db = SynthDB(seed=5)
     M.train(settings(tmp_path), db, END)
     json.dumps(db.models[-1]["metrics"])                       # raises on numpy types
+
+
+def test_a_model_run_every_six_hours_stays_in_home_assistants_totals():
+    """AROME is stored once per run. Six hours on it is still its newest, and
+    the 24 h total must not swing as it comes and goes; a dead model drops out."""
+    from nevis_forecast.publish.mqtt import extras_from_db
+    from nevis_forecast.timeutil import utcnow
+
+    now = utcnow()
+    age = {1: 0.5, 2: 6.5, 3: 30}                        # run id: hours since it was fetched
+    mm = {1: 0.0, 2: 1.0, 3: 9.0}
+
+    class DB:
+        def latest_catchment(self):
+            return None
+
+        def latest_runs(self, models):
+            return [{"run_id": k, "model": f"m{k}", "fetched_at": now - timedelta(hours=a)} for k, a in age.items()]
+
+        def run_values(self, ids, variables):
+            t = pd.date_range(pd.Timestamp(now).ceil("h"), periods=48, freq="h")
+            return pd.concat([pd.DataFrame({"run_id": i, "variable": "precipitation", "valid_time": t, "value": mm[i]})
+                              for i in ids])
+
+        def active_mos_model(self, *a):
+            return None
+
+    _, fc, _, _ = extras_from_db(S0, DB())()
+    assert fc["models"] == 2 and fc["median_mm"] == 12.0
