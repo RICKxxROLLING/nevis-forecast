@@ -125,6 +125,66 @@ def test_gfs_fetch_retries_a_cut_off_file_from_the_fallback(tmp_path):
     assert len(seen) == n
 
 
+BOX = {"south": 12, "north": 21, "west": -67, "east": -57}
+GOOD = b"GRIB" + b"\0" * 200 + b"7777"
+
+
+def test_gfs_waits_for_files_not_out_yet_without_using_up_its_tries(tmp_path):
+    """The 04:00 UTC start is a few minutes before the last file some nights."""
+    asked, slept = {}, []
+
+    def handler(req: httpx.Request):
+        f = req.url.params.get("file", "aws")
+        asked[f] = asked.get(f, 0) + 1
+        late = f.endswith("f006") and asked[f] <= 6          # out after six looks, more than `retries`
+        return httpx.Response(404) if late else httpx.Response(200, content=GOOD)
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    files = gfs.fetch(wcfg.Gfs(), CYCLE, 6, BOX, tmp_path, client=client, sleep=slept.append,
+                      now=CYCLE + timedelta(hours=4))
+    assert [f.name[-4:] for f in files] == ["f000", "f003", "f006"] and all(map(gfs.is_whole_grib, files))
+    assert asked["gfs.t00z.pgrb2.0p25.f006"] == 7 and "aws" not in asked and slept == [20] * 6
+    # Never out: AWS is asked too, and it gives up after wait_minutes.
+    slept.clear()
+    gone = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(404)))
+    with pytest.raises(RuntimeError, match="unavailable"):
+        gfs.fetch(wcfg.Gfs(workers=1), CYCLE, 0, BOX, tmp_path / "b", client=gone, sleep=slept.append,
+                  now=CYCLE + timedelta(hours=4))
+    assert 3600 <= sum(slept) < 3700
+
+
+def test_gfs_old_cycle_goes_straight_to_the_full_archive(tmp_path):
+    def handler(req: httpx.Request):
+        return httpx.Response(404) if "nomads" in req.url.host else httpx.Response(200, content=GOOD)
+
+    slept = []
+    gfs.fetch(wcfg.Gfs(), CYCLE, 3, BOX, tmp_path, client=httpx.Client(transport=httpx.MockTransport(handler)),
+              sleep=slept.append, now=CYCLE + timedelta(days=20))
+    assert slept == []
+
+
+def test_gfs_drops_a_request_that_crawls_and_asks_again(tmp_path):
+    """20 and 22 Dec: single files took 7-25 min without ever failing."""
+    import time as _t
+    n = []
+
+    class Crawl(httpx.SyncByteStream):
+        def __iter__(self):
+            for _ in range(100):
+                _t.sleep(0.05)
+                yield b"GRIB"
+
+    def handler(req: httpx.Request):
+        n.append(req.url.host)
+        return httpx.Response(200, stream=Crawl()) if len(n) == 1 else httpx.Response(200, content=GOOD)
+
+    t0 = _t.monotonic()
+    (f,) = gfs.fetch(wcfg.Gfs(file_limit_s=0.2), CYCLE, 0, BOX, tmp_path,
+                     client=httpx.Client(transport=httpx.MockTransport(handler)), sleep=lambda s: None,
+                     now=CYCLE + timedelta(hours=4))
+    assert gfs.is_whole_grib(f) and n == ["nomads.ncep.noaa.gov"] * 2 and _t.monotonic() - t0 < 2
+
+
 def write_wrfout(run_dir: Path, hours: int = 3, rain_per_hour=(0.0, 1.2, 0.4), domain: str = "d03",
                  lats=None, lons=None) -> None:
     """Tiny 1 km-like grid around the island with hourly accumulated rain."""
@@ -525,7 +585,7 @@ def test_experiments_configure_schedule_and_never_touch_the_nightly_folders(cfg)
     assert wx.next_pending(cfg, spec) == (names[0], spec["cycles"][0])
     t = lambda h, m=0: datetime(2026, 12, 5, h, m, tzinfo=UTC)
     assert wx.can_start(t(14, 30), spec) and wx.can_start(t(23, 0), spec)
-    assert not wx.can_start(t(23, 30), spec)            # 4.5 h would end after 03:45
+    assert not wx.can_start(t(23, 30), spec)            # 4.5 h would end after 03:30
     assert not wx.can_start(t(8), spec)                 # the nightly run's hours
     assert not wx.can_start(t(22, 30), spec, "D_more_levels")   # 5.8 h
     assert wx.model_name("B_gf_3km", "wrf_1km_gp") == "exp:B_gf_3km:wrf_1km_gp"
@@ -741,21 +801,24 @@ def test_an_experiment_stopped_for_the_nightly_run_starts_no_new_step(cfg, wrf_h
 
 
 def test_no_experiment_starts_in_the_half_hour_before_the_nightly_run():
-    """It used to: past 03:45 the deadline rolled on to tomorrow's, so a run
-    could start at 03:50 and hold the PC through 04:15."""
+    """It used to: past the deadline it rolled on to tomorrow's, so a run
+    could start minutes before the nightly and hold the PC through its start."""
     from nevis_forecast.wrf import experiments as wx
-    spec = {"finish_by_utc": "03:45", "expected_hours": 4.5, "experiments": {"x": {"hours": 0.1}}}
+    spec = {"finish_by_utc": "03:30", "expected_hours": 4.5, "experiments": {"x": {"hours": 0.1}}}
     t = lambda d, h, m=0: datetime(2026, 12, d, h, m, tzinfo=UTC)  # noqa: E731
-    for hm in ((3, 46), (3, 50), (4, 0), (4, 14)):
+    for hm in ((3, 31), (3, 50), (3, 59), (4, 0), (4, 14)):
         assert not wx.can_start(t(5, *hm), spec, "x"), hm
-    assert wx.can_start(t(5, 3, 30), spec, "x")            # 6 min of work, done by 03:45
-    assert wx.next_nightly(t(5, 3, 50), spec) == t(5, 4, 15)
-    assert wx.next_nightly(t(5, 14, 15), spec) == t(6, 4, 15)
-    assert wx.stop_at(t(5, 14, 15), spec) == t(6, 4, 10)
+    assert wx.can_start(t(5, 3, 15), spec, "x")            # 6 min of work, done by 03:30
+    assert wx.next_nightly(t(5, 3, 50), spec) == t(5, 4, 0)
+    assert wx.next_nightly(t(5, 14, 15), spec) == t(6, 4, 0)
+    assert wx.stop_at(t(5, 14, 15), spec) == t(6, 3, 55)
+    real = wx.load()                                       # the live file agrees with the task's start
+    assert (real["finish_by_utc"], real["nightly_utc"]) == ("03:30", "04:00")
+    assert "$AtUtc = '04:00'" in (ROOT / "scripts" / "register-wrf-task.ps1").read_text(encoding="utf-8")
 
 
 def test_an_experiment_out_of_time_stops_itself_for_the_nightly_run(cfg, wrf_home, monkeypatch):
-    """Even frozen by a game: it must not be holding the PC at 04:15."""
+    """Even frozen by a game: it must not be holding the PC when the nightly starts."""
     from nevis_forecast.wrf import pause
     wrf_home.mkdir()
     calls = []

@@ -93,7 +93,7 @@ after the first full run: 32 GB. The log records `pruned_mb` and
    the router.
 9. **Nightly task.** In Windows PowerShell (no admin needed):
    `scripts\register-wrf-task.ps1`. It registers `\Nevis\Nevis WRF nightly`
-   at 04:15 UTC (23:15 at Beach in winter, 00:15 in summer), running `scripts/wrf-nightly.ps1`, which keeps
+   at 04:00 UTC (23:00 at Beach in winter, 00:00 in summer), running `scripts/wrf-nightly.ps1`, which keeps
    the PC awake and runs `scripts/wrf-nightly.sh` in WSL. It runs only while
    you are signed in (so no password is stored); it starts late if the PC
    was off then, and wakes the PC from sleep only if wake timers are
@@ -111,9 +111,9 @@ after the first full run: 32 GB. The log records `pruned_mb` and
 ## The nightly run
 
 `scripts/wrf-nightly.sh` picks the newest 00 UTC cycle (the day before's
-before 04 UTC), pulls `main`, loads `.env`, and runs every step through
+before 03:30 UTC), pulls `main`, loads `.env`, and runs every step through
 `store`. It skips a cycle that is already stored, and it never runs twice
-at once. It finishes around 11:00 UTC (10:53–11:06 on 24–30 Nov), about an hour before the 12 UTC issue time the day-ahead table scores; a run finishing after 12 UTC drops that day from the table (the previous run is too short to cover it). Each night stores a
+at once. With C physics it stored at 11:42–12:23 UTC from a 04:15 start (19–23 Dec); see "C pinned" for the earlier start. That is close to the 12 UTC issue time the day-ahead table scores; a run finishing after 12 UTC drops that day from the table (the previous run is too short to cover it). Each night stores a
 `forecast_run` (`wrf-home` / `wrf_1km`, the house point) and a `wrf_field`
 row (the map). The page (an image from 2026-11-24 or later) shows the map
 card once the first row exists; the card says "stale" after 36 h without
@@ -176,9 +176,9 @@ WRF uses all 8 cores for hours, on the PC that is also used for games. So:
   `~/nevis-wrf/logs/pauses.tsv`; each step records its `paused_seconds`, and
   the kill criterion counts only the rest. A paused experiment shows as
   `paused`, not `stalled`.
-- **The cutoffs.** An experiment only starts if it should finish by 03:45
-  UTC, but a pause can push it past that. The nightly run waits 30 min for
-  the lock, then stops the experiment (`wrf-pause.sh stop-experiments`): it
+- **The cutoffs.** An experiment only starts if it should finish by 03:30
+  UTC, but a pause can push it past that. It stops itself at 03:55; if one
+  still holds the lock, the nightly run (04:00) stops it after a minute (`wrf-pause.sh stop-experiments`): it
   is marked `interrupted` and runs again another day. The nightly run itself
   is never paused, so it is stored before the 12 UTC scoring.
 - A paused run keeps its memory (WSL may use up to 24 GB, `.wslconfig`); only the CPU is freed.
@@ -243,7 +243,7 @@ with one change each:
 
 It runs by day on the PC (`scripts/wrf-experiments.sh`, task "Nevis WRF
 experiments", 14:15 UTC) in `~/nevis-wrf/experiments/<name>`. It shares the
-nightly run's lock and starts a run only if it should finish by 03:45 UTC.
+nightly run's lock and starts a run only if it should finish by 03:30 UTC.
 The nightly run now waits up to 2 h for that lock instead of skipping a night.
 
 Its maps are stored as `exp:<name>:<model>` in `wrf_verify_field`. The
@@ -318,6 +318,13 @@ config/wrf.yaml, and the scores no longer change it.
   11:52, 11:50, 12:23 and 11:50 UTC on 19–23 Dec; the old setup normally at
   10:40–11:08. 22 Dec missed it: the GFS download took 37 min instead of 7.
   A missed night is still a forecast on the page, but not a day-ahead case.
+- **Earlier start (Riley's call, 2026-12-23).** The nightly starts at 04:00
+  UTC instead of 04:15. On 20–23 Dec the last GFS file reached AWS between
+  03:46 and 04:02, so the download now waits for a file that isn't out yet.
+  It also fetches three at a time and drops a request after 90 s: files
+  normally take ~20 s, but single ones crawled for 7–25 min on 20 and 22 Dec
+  without ever failing. Expected: stored ~20 min earlier on a normal night,
+  more on a slow one. The experiments' cutoffs moved with it (03:30, 03:55).
 - Use stored times for this, not `compute_seconds`, which read up to 25 min
   short of the wall clock on these nights.
 

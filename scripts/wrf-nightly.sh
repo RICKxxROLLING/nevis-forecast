@@ -10,18 +10,16 @@ REPO=~/nevis-forecast
 LOGS=~/nevis-wrf/logs
 mkdir -p "$LOGS"
 
-# The 00 UTC GFS is complete about 4 h after the cycle; before 04 UTC use
-# the day before's.
-if [ "$(date -u +%H)" -lt 4 ]; then
-    CYCLE=$(date -u -d yesterday +%Y%m%d)00
-else
-    CYCLE=$(date -u +%Y%m%d)00
-fi
+# The 00 UTC GFS is complete about 4 h after the cycle, and the run starts
+# at 04:00 UTC (it waits for files not out yet). Before 03:30 use the day
+# before's. Not 04:00: WSL's clock can be a little behind Windows', and at
+# 03:59:59 this would take last night's cycle and skip tonight's.
+CYCLE=$(date -u -d '210 minutes ago' +%Y%m%d)00
 LOG="$LOGS/$CYCLE.log"
 
 exec 9>"$LOGS/.lock"
 # The nightly run comes first. A daytime physics experiment should be done
-# by 03:45 UTC and stops itself at 04:10 if it is not (it ran slow, or a
+# by 03:30 UTC and stops itself at 03:55 if it is not (it ran slow, or a
 # game froze it). If one still holds the PC a minute after the start, stop
 # it now: it runs again another day.
 if ! flock -w 60 9; then

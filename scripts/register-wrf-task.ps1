@@ -1,15 +1,15 @@
 # Phase 3 trial: register (or update) the nightly WRF task for the current
-# user. Runs daily at 04:15 UTC, fixed in UTC so daylight saving never moves
-# it: just after the 00 UTC GFS is complete, and early enough that a 54 h run
-# (~7.2 h) is stored before 12 UTC, the issue time the day-ahead model table
-# scores. That is 23:15 at Beach in winter, 00:15 in summer.
+# user. Runs daily at 04:00 UTC, fixed in UTC so daylight saving never moves
+# it: as the last 00 UTC GFS files come out (the run waits for them), and early
+# enough that a 54 h run (~7.5 h) is stored before 12 UTC, the issue time the day-ahead model table
+# scores. That is 23:00 at Beach in winter, 00:00 in summer.
 # Only while this user is signed in (so no password is stored); wakes the PC
 # if wake timers are allowed; starts late if the PC was off at the time.
-param([string]$AtUtc = '04:15', [switch]$Experiments, [switch]$Watcher)
+param([string]$AtUtc = '04:00', [switch]$Experiments, [switch]$Watcher)
 # -Experiments: the daytime physics screen instead (14:15 UTC, scripts/wrf-experiments.ps1).
 # -Watcher: the background watcher that pauses WRF while a game is on
 #   (scripts/wrf-watch.ps1), started at logon and kept running.
-if ($Experiments -and $AtUtc -eq '04:15') { $AtUtc = '14:15' }
+if ($Experiments -and $AtUtc -eq '04:00') { $AtUtc = '14:15' }
 
 if ($Watcher) {
     $watch = Join-Path $PSScriptRoot 'wrf-watch.ps1'
