@@ -292,6 +292,35 @@ Grell–Freitas is the likely cause (B alone 0.98, H 1.33 on 1–2 Dec).
   against the nightly's 12.5); that rests on 9 wet hours, none caught by
   any test.
 
+## C pinned (2026-12-23)
+
+The nightly runs C (aerosol-aware Thompson on GFS), set by `promote: pin:` in
+config/wrf.yaml, and the scores no longer change it.
+
+| 4–6 Dec, Guadeloupe 1 km | rain ÷ radar | skill (mean FSS 11/21 km) | Nevis gauges, 66 mm |
+|---|---|---|---|
+| Old nightly | 0.49 | 0.23 | 39 mm |
+| **C** | **0.64** | **0.27** | **44 mm** |
+| B | 2.43 | 0.29 | 126 mm |
+| H (B + C) | 2.89 | 0.29 | 131 mm |
+
+- The auto-pick had already moved the nightly to C on 19 Dec, once B and H
+  were ruled out as too wet and C passed the gauge rule on the rescored
+  gauges (21.0 of the old nightly's 24.2 mm, 87 %).
+- It would not have stayed: the auto-pick changed the physics six times from
+  9 to 19 Dec, and it needs the 1–2 Dec nights, which leave the 45-day
+  scoring window in mid-January. With no control scores it goes back to
+  config/wrf.yaml.
+- `physics:` in config/wrf.yaml stays the old setup: the experiments are
+  each one change from it, and it is the fallback for a night on which C
+  fails in its first 30 minutes. C is then tried again the next night.
+- **C is slower, and close to the 12 UTC day-ahead cutoff.** Stored at 11:42,
+  11:52, 11:50, 12:23 and 11:50 UTC on 19–23 Dec; the old setup normally at
+  10:40–11:08. 22 Dec missed it: the GFS download took 37 min instead of 7.
+  A missed night is still a forecast on the page, but not a day-ahead case.
+- Use stored times for this, not `compute_seconds`, which read up to 25 min
+  short of the wall clock on these nights.
+
 ## Terrain on the 1 km grid (investigated 2026-12-07)
 
 The 1 km grid has Nevis at 597 m and St Kitts at 781 m (real 985 and

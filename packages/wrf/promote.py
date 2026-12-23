@@ -27,6 +27,10 @@ work_dir/promotions.log, and each run's map carries the name ("physics").
 If the scores can't be fetched, the saved choice stands. A nightly run that
 fails with an adopted experiment puts it on the failed list, so it is never
 picked again until that list is cleared.
+
+`promote: pin:` in config/wrf.yaml overrides all of this: the nightly always
+runs that experiment and the scores are not read. A pinned run that fails is
+logged but not put on the failed list, so the next night tries it again.
 """
 
 from __future__ import annotations
@@ -118,6 +122,12 @@ def decide(cfg: WrfConfig, spec: dict | None = None, get=None, now: datetime | N
     failed = set(old.get("failed", []))
     spec = spec if spec is not None else wx.load()
     now = now or datetime.now(UTC)
+    if cfg.promote.pin:
+        if cfg.promote.pin not in spec.get("experiments", {}):
+            raise ValueError(f"promote.pin {cfg.promote.pin}: no such experiment")
+        pick = {"name": cfg.promote.pin, "skill": None, "control_skill": None,
+                "why": {cfg.promote.pin: "pinned in config/wrf.yaml"}, "from": "pin"}
+        return _save(work, old, pick, failed, now)
     try:
         resp = (get or httpx.get)(cfg.promote.screen_url, timeout=30)
         resp.raise_for_status()
@@ -128,6 +138,11 @@ def decide(cfg: WrfConfig, spec: dict | None = None, get=None, now: datetime | N
         keep = old.get("name") if old.get("name") in spec.get("experiments", {}) and old.get("name") not in failed else None
         pick = {**{k: old.get(k) for k in ("skill", "control_skill", "why")}, "name": keep,
                 "from": f"saved ({type(e).__name__})"}
+    return _save(work, old, pick, failed, now)
+
+
+def _save(work: Path, old: dict, pick: dict, failed: set[str], now: datetime) -> dict:
+    """Write the choice to STATE, and a line to HISTORY if it changed."""
     state = {**pick, "failed": sorted(failed), "decided_at": now.isoformat()}
     if pick["name"] != old.get("name"):
         line = (f"{now:%Y-%m-%d %H:%M} UTC  {old.get('name') or 'config/wrf.yaml'} -> "
@@ -140,14 +155,17 @@ def decide(cfg: WrfConfig, spec: dict | None = None, get=None, now: datetime | N
     else:
         state["changed_at"] = old.get("changed_at")
     work.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(state, indent=1), encoding="utf-8")
+    (work / STATE).write_text(json.dumps(state, indent=1), encoding="utf-8")
     return state
 
 
 def mark_failed(cfg: WrfConfig, name: str) -> None:
+    """Log an adopted experiment's failed night. Unless it is pinned, it is
+    never adopted again."""
     path = Path(cfg.work_dir).expanduser() / STATE
     st = _read(path)
-    st["failed"] = sorted(set(st.get("failed", [])) | {name})
+    if name != cfg.promote.pin:
+        st["failed"] = sorted(set(st.get("failed", [])) | {name})
     st["name"] = None
     path.write_text(json.dumps(st, indent=1), encoding="utf-8")
     with (path.parent / HISTORY).open("a", encoding="utf-8") as fh:
@@ -163,7 +181,8 @@ def nightly_config(cfg: WrfConfig, spec: dict | None = None, get=None) -> tuple[
     name = st.get("name")
     if not name:
         return cfg, None
-    print(f"physics: {name} (promoted from the screen: {st['why'].get(name, '')})")
+    how = "" if st["from"] == "pin" else "promoted from the screen: "
+    print(f"physics: {name} ({how}{st['why'].get(name, '')})")
     return wx.adopt(cfg, spec, name), name
 
 
