@@ -160,6 +160,8 @@ class Promote(BaseModel):
     night and clearly beats the nightly settings it was compared with."""
 
     enabled: bool = True
+    # Always this experiment, whatever the scores say (None: choose by score).
+    pin: str | None = None
     # The screen's scores, as the Nevis service publishes them.
     screen_url: str = "https://nevis.hireclan.org/api/onekm"
     # Guadeloupe 1 km against the radar (> 0.5 mm): the mean of the

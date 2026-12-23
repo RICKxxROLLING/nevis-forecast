@@ -402,13 +402,16 @@ def _wrf(a, settings, secrets) -> int:
     rec = r.run(lat, lon, steps=steps, store=store if can_store else None,
                 store_extra=store_extra if can_store else None)
     if promoted and rec["status"] != "ok" and not a.dry_run:
-        # The adopted experiment failed: never again, and if it failed early
-        # (real.exe refusing a setting takes seconds), run tonight as before.
+        # The adopted experiment failed: never again (unless it is pinned:
+        # tomorrow tries it again), and if it failed early (real.exe refusing
+        # a setting takes seconds), run tonight on config/wrf.yaml.
         from nevis_forecast.wrf import promote
 
         promote.mark_failed(base, promoted)
         spent = sum(s.get("seconds", 0) for s in rec.get("steps", []))
-        print(f"{promoted} failed after {spent:.0f} s; it won't be adopted again")
+        print(f"{promoted} failed after {spent:.0f} s; "
+              + ("pinned, so the next night tries it again" if promoted == base.promote.pin
+                 else "it won't be adopted again"))
         if spent < 1800:
             promoted = None
             r = runner.Runner(base, cycle, job=a.job)

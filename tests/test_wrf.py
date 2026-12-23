@@ -866,7 +866,7 @@ def test_the_best_qualifying_experiment_is_promoted_and_the_rest_say_why(cfg):
 def test_promotion_is_saved_logged_and_survives_the_site_being_down(cfg, tmp_path):
     from nevis_forecast.wrf import experiments as wx, promote
 
-    c = cfg.model_copy(update={"work_dir": str(tmp_path)})
+    c = cfg.model_copy(update={"work_dir": str(tmp_path), "promote": cfg.promote.model_copy(update={"pin": None})})
     spec = wx.load()
 
     class R:
@@ -888,6 +888,35 @@ def test_promotion_is_saved_logged_and_survives_the_site_being_down(cfg, tmp_pat
     assert promote.nightly_config(c, spec, get=lambda *a, **k: R())[1] is None           # nothing else qualifies
     assert promote.nightly_config(c.model_copy(update={"promote": c.promote.model_copy(update={"enabled": False})}),
                                   spec, get=lambda *a, **k: R()) == (c.model_copy(update={"promote": c.promote.model_copy(update={"enabled": False})}), None)
+
+
+def test_the_nightly_is_pinned_on_c_whatever_the_scores_say(cfg, tmp_path):
+    from nevis_forecast.wrf import experiments as wx, promote
+
+    c = cfg.model_copy(update={"work_dir": str(tmp_path)})
+    spec = wx.load()
+    assert c.promote.pin == "C_thompson_aerosol"
+    wx.check(c.promote.pin, spec["experiments"][c.promote.pin])
+
+    def never(*a, **k):
+        raise AssertionError("a pinned run doesn't read the scores")
+
+    night, name = promote.nightly_config(c, spec, get=never)
+    i, w = namelist.wrf_input(night, place(night), CYCLE, 34, 4), namelist.wps(night, place(night), CYCLE, "/work/static/x")
+    assert name == "C_thompson_aerosol"
+    assert "mp_physics                   = 28, 28, 28," in i and "cu_physics                   = 1, 0, 0," in i
+    assert "wif_input_opt                = 1," in i and "QNWFA_QNIFA_SIGMA_MONTHLY.dat" in w
+    assert "run_hours                    = 54," in i and night.work_dir == c.work_dir
+    # The experiments and the fallback still start from the old setup.
+    assert c.physics.mp_physics == 8 and c.namelist == {}
+    # A failed night is logged, and the next one tries C again.
+    promote.mark_failed(c, name)
+    assert promote._read(tmp_path / promote.STATE)["failed"] == []
+    assert "failed a nightly run" in (tmp_path / promote.HISTORY).read_text()
+    assert promote.nightly_config(c, spec, get=never)[1] == name
+    typo = c.model_copy(update={"promote": c.promote.model_copy(update={"pin": "C_typo"})})
+    with pytest.raises(ValueError, match="no such experiment"):
+        promote.nightly_config(typo, spec, get=never)
 
 
 def test_finer_terrain_gets_its_own_static_fields_and_the_nightly_keeps_its_old_ones(cfg):
