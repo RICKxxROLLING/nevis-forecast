@@ -179,9 +179,9 @@ def _hhmm(spec: dict, key: str, default: str) -> tuple[int, int]:
 
 
 def next_nightly(now: datetime, spec: dict) -> datetime:
-    """When the nightly run next starts (`nightly_utc`, 04:15 UTC by
+    """When the nightly run next starts (`nightly_utc`, 04:00 UTC by
     default, as scripts/register-wrf-task.ps1 sets it)."""
-    hh, mm = _hhmm(spec, "nightly_utc", "04:15")
+    hh, mm = _hhmm(spec, "nightly_utc", "04:00")
     at = now.astimezone(UTC).replace(hour=hh, minute=mm, second=0, microsecond=0)
     return at if at > now else at + timedelta(days=1)
 
@@ -198,14 +198,14 @@ def stop_at(now: datetime, spec: dict) -> datetime:
 def can_start(now: datetime, spec: dict, name: str | None = None) -> bool:
     """Only if it should be done well before the next nightly run (by
     `finish_by_utc` on that run's day)."""
-    hh, mm = _hhmm(spec, "finish_by_utc", "03:45")
-    # The deadline belongs to the next nightly run. Between 03:45 and 04:15
+    hh, mm = _hhmm(spec, "finish_by_utc", "03:30")
+    # The deadline belongs to the next nightly run. Between 03:30 and 04:00
     # it is today's, already passed, so nothing starts (it used to roll on
     # to tomorrow's and let a run start minutes before the nightly).
     deadline = next_nightly(now, spec).replace(hour=hh, minute=mm)
     if deadline <= now:
         return False
-    # The nightly run holds the PC from 04:15 to ~14:00 UTC; never start in it.
+    # The nightly run holds the PC from 04:00 to ~14:00 UTC; never start in it.
     if 4 <= now.astimezone(UTC).hour < 13:
         return False
     hours = (spec.get("experiments", {}).get(name, {}) or {}).get("hours") if name else None

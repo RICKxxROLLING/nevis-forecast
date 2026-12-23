@@ -56,6 +56,19 @@ class Gfs(BaseModel):
     margin_deg: float = 3.0           # beyond the outer domain on each side
     timeout_s: float = 120
     retries: int = 3
+    # Files fetched at once. NOAA allows 120 requests a minute per address
+    # (NWS SCN 21-32); 19 files, 3 at a time, stay far below it.
+    workers: int = Field(default=3, ge=1, le=6)
+    # One NOMADS file normally takes ~20 s; some crawl for 8-25 min without
+    # failing (20 and 22 Dec 2026). Past this it is dropped and asked again.
+    file_limit_s: float = Field(default=90, gt=0)
+    aws_limit_s: float = Field(default=900, gt=0)      # the whole ~500 MB file
+    # The run starts at 04:00 UTC and the last file can appear a few minutes
+    # later: ask again every poll_s, for up to wait_minutes, trying AWS too
+    # once NOMADS has been without it for aws_after_s.
+    poll_s: float = Field(default=20, gt=0)
+    aws_after_s: float = Field(default=300, ge=0)
+    wait_minutes: float = Field(default=60, ge=0)
 
 
 class Arpege(BaseModel):

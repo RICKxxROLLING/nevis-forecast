@@ -2,8 +2,8 @@
 # PEAK physics screen: run the experiments in config/wrf_experiments.yaml
 # one after another, by day only (docs/PHASE3-WRF.md, "Why PEAK is dry").
 # Shares the nightly run's lock, so the two never overlap; each run starts
-# only if it should finish before 03:45 UTC. One that overruns (paused for a
-# game, say) stops itself at 04:10 UTC, before the 04:15 nightly run, and
+# only if it should finish before 03:30 UTC. One that overruns (paused for a
+# game, say) stops itself at 03:55 UTC, before the 04:00 nightly run, and
 # runs again another day. Started by Windows Task
 # Scheduler through scripts/wrf-experiments.ps1 (14:15 UTC daily).
 set -u

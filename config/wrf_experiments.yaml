@@ -2,7 +2,7 @@
 #
 # Each experiment re-runs past nights with ONE change from config/wrf.yaml,
 # in its own folder (work_dir/<name>), during the day only (never over the
-# 04:15 UTC nightly run). Nothing goes into the forecast or its scores: the
+# 04:00 UTC nightly run). Nothing goes into the forecast or its scores: the
 # maps are stored as `exp:<name>:<model>` in wrf_verify_field, and the
 # Nevis service scores them against the Guadeloupe radar and the Nevis
 # gauges beside the nightly run's own maps for the same hours (/1km).
@@ -19,12 +19,12 @@ lead_hours: 24
 # nights (row control_side_nights) and never adopted by promote.py.
 cycles: ["2026120100", "2026120200"]
 work_dir: ~/nevis-wrf/experiments
-# A run is only started if it should finish this long before 04:15 UTC.
-finish_by_utc: "03:45"
+# A run is only started if it should finish this long before 04:00 UTC.
+finish_by_utc: "03:30"
 # When the nightly run starts (scripts/register-wrf-task.ps1). An experiment
 # still running this many minutes before it stops itself, even if a game
 # froze it, so the nightly run never waits; it runs again another day.
-nightly_utc: "04:15"
+nightly_utc: "04:00"
 stop_before_nightly_minutes: 5
 expected_hours: 4.5
 
