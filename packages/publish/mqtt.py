@@ -95,6 +95,13 @@ ENTITIES = (
 CATCH_RANGE = (200.0, 6000.0)
 
 
+def with_all_fields(st: dict, topic: str) -> dict:
+    """Every field a discovery template on `topic` reads, null where there is
+    no value. A missing key makes HA log a template warning on every message;
+    null reads as unknown, and the availability topics still apply."""
+    return {**{e.field: None for e in ENTITIES if e.topic == topic}, **st}
+
+
 def nowcast_source(res: NowcastResult | None, settings: Settings) -> str:
     """What the published nowcast is made from, for the `source` attribute."""
     ly = (res.layers if res is not None else None) or {}
@@ -205,7 +212,9 @@ def build_state(res: NowcastResult | None, settings: Settings, catch_gal_per_in:
         "skill": "unverified until the weekly report shows it beating persistence and climatology",
         "calibration": ("adopted for " + ", ".join(f"{h} h" for h in sorted(res.calibration))
                         if res is not None and res.calibration else "off: waiting for verification data at the house gauge"),
-        "catchment": ("ESTIMATE" if catch_gal_per_in is not None else "not available: needs the house rain gauge and cistern")
+        "catchment": ("ESTIMATE" if catch_gal_per_in is not None else
+                      f"not available: needs {settings.catchment.min_valid_events} storms of at least "
+                      f"{settings.catchment.min_event_rain_in} in at the house while the cistern has room (not overflowing)")
                      if settings.catchment.enabled else "no cistern at this site",
         "forecast_rain_24h": ((f"bias-corrected (MOS {forecast_24h['version']}); raw median {forecast_24h.get('raw_median_mm')} mm"
                                if forecast_24h and forecast_24h.get("mode") == "corrected"
@@ -233,7 +242,7 @@ def build_state(res: NowcastResult | None, settings: Settings, catch_gal_per_in:
                              if steer else None)
     layers = {"nowcast": nowcast_ok, "catch": catch_gal_per_in is not None, "models": forecast_24h is not None,
               "skill": skill is not None, "days": days_ok}
-    return {"state": st, "attributes": attrs, "layers": layers}
+    return {"state": with_all_fields(st, "state"), "attributes": attrs, "layers": layers}
 
 
 def soon_skill(rec: dict | None) -> str:
@@ -271,7 +280,7 @@ def soon_state(r, now: datetime | None = None) -> dict:
         "motion": (ly.get("radar") or {}).get("motion") or (ly.get("stations") or {}).get("steering"),
         "skill": soon_skill(getattr(r, "record", None) if r is not None else None),
     }
-    return {"state": st, "attributes": attrs, "layers": {"soon": ok}}
+    return {"state": with_all_fields(st, "soon"), "attributes": attrs, "layers": {"soon": ok}}
 
 
 def discovery_payloads(settings: Settings) -> dict[str, dict]:

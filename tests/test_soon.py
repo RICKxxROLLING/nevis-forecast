@@ -192,7 +192,7 @@ def test_mqtt_entities_and_state():
     assert st["state"]["rain_soon"] == "OFF" and st["state"]["minutes_until_rain"] is None
     assert st["state"]["rain_prob_10min"] == 20 and st["layers"] == {"soon": True}
     off = soon_state(im.Soon(NOW, "unavailable"), NOW)
-    assert off["layers"] == {"soon": False} and "rain_soon" not in off["state"]
+    assert off["layers"] == {"soon": False} and off["state"]["rain_soon"] is None
 
 
 def test_verify_counts_hits_and_lead_time():

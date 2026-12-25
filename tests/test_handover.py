@@ -51,9 +51,9 @@ def test_catch_ratio_and_expected_catch_agree_and_stay_in_range():
     assert mm is not None
     for bad in (150.0, 7000.0):           # a fault: never published, both go unavailable
         q = build_state(result(), S, bad, None, NOW)
-        assert "catchment_ratio" not in q["state"] and "expected_catch_3h" not in q["state"] and not q["layers"]["catch"]
+        assert q["state"]["catchment_ratio"] is None and q["state"]["expected_catch_3h"] is None and not q["layers"]["catch"]
     none = build_state(result(), S, None, None, NOW)
-    assert "expected_catch_3h" not in none["state"]      # no fallback constant
+    assert none["state"]["expected_catch_3h"] is None      # no fallback constant
 
 
 def test_24h_mode_and_skill():
@@ -62,7 +62,7 @@ def test_24h_mode_and_skill():
     assert p["state"]["forecast_24h_mode"] == "pass_through" and p["state"]["nowcast_skill"] == 12
     assert p["layers"]["skill"]
     q = build_state(result(), S, None, None, NOW)
-    assert "nowcast_skill" not in q["state"] and not q["layers"]["skill"] and not q["layers"]["models"]
+    assert q["state"]["nowcast_skill"] is None and not q["layers"]["skill"] and not q["layers"]["models"]
 
 
 class FakeClient:
@@ -184,7 +184,7 @@ def test_today_and_tomorrow_reach_home_assistant():
     assert p["state"]["rain_today"] == 3.0 and p["state"]["rain_tomorrow"] == 4.4 and p["layers"]["days"]
     assert p["attributes"]["daily_rain"] == days
     q = build_state(result(), S, None, None, NOW)
-    assert "rain_tomorrow" not in q["state"] and not q["layers"]["days"]
+    assert q["state"]["rain_tomorrow"] is None and not q["layers"]["days"]
     ids = {c["default_entity_id"]: c for c in discovery_payloads(S).values()}
     assert ids["sensor.nevis_rain_tomorrow"]["unit_of_measurement"] == "mm"
     assert {"topic": "nevis/days/availability"} in ids["sensor.nevis_rain_tomorrow"]["availability"]

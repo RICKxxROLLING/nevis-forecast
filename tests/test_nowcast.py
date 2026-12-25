@@ -236,7 +236,7 @@ def test_stale_nowcast_takes_entities_unavailable(convective):
     res = compute(convective, GRID, PTS, NowcastParams(), convective[-1][0] + timedelta(hours=1))
     p = build_state(res, S, None, None, now=convective[-1][0] + timedelta(hours=1))
     assert p["layers"] == {"nowcast": False, "catch": False, "models": False, "skill": False, "days": False}
-    assert "rain_prob_1h" not in p["state"]
+    assert p["state"]["rain_prob_1h"] is None
     assert p["state"]["nowcast_age"] >= 60
 
 
@@ -249,6 +249,18 @@ def test_current_nowcast_publishes_probabilities_and_labels_the_proxy(convective
     assert p["state"]["rain_imminent"] in ("ON", "OFF")
     assert "expected_catch_3h" in p["state"]
     assert "PROXY" in p["attributes"]["source"] and "NOT corrected" in p["attributes"]["forecast_rain_24h"]
+
+
+def test_state_always_carries_every_field_the_templates_read():
+    """A key missing from the JSON makes HA log a warning per message."""
+    import re
+
+    from nevis_forecast.publish.mqtt import soon_state
+
+    sent = {"nevis/state": build_state(None, S, None, None)["state"], "nevis/soon/state": soon_state(None)["state"]}
+    for cfg in discovery_payloads(S).values():
+        field = re.search(r"value_json\.(\w+)", cfg["value_template"])[1]
+        assert field in sent[cfg["state_topic"]], field
 
 
 def test_discovery_layers_availability():
