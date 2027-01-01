@@ -219,6 +219,23 @@ details.about p { margin: 4px 0; }
 .day .drng { position: relative; height: 6px; border-radius: 3px; background: var(--wash); margin-top: 8px; }
 .day .drng i { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: color-mix(in srgb, var(--wx-rain) 45%, transparent); min-width: 3px; }
 .day .drng b { position: absolute; top: -2px; width: 4px; height: 10px; margin-left: -2px; border-radius: 2px; background: var(--wx-rain); }
+/* Each day card is a button that opens the day's timing below the strip. */
+button.day { display: flex; flex-direction: column; justify-content: flex-start; font: inherit; color: inherit; width: 100%; cursor: pointer; -webkit-appearance: none; appearance: none; transition: border-color .15s; }
+button.day > span { display: block; }
+button.day:hover, button.day[aria-expanded="true"] { border-color: var(--s1); }
+button.day[aria-expanded="true"] { box-shadow: inset 0 0 0 1px var(--s1); }
+button.day:focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
+.day svg.chev { width: 16px; height: 16px; margin: 8px auto -4px; color: var(--muted); transition: transform .15s; }
+.day[aria-expanded="true"] svg.chev { transform: rotate(180deg); color: var(--s1); }
+#day-detail { border: 1px solid var(--ring); border-radius: 12px; padding: 14px 16px 12px; margin: -6px 0 16px; }
+#day-detail h3 { margin: 0 0 10px; }
+.parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-bottom: 14px; }
+.parts .day { background: var(--wash); border-color: transparent; }
+.parts .day svg { width: 40px; height: 40px; }
+.legend i.hr-med { background: var(--wx-rain); }
+.legend i.hr-hi { background: color-mix(in srgb, var(--wx-rain) 35%, transparent); }
+@media (max-width: 480px) { #day-detail { padding: 12px 10px; } .parts { grid-template-columns: repeat(2, minmax(0, 1fr)); } .parts .day .dword { display: block; } }
+@media (prefers-reduced-motion: reduce) { .day, .day svg.chev { transition: none; } }
 body[data-page="lab"] main { display: flex; flex-direction: column; }
 body[data-page="lab"] main > * { order: 5; }
 body[data-page="lab"] main > header { order: 0; }
@@ -257,6 +274,7 @@ body[data-page="lab"] main > footer { order: 9; }
   <symbol id="i-pulse" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-6 5 12 2.5-6h4"/></symbol>
   <symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.01"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 4.1L2.6 17.5A2 2 0 0 0 4.3 20.5h15.4a2 2 0 0 0 1.7-3L13.7 4.1a2 2 0 0 0-3.4 0z"/><path d="M12 9.5v4.5M12 17.2v.01"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9.5l6 6 6-6"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
   <symbol id="i-timer" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 13.5V10M9.5 2.5h5"/></symbol>
   <symbol id="i-umbrella" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 18 0z"/><path d="M12 12v6.5a2 2 0 0 1-4 0M12 3v-.5"/></symbol>
@@ -362,7 +380,8 @@ body[data-page="lab"] main > footer { order: 9; }
     <div class="kicker"><svg class="ic" aria-hidden="true"><use href="#i-calendar"/></svg>The next few days</div>
     <h2 id="st-days-h">The forecast</h2>
     <p class="sub" id="st-days-sub"></p>
-    <div class="days-strip fc-only" id="days-strip" aria-label="Rain each day, median of the models"></div>
+    <div class="days-strip fc-only" id="days-strip" aria-label="Rain each day, median of the models. Select a day to see when the rain is expected."></div>
+    <div class="fc-only hidden" id="day-detail" role="region" aria-label="Rain through the day"></div>
     <div class="row lab-only">
       <div class="sub" style="margin:0">Rain each day, by model. Local days (<span class="tza">AST</span>); * marks a day only partly ahead.</div>
       <div class="seg" role="group" aria-label="View"><button aria-pressed="true" data-view="chart">Chart</button><button aria-pressed="false" data-view="table">Table</button></div>
@@ -1828,18 +1847,101 @@ function drawDayStrip(fc, ops) {
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(new Date());
   const rows = days.map(d => { const v = ops(d).filter(x => x != null); return { d, mm: median(v), lo: Math.min(...v), hi: Math.max(...v) }; });
   const top = Math.max(5, ...rows.map(r => r.hi || 0));
-  $("#days-strip").style.gridTemplateColumns = `repeat(${Math.max(3, rows.length)}, minmax(0, 1fr))`;
-  $("#days-strip").innerHTML = rows.map(({ d, mm, lo, hi }) => {
+  const strip = $("#days-strip"), focused = strip.contains(document.activeElement) ? document.activeElement.dataset.date : null;
+  strip.style.gridTemplateColumns = `repeat(${Math.max(3, rows.length)}, minmax(0, 1fr))`;
+  strip.innerHTML = rows.map(({ d, mm, lo, hi }) => {
     const iso = d.date + "T16:00:00Z", kind = dayKind(mm), isToday = d.date === today;
     const name = isToday ? "Today" : new Intl.DateTimeFormat("en-GB", { timeZone: TZ, weekday: "short" }).format(new Date(iso));
     const date = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, day: "numeric", month: "short" }).format(new Date(iso));
-    return `<div class="day${isToday ? " today" : ""}">
-      <div class="dname">${esc(name)}</div><div class="ddate">${esc(date)}${d.complete_day ? "" : isToday ? " · rest of day" : " · part day"}</div>
-      ${wxSvg(kind, false)}<div class="dword">${esc(WX[kind])}</div>
-      <div class="dmm">${esc(mm != null && mm < 0.2 ? `0 ${rU()}` : rainWords(mm))}</div>
-      <div class="drange" title="Range across the models">${hi - lo >= 0.2 ? `models ${rnum(lo, lo < 10 ? 1 : 0)}–${rain(hi, hi < 10 ? 1 : 0)}` : "models agree"}</div>
-      <div class="drng" aria-hidden="true"><i style="left:${(100 * lo / top).toFixed(1)}%;width:${(100 * (hi - lo) / top).toFixed(1)}%"></i><b style="left:${(100 * (mm || 0) / top).toFixed(1)}%"></b></div></div>`;
+    return `<button type="button" class="day${isToday ? " today" : ""}" data-date="${esc(d.date)}" aria-expanded="${d.date === DAY.open}" aria-controls="day-detail">
+      <span class="dname">${esc(name)}</span><span class="ddate">${esc(date)}${d.complete_day ? "" : isToday ? " · rest of day" : " · part day"}</span>
+      ${wxSvg(kind, false)}<span class="dword">${esc(WX[kind])}</span>
+      <span class="dmm">${esc(zeroOrRain(mm))}</span>
+      <span class="drange" title="Range across the models">${esc(modelRange(lo, hi))}</span>
+      <span class="drng" aria-hidden="true"><i style="left:${(100 * lo / top).toFixed(1)}%;width:${(100 * (hi - lo) / top).toFixed(1)}%"></i><b style="left:${(100 * (mm || 0) / top).toFixed(1)}%"></b></span>
+      ${icon("chev", "chev")}</button>`;
   }).join("");
+  // The strip is rebuilt on every refresh: keep the keyboard where it was.
+  if (focused) { const b = strip.querySelector(`[data-date="${focused}"]`); if (b) b.focus({ preventScroll: true }); }
+  strip.querySelectorAll("button.day").forEach(b => b.addEventListener("click", () => {
+    DAY.open = DAY.open === b.dataset.date ? null : b.dataset.date;
+    strip.querySelectorAll("button.day").forEach(x => x.setAttribute("aria-expanded", String(x.dataset.date === DAY.open)));
+    drawDayDetail(fc);
+  }));
+  if (!rows.some(r => r.d.date === DAY.open)) DAY.open = null;
+  drawDayDetail(fc);
+}
+/* ---------- one day opened: parts of the day, then hour by hour ---------- */
+const DAY = { open: null };   // the open card's date; survives the 5-minute refresh
+const PARTS = [["Overnight", 0, "overnight"], ["Morning", 6, "in the morning"], ["Afternoon", 12, "in the afternoon"], ["Evening", 18, "in the evening"]];
+const zeroOrRain = (mm) => mm != null && mm < 0.2 ? `0 ${rU()}` : rainWords(mm);
+const modelRange = (lo, hi) => hi - lo >= 0.2 ? `models ${rnum(lo, lo < 10 ? 1 : 0)}–${rain(hi, hi < 10 ? 1 : 0)}` : "models agree";
+function partKind(mm) { return mm == null ? "unknown" : mm < 0.2 ? "sun" : mm < 1 ? "partly" : mm < 3 ? "shower" : mm < 8 ? "rain" : "heavy"; }
+const hh = (n) => `${String(n).padStart(2, "0")}:00`;
+function dayTiming(fc, d) {
+  // The same models as the card: only those with a total for the whole day,
+  // so a model that runs out at noon can't make the evening look drier.
+  const models = Object.entries(d.by_model).filter(([m, v]) => !isTrial(m) && v != null).map(([m]) => m);
+  const ymd = new Intl.DateTimeFormat("en-CA", { timeZone: TZ });
+  const hours = [];
+  for (const x of fc.hours) {
+    const t0 = new Date(new Date(x.t).getTime() - 3600e3);   // t ends the hour the rain fell in
+    if (ymd.format(t0) !== d.date) continue;
+    const v = models.map(m => x.by_model[m]).filter(y => y != null);
+    hours.push({ h: localHour(t0.toISOString()), by: x.by_model, med: v.length ? median(v) : null, hi: v.length ? Math.max(...v) : null, wet: v.filter(y => y >= 0.2).length });
+  }
+  const parts = PARTS.map(([name, from, when]) => {
+    const hs = hours.filter(x => x.h >= from && x.h < from + 6);
+    if (!hs.length) return null;                             // already over
+    const sums = models.map(m => hs.reduce((a, x) => a + (x.by[m] ?? 0), 0));
+    return { name, when, from: hs[0].h, to: from + 6, mm: median(sums), lo: Math.min(...sums), hi: Math.max(...sums), wet: sums.filter(y => y >= 0.2).length };
+  }).filter(Boolean);
+  return { models, hours, parts };
+}
+function dayTimingHead(parts) {
+  const top = parts.reduce((a, p) => p.mm > a.mm ? p : a, parts[0]);
+  const sum = parts.reduce((a, p) => a + p.mm, 0);
+  if (top.mm < 0.2) {
+    const maybe = parts.reduce((a, p) => p.wet > a.wet ? p : a, parts[0]);
+    return maybe.wet ? `Mostly dry, with a chance of a shower ${maybe.when}` : "Dry throughout";
+  }
+  if (parts.length === 1) return `About ${rainWords(top.mm)} ${top.when}`;
+  if (parts.length > 2 && top.mm < 0.4 * sum) return "Rain on and off, with no clear wettest part";
+  return `Wettest ${top.when}: about ${rainWords(top.mm)}`;
+}
+function drawDayDetail(fc) {
+  const box = $("#day-detail"), d = DAY.open && fc.days.find(x => x.date === DAY.open);
+  const T = d ? dayTiming(fc, d) : null;
+  box.classList.toggle("hidden", !T || !T.parts.length);
+  if (!T || !T.parts.length) { box.innerHTML = ""; hideTip(); return; }
+  const n = T.models.length;
+  box.innerHTML = `<h3>${esc(fmtDay(d.date + "T16:00:00Z"))} · ${esc(dayTimingHead(T.parts))}</h3>
+    <div class="parts">${T.parts.map(p => { const k = partKind(p.mm); return `<div class="day">
+      <div class="dname">${p.name}</div><div class="ddate">${hh(p.from)}–${hh(p.to)}</div>
+      ${wxSvg(k, p.to <= 6 || p.to > 18)}<div class="dword">${esc(WX[k])}</div>
+      <div class="dmm">${esc(zeroOrRain(p.mm))}</div>
+      <div class="drange">${esc(modelRange(p.lo, p.hi))}</div>
+      <div class="drange">${p.wet} of ${n} show rain</div></div>`; }).join("")}</div>
+    <div class="legend"><strong>Hour by hour, ${rU()}</strong><span><i class="hr-med"></i>middle of the models</span><span><i class="hr-hi"></i>wettest model</span></div>
+    <div class="chart" id="chart-day"></div>
+    <p class="muted" style="font-size:12px;margin:6px 0 0">The hours are a rough guide: models often agree on a shower but not on its hour. The parts of the day are more dependable.</p>`;
+  const c = $("#chart-day");
+  const f = frame(c, 24, niceMax(rv(Math.max(0.5, ...T.hours.map(x => x.hi ?? 0)))), [], 150, rv);
+  f.svg.setAttribute("aria-label", "Rain by hour: " + (T.hours.filter(x => x.med >= 0.2).map(x => `${hh(x.h)} ${rain(x.med)}`).join(", ") || "no hour where most models show rain"));
+  const slot = f.iw / 24, w = Math.max(3, slot * 0.7);
+  for (let i = 0; i <= 24; i += f.W < 420 ? 6 : 3) el("text", { x: f.m.l + i * slot, y: f.H - 8, "text-anchor": i === 24 ? "end" : "middle" }, f.svg).textContent = hh(i);
+  const first = T.hours[0].h;   // today: the hours already gone are shaded, not drawn as dry
+  if (first > 0) el("rect", { x: f.m.l, y: f.m.t, width: first * slot, height: f.ih, fill: "var(--wash)" }, f.svg);
+  for (const x of T.hours) {
+    const x0 = f.x(x.h) - w / 2;
+    if (x.hi > 0) el("path", { d: roundTopBar(x0, w, f.y(x.hi), f.y(0)), fill: "var(--wx-rain)", "fill-opacity": 0.35 }, f.svg);
+    if (x.med > 0) el("path", { d: roundTopBar(x0, w, f.y(x.med), f.y(0)), fill: "var(--wx-rain)" }, f.svg);
+  }
+  crosshair(c, f, (i) => {
+    const x = T.hours.find(y => y.h === i);
+    if (!x) return `<div>${hh(i)}–${hh(i + 1)}: already past</div>`;
+    return `<div style="font-weight:600">${hh(i)}–${hh(i + 1)}</div>middle of the models ${rain(x.med)}<br>wettest model ${rain(x.hi)}<br>${x.wet} of ${n} show rain`;
+  });
 }
 function drawClimHead(c) {
   if (!c || c.status !== "ok") return;
