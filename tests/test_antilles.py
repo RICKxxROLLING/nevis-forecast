@@ -115,10 +115,19 @@ def test_radar_variant_is_stored_beside_the_run_and_is_not_a_layer(tmp_path):
     # Hybrid: the warm-shower layers on top of the radar, never below it.
     assert info.get("hybrid") and "house|hybrid" in pts
     assert (np.asarray(pts["house|hybrid"][1]) >= np.asarray(pts["house|radar"][1]) - 1e-6).all()
-    # The map is the hybrid, with the measured frames before it.
-    job._save_radar(res)
     from nevis_forecast.goes.tiles import load_radar
+    # The map draws the nowcast that is published: radar alone, without the layers...
+    job.hybrid.radar = job.radar_base + 1.0                   # as if the layers made it rain everywhere
+    job.s.nowcast.publish = "radar"
+    job._save_radar(res)
     m = load_radar(s.goes.tiles_dir)
+    assert m["source"] == "measured" and len(m["observed"]) == 3 and not m["layered"]
+    assert m["prob"].min() == 0
+    # ... else the hybrid. Measured frames come first in both.
+    job.s.nowcast.publish = "satellite"
+    job._save_radar(res)
+    m = load_radar(s.goes.tiles_dir)
+    assert m["prob"].min() == 1
     assert m["source"] == "hybrid" and len(m["observed"]) == 3
     assert m["observed"][-1]["t"] == m["valid_end"][0] - timedelta(minutes=10)
     assert m["observed"][0]["rate"].shape == m["prob"].shape[1:]

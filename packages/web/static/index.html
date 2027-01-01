@@ -591,6 +591,7 @@ const speed = (kmh) => UNITS.us ? `${Math.round(kmh * 0.621371)} mph` : `${Math.
 const elev = (m) => UNITS.us ? `${Math.round(m * 3.28084)} ft` : `${Math.round(m)} m`;
 // Server-written sentences carry metric amounts: convert those in place.
 const unitText = (t) => !UNITS.us || t == null ? t : String(t)
+  .replace(/≥ (\d+(?:\.\d+)?) ?mm\b/g, (_, v) => `≥ ${rthr(parseFloat(v))}`)      // a threshold, not an amount
   .replace(/(-?\d+(?:\.\d+)?) ?mm\b/g, (_, v) => rain(parseFloat(v), (v.split(".")[1] || "").length))
   .replace(/(\d+(?:\.\d+)?) ?km\/h\b/g, (_, v) => speed(parseFloat(v)))
   .replace(/(\d+(?:\.\d+)?) km (away|apart)/g, (_, v, w) => `${dist(parseFloat(v))} ${w}`);
@@ -1312,8 +1313,9 @@ function drawRadar(r) {
   card.classList.remove("hidden"); applyView();
   $("#radar-sub").textContent = unitText(r.label || "");
   if (r.source === "radar") $("#h-radar").textContent = `Radar nowcast around ${STATE.siteName || "the house"}, next 3½ hours`;
+  if (r.source === "measured") $("#h-radar").textContent = "Radar over Nevis: the last hour measured, the next 3½ hours forecast";
   if (r.source === "hybrid") $("#h-radar").textContent = "Hybrid radar over Nevis: the last hour measured, the next 3½ hours forecast";
-  // Measured frames (hybrid) play first: solid where rain was seen, at its rate.
+  // Measured frames (Météo-France radar) play first: solid where rain was seen, at its rate.
   if (r.steps) r.frames = (r.observed || []).map(o => ({
     t: o.t, measured: true,
     prob: o.rate.map(row => row.map(v => v != null && v >= 0.2 ? 1 : 0)),
@@ -1324,7 +1326,7 @@ function drawRadar(r) {
     return;
   }
   $("#radar-status").innerHTML = r.status === "ok"
-    ? statusBadge("good", "Current") + ` <span class="muted">— from the nowcast ${esc(ago(r.age_min))}${r.source === "radar" ? ", from radar" : r.source === "hybrid" ? `, hybrid: Météo-France radar plus the warm-shower layers${(r.observed || []).length ? `, after ${r.observed.length} measured frame${r.observed.length === 1 ? "" : "s"}` : ""}` : r.layered ? ", all three layers" : ", satellite only (the warm-shower layers did not run)"}.</span>`
+    ? statusBadge("good", "Current") + ` <span class="muted">— from the nowcast ${esc(ago(r.age_min))}${r.source === "radar" ? ", from radar" : r.source === "hybrid" || r.source === "measured" ? `, ${r.source === "hybrid" ? "hybrid: Météo-France radar plus the warm-shower layers" : "Météo-France radar"}${(r.observed || []).length ? `, after ${r.observed.length} measured frame${r.observed.length === 1 ? "" : "s"}` : ""}` : r.layered ? ", all three layers" : ", satellite only (the warm-shower layers did not run)"}.</span>`
     : statusBadge("critical", "Stale — not a current forecast") + ` <span class="muted">— the last run was ${esc(ago(r.age_min))}. Shown for reference only.</span>`;
   $("#radar-ramp").style.background = `linear-gradient(90deg, ${RADAR_RAMP.map(([, c], k) => `rgb(${c.join(",")}) ${Math.round(100 * k / (RADAR_RAMP.length - 1))}%`).join(", ")})`;
   const pos = $("#radar-pos"); pos.max = r.frames.length - 1;
@@ -1364,7 +1366,7 @@ function radarFrame(i) {
   ctx.fillStyle = "rgba(0,0,0,0.55)"; ctx.fillRect(8, v.H - 30, sw, 22);
   ctx.fillStyle = "#fff"; ctx.fillText(stamp, 15, v.H - 12);
   $("#radar-time").textContent = st.measured ? `${fmtHour(st.t)} ${TZA()} · measured` : `${fmtHour(st.t)} ${TZA()} · +${mins} min forecast`;
-  if (r.source === "hybrid") {
+  if (r.source === "hybrid" || r.source === "measured") {
     const tag = st.measured ? "MEASURED" : "FORECAST";
     ctx.font = "600 11px system-ui, sans-serif"; ctx.textBaseline = "top";
     const w = ctx.measureText(tag).width + 12;
@@ -1802,7 +1804,7 @@ function drawSoon(S) {
     if (v.status !== "ok") return `<li><strong>${esc(name)}:</strong> <span class="muted">${esc(v.status)}${v.age_min != null ? `, ${esc(ago(v.age_min))}` : ""}${v.detail ? ` (${esc(v.detail)})` : ""}</span></li>`;
     const extra = k === "radar" ? ` · frame ${esc(ago(v.age_min))} · ${esc(v.motion || "")}` : k === "satellite" ? ` · picture ${esc(ago(v.frame_age_min))}`
       : k === "stations" ? ` · ${v.raining && v.raining.length ? `raining at ${esc(v.raining.join(", "))}` : "no station raining"}${(v.arrivals || []).length ? ` · ${v.arrivals.map(a => `${esc(a.station)} → here in ~${Math.max(a.minutes, 0)} min (${pct(a.chance)})`).join(", ")}` : ""}` : "";
-    return `<li><strong>${esc(name)}:</strong> ${pct(v.prob)}${extra}</li>`;
+    return `<li><strong>${esc(name)}:</strong> ${pct(v.prob)}${extra}${v.counted === false ? ' <span class="muted">· shown only, the radar decides</span>' : ""}</li>`;
   }).join("");
   const r = S.record || {};
   $("#soon-record").innerHTML = !r.checks ? '<span class="muted">No alert history yet: the page will count how many alerts were followed by rain, and how much warning there was, once checks build up.</span>'
@@ -1986,7 +1988,7 @@ function drawRecent(rc) {
   const c = $("#chart-recent");
   $("#recent-sub").innerHTML = rc.interim_station
     ? `Observed rain comes from <strong>${STATE.stationHtml || esc(rc.rain_source)}</strong>, a nearby weather station, not the house.`
-    : `Observed rain comes from the house's own weather station.`;
+    : `Observed rain comes from the house's own weather station.${STATE.stationHtml ? ` Scores are still judged at ${STATE.stationHtml}, which has a longer record.` : ""}`;
   const hrs = rc.hours;
   if (!hrs.length || hrs.every(x => x.observed == null && x.observed_partial == null && x.forecast_median == null)) {
     c.innerHTML = '<div class="empty">No observations or day-ahead forecasts for this period yet.</div>'; return;
@@ -2076,7 +2078,7 @@ function drawScores() {
   }</tbody></table>` + (w.rows.some(r => r.kind === "trial model")
     ? `<p class="muted" style="font-size:12px;margin:6px 0 0">PEAK (our 1 km trial) runs once a night and is issued around 07:00 ${TZA()} (11:00 UTC), so every case uses a run at least ~11 h old; it is not in the headline or the median.</p>` : "")
     + (w.rows.some(r => r.kind === "nowcast variant")
-    ? `<p class="muted" style="font-size:12px;margin:6px 0 0">"Radar only" and "hybrid" are candidate nowcasts (from 30 Nov 2026): the same ensemble run on Météo-France's Guadeloupe and Martinique radars instead of the satellite, alone or with the warm-shower layers on top. The hybrid draws the radar map. ${({radar: "Home Assistant gets the radar-only nowcast (since 7 Dec 2026)", hybrid: "Home Assistant gets the hybrid nowcast"})[STATE.scores && STATE.scores.nowcast_published] || "Home Assistant gets the satellite nowcast"}; the headline here still scores the satellite nowcast.</p>` : "");
+    ? `<p class="muted" style="font-size:12px;margin:6px 0 0">"Radar only" and "hybrid" are candidate nowcasts (from 30 Nov 2026): the same ensemble run on Météo-France's Guadeloupe and Martinique radars instead of the satellite, alone or with the warm-shower layers on top. The map draws ${STATE.scores && STATE.scores.nowcast_published === "radar" ? "the radar-only nowcast" : "the hybrid"}. ${({radar: "Home Assistant gets the radar-only nowcast (since 7 Dec 2026)", hybrid: "Home Assistant gets the hybrid nowcast"})[STATE.scores && STATE.scores.nowcast_published] || "Home Assistant gets the satellite nowcast"}, and the headline scores that one.</p>` : "");
 }
 function skillLine() {
   const sc = STATE.scores, p = $("#next-skill");
@@ -2207,7 +2209,9 @@ function ncSkill() {
   const sc = STATE.scores, p = $("#nc-skill");
   if (!sc) return;
   const w = sc.windows.find(x => x.name === "next_1h");
-  const r = w && w.rows.find(x => x.kind === "nowcast");
+  // Judge the nowcast that is published, not always the satellite one.
+  const want = { radar: "nowcast, radar only", hybrid: "nowcast, hybrid" }[sc.nowcast_published];
+  const r = w && w.rows.find(x => want ? x.forecast.startsWith(want) : x.kind === "nowcast");
   if (!r || r.n < MIN_CASES) {
     p.innerHTML = statusBadge("none", "Not yet scored") + ` <span class="muted">— ${r ? r.n : 0} of ${MIN_CASES} hourly cases needed. Treat as unverified; don't use it as an alarm.</span>`;
     return;
@@ -2434,8 +2438,8 @@ function drawSummary(s) {
     { label: "Data coverage, 14 days", value: s.coverage["14d"] == null ? "—" : `${(s.coverage["14d"] * 100).toFixed(1)}%`,
       badge: s.coverage["14d"] == null ? statusBadge("none", "No data yet") : statusBadge(covLevel(s.coverage["14d"]), s.coverage["14d"] >= 0.99 ? "Meets the 99% target" : "Below the 99% target"),
       detail: `last 24 h: ${s.coverage["24h"] == null ? "—" : (s.coverage["24h"] * 100).toFixed(1) + "%"}` },
-    { label: "Catchment ratio (estimate)", value: s.catchment.available ? `${s.catchment.rolling_median_gal_per_in} gal/in` : "—",
-      badge: s.catchment.available ? statusBadge("good", `${s.catchment.n_events} storms`) : statusBadge("none", "Not available"),
+    { label: "Catchment ratio (estimate)", value: s.catchment.available && s.catchment.rolling_median_gal_per_in != null ? `${s.catchment.rolling_median_gal_per_in} gal/in` : "—",
+      badge: s.catchment.available ? statusBadge(s.catchment.rolling_median_gal_per_in != null ? "good" : "none", `${s.catchment.n_events} storms`) : statusBadge("none", "Not available"),
       detail: s.catchment.available ? `dashboard guess: ${s.catchment.dashboard_guess_gal_per_in} gal/in` : s.catchment.reason },
   ].filter(t => !(t.label.startsWith("Catchment") && s.catchment.enabled === false));
   if (hc.nowcast) {

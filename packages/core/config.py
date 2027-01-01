@@ -454,6 +454,14 @@ class Imminent(BaseModel):
     # (25 rain starts): 20 warned instead of 12, 16 alerts followed by rain
     # instead of 11, 46 alerts instead of 37.
     mf_radar_layer: bool = True
+    # There, while that radar is current, it alone forecasts (the house's own
+    # sensor still counts); the other layers are only shown. Replaying the
+    # stored checks 15 Dec to 1 Jan 2027: 13 alerts instead of 25 at the
+    # cottage gauge, 7 followed by rain either way, 5 of 11 rain starts warned
+    # either way; at the house 3 of 5 alerts right instead of 2 of 11. The
+    # radar's chance was the only one better than always quoting the average.
+    radar_decides: bool = True
+    radar_alert_probability: float = 0.5   # alert_probability while it decides
 
 
 class NowcastParams(BaseModel):
