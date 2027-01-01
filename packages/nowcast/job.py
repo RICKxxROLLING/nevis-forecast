@@ -99,6 +99,7 @@ class NowcastJob:
                 # The same frames on the map's ~1 km grid, for its measured part.
                 self.mf_map_archive = AntillesArchive(mf.archive_dir, rg, mf.min_quality) if rg else None
         self.hybrid: NowcastResult | None = None
+        self.radar_base: np.ndarray | None = None   # the radar nowcast's map before the layers
 
     # -- ingest -----------------------------------------------------------------
 
@@ -280,10 +281,9 @@ class NowcastJob:
         """The same ensemble run on Météo-France's Antilles radar: alone
         ("radar"), and with the warm-shower layers added on top ("hybrid":
         measured rain in place of the cold-top proxy). Both are stored and
-        scored; the hybrid also draws the map. Neither is published to Home
-        Assistant until it beats the satellite nowcast; a failure only
-        leaves them out."""
-        self.hybrid = None
+        scored; `nowcast.publish` picks the one Home Assistant gets, and the
+        map draws the same one. A failure only leaves them out."""
+        self.hybrid = self.radar_base = None
         if self.mf_archive is None:
             return
         p = self.s.nowcast
@@ -301,6 +301,7 @@ class NowcastJob:
                     "coverage": None if cover is None else round(cover, 3),
                     "motion": rr.motion or None, "detail": rr.detail or None}
             if rr.current:
+                self.radar_base = rr.radar                       # add_layers draws on a copy
                 try:
                     self.add_layers(rr, now, sat_frames or [])
                 except Exception as e:   # radar alone still stands
@@ -581,21 +582,25 @@ class NowcastJob:
         cell and step. Only for a current run; otherwise the page shows the
         last one as stale (its issue time says so).
 
-        With Météo-France radar (Nevis) the map is a hybrid: the last hour
-        of measured radar, then the radar nowcast with the warm-shower layers
-        on top. Without it, the satellite nowcast and its layers, as before."""
-        src, m = "satellite", res
+        With Météo-France radar (Nevis) the map is the last hour of measured
+        radar, then the radar nowcast: alone when that is what is published
+        ("measured"), so the map and the page's chances agree, else with the
+        warm-shower layers on top ("hybrid"). Without it, the satellite
+        nowcast and its layers, as before."""
+        src, m, field = "satellite", res, res.radar
         h = self.hybrid
         if h is not None and h.current and h.radar is not None and h.radar_grid is not None:
-            src, m = "hybrid", h
-        if m.radar is None or m.radar_grid is None or not m.current:
+            src, m, field = "hybrid", h, h.radar
+            if self.s.nowcast.publish == "radar" and self.radar_base is not None:
+                src, field = "measured", self.radar_base
+        if field is None or m.radar_grid is None or not m.current:
             return
         thr = self.s.nowcast.radar.wet_mm_per_step
-        prob = (m.radar >= thr).mean(axis=0)                           # steps × rows × cols
-        rate = m.radar.mean(axis=0) * 60 / m.step_minutes               # mm/h
+        prob = (field >= thr).mean(axis=0)                           # steps × rows × cols
+        rate = field.mean(axis=0) * 60 / m.step_minutes                 # mm/h
         g = m.radar_grid
         obs_t, obs = [], np.zeros((0,) + g.shape, dtype="uint16")
-        if src == "hybrid" and self.mf_map_archive is not None:
+        if src != "satellite" and self.mf_map_archive is not None:
             try:
                 fr = self.mf_map_archive.frames(m.frame_time - timedelta(minutes=60), m.frame_time, m.step_minutes)
                 if fr and fr[0][1].shape == g.shape:
@@ -613,7 +618,7 @@ class NowcastJob:
                             issued_at=np.array(m.issued_at.isoformat()), status=np.array(m.status),
                             grid=np.array([g.lat_min, g.lat_max, g.lon_min, g.lon_max, g.step_deg]),
                             step_minutes=np.array(m.step_minutes),
-                            layered=np.array(bool(warm_layers(m.layers)) and "error" not in m.layers),
+                            layered=np.array(src != "measured" and bool(warm_layers(m.layers)) and "error" not in m.layers),
                             source=np.array(src), obs_rate_cmh=obs, obs_time=np.array(obs_t, dtype=str))
         tmp.replace(p)
 
