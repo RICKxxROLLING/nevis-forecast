@@ -98,6 +98,28 @@ def replay(t, p, raining, thr, hyst=0.2, min_on=15):
     return starts
 
 
+def fair(s, o, rain):
+    """The rule that shipped (radar alone at 0.5 while it is current, else
+    everything at 0.6) against the live one, only from the first check that
+    had a radar layer, so neither gains from days without it."""
+    ok = np.array([((y or {}).get("radar") or {}).get("status") == "ok" for y in s["layers"]])
+    if not ok.any():
+        return
+    t0 = s["t"][ok].iloc[0]
+    t, stored = list(s["t"]), s["prob"].fillna(0).to_numpy()
+    rad = np.array([g(y, "radar") for y in s["layers"]])
+    late = (s["t"] >= t0).to_numpy()
+    print(f"\nfrom the first radar check {t0}: radar current in {ok[late].mean():.1%} of {late.sum()} checks")
+    for key in ("rain_rate", "pws4_rain_today", "pws_rain_today"):
+        w, f0 = wet_times(o, key)
+        if f0 is None:
+            continue
+        start = max(t0, f0)
+        for name, p in (("live rule", stored), ("radar decides", np.where(ok, rad + 0.1, stored))):   # 0.5 as 0.6
+            print(f"{key} since {start:%d %b} | {name}: " + "alerts {} hit {} onsets {} warned {}".format(
+                *score(replay(t, p, rain, 0.6), w, start, t[-1])))
+
+
 def score(starts, wet, first, t_end):
     on = [x for x in onsets(wet) if x >= first]
     wetidx = pd.DatetimeIndex(wet) if wet else pd.DatetimeIndex([], tz="UTC")
@@ -126,6 +148,9 @@ def main():
             st = replay(t, p, rain, thr)
             cells = ["{} {} {} {}".format(*score(st, w, f0, t[-1])) if f0 is not None else "-" for w, f0 in truth.values()]
             print(f"{name} | {thr} | " + " | ".join(cells))
+    fair(s, o, rain)
+    if "--fair" in sys.argv:
+        return
     print("\nbrier of P(rain within 10 min) at the Tempest, dry-now checks:")
     sel = (s["t"] >= tem0) & ~s["raining"].fillna(False) if tem0 is not None else s["t"].isna()
     w = pd.DatetimeIndex(tem)
