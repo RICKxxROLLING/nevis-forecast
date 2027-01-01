@@ -424,7 +424,7 @@ body[data-page="lab"] main > footer { order: 9; }
       </div>
       <div class="inner" aria-labelledby="h-mos" id="mos-card">
         <h3 id="h-mos">Bias correction (Phase 2)</h3>
-        <p class="sub">Learns each model's local errors from the rain actually measured here, and corrects the next-24-hour forecast. Off (pass-through: the raw model median, labelled as such) until there is enough history; a retrained model replaces the current one only if it scores better on days it never saw.</p>
+        <p class="sub">Learns each model's local errors from the rain actually measured here, and corrects the next-24-hour forecast. Until there is enough history here, a model trained on past years of Nevis rain gives the chances, and amounts stay the raw model median; a retrained model replaces the current one only if it scores better on days it never saw.</p>
         <p class="skill" id="mos-status"></p>
         <div class="bars hidden" id="mos-bars"></div>
         <div id="mos-now"></div>
@@ -1704,10 +1704,11 @@ function drawMos(m) {
     return;
   }
   $("#mos-bars").classList.add("hidden");
-  const h = act.holdout || {};
+  const h = act.holdout || {}, past = act.history, live = past && last.history;
   $("#mos-status").innerHTML = statusBadge("good", "Corrected") + ` <span class="muted">— model ${esc(act.version)}, trained on ${act.n_cases} days; held-out mean Brier ${fmt(h.mean_brier_mos, 3)} vs raw ECMWF ${fmt(h.mean_brier_ecmwf, 3)}.${last.version && last.version !== act.version ? ` Latest retrain: ${esc(last.reason || "")}.` : ""}</span>`;
   const n = m.now;
-  $("#mos-now").innerHTML = n ? `<p class="skill"><strong>Next 24 h:</strong> ${rain(n.amount_mm, 1)} corrected (raw model median ${rain(n.raw_median_mm, 1)}) · chance of ${byNum(n.probs).map(([t, p]) => `≥ ${rthr(t)} ${pct(p)}`).join(", ")}</p>` : "";
+  $("#mos-now").innerHTML = n ? `<p class="skill"><strong>Next 24 h:</strong> ${n.amount_corrected ? `${rain(n.amount_mm, 1)} corrected (raw model median ${rain(n.raw_median_mm, 1)})` : `${rain(n.raw_median_mm, 1)}, the raw model median`} · chance of ${byNum(n.probs).map(([t, p]) => `≥ ${rthr(t)} ${pct(p)}`).join(", ")}</p>` : "";
+  if (past) $("#mos-now").innerHTML += `<p class="muted" style="font-size:12px;margin:6px 0 0">Trained on ${esc(act.trained_from)} to ${esc(act.trained_through)}: past day-ahead forecasts against one Nevis gauge. The scores below are for ${h.n} later days at the Nevis Cottage gauge.${live ? ` On this service's own stored forecasts since then (${live.n} days): Brier ${fmt(live.mean_brier_mos, 3)}, raw ECMWF ${fmt(live.mean_brier_ecmwf, 3)}, raw consensus ${fmt(live.mean_brier_consensus, 3)}.` : ""}</p>`;
   const thr = byNum(h.thresholds);
   $("#mos-scores").innerHTML = `<table class="data"><thead><tr><th>Held-out Brier score (lower is better)</th>${thr.map(([t]) => `<th>≥ ${rthr(t)}</th>`).join("")}<th>Error in 24 h total</th></tr></thead><tbody>
     <tr><td>Corrected</td>${thr.map(([, r]) => `<td>${fmt(r.brier_mos, 3)}</td>`).join("")}<td>${rain(h.mae_mos, 2)}</td></tr>
@@ -1739,7 +1740,8 @@ function drawNow() {
   const p1 = p(1), p3 = p(3), mm24 = next24(fc);
   $("#now-1h").textContent = pct(p1); $("#now-3h").textContent = pct(p3);
   $("#now-24h").textContent = mm24 == null ? "—" : rainWords(mm24);
-  $("#now-24h-detail").textContent = mm24 != null && mm24 < 0.2 ? "little or none" : "expected rain";
+  const c24 = fc && fc.chances && fc.chances.next_24h;
+  $("#now-24h-detail").textContent = (mm24 != null && mm24 < 0.2 ? "little or none" : "expected rain") + (c24 ? ` · ${pct(c24["0.1"])} chance of any` : "");
   let head, sub = "";
   if (p3 != null) {
     head = p1 >= 0.6 ? "Rain likely within the hour" : p3 >= 0.6 ? "Rain likely in the next few hours"
@@ -1844,6 +1846,8 @@ function drawDaysHead() {
     ? `The models don't agree yet: for ${dayName(wettest)} they range over ${rain(wettest.spread, 0)}.`
     : "The models broadly agree.";
 }
+// Corrected chances exist for tomorrow only: further out they have no skill.
+const chanceOf = (fc, d) => (fc.chances && fc.chances.days && fc.chances.days[d.date]) || null;
 function drawDayStrip(fc, ops) {
   const days = fc.days.filter(d => ops(d).some(v => v != null)).slice(0, 5);
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(new Date());
@@ -1859,6 +1863,7 @@ function drawDayStrip(fc, ops) {
       <span class="dname">${esc(name)}</span><span class="ddate">${esc(date)}${d.complete_day ? "" : isToday ? " · rest of day" : " · part day"}</span>
       ${wxSvg(kind, false)}<span class="dword">${esc(WX[kind])}</span>
       <span class="dmm">${esc(zeroOrRain(mm))}</span>
+      ${chanceOf(fc, d) ? `<span class="drange" title="Corrected with past rain on Nevis">${pct(chanceOf(fc, d)["0.1"])} chance</span>` : ""}
       <span class="drange" title="Range across the models">${esc(modelRange(lo, hi))}</span>
       <span class="drng" aria-hidden="true"><i style="left:${(100 * lo / top).toFixed(1)}%;width:${(100 * (hi - lo) / top).toFixed(1)}%"></i><b style="left:${(100 * (mm || 0) / top).toFixed(1)}%"></b></span>
       ${icon("chev", "chev")}</button>`;
@@ -1918,6 +1923,7 @@ function drawDayDetail(fc) {
   if (!T || !T.parts.length) { box.innerHTML = ""; hideTip(); return; }
   const n = T.models.length;
   box.innerHTML = `<h3>${esc(fmtDay(d.date + "T16:00:00Z"))} · ${esc(dayTimingHead(T.parts))}</h3>
+    ${chanceOf(fc, d) ? `<p class="skill" style="margin:0 0 8px"><strong>Chance over the whole day:</strong> ${byNum(chanceOf(fc, d)).map(([t, p], i) => `${i ? `${rain(Number(t), 1)} or more` : "any rain"} ${pct(p)}`).join(" · ")} <span class="muted">— the models, corrected with past rain on Nevis.</span></p>` : ""}
     <div class="parts">${T.parts.map(p => { const k = partKind(p.mm); return `<div class="day">
       <div class="dname">${p.name}</div><div class="ddate">${hh(p.from)}–${hh(p.to)}</div>
       ${wxSvg(k, p.to <= 6 || p.to > 18)}<div class="dword">${esc(WX[k])}</div>

@@ -507,6 +507,9 @@ class Mos(BaseModel):
 
     enabled: bool = True
     version_prefix: str = "mos-v1"
+    # Until a model trained here is promoted: the one trained on past years
+    # (packages/mos/history.json). Chances only, and only at Nevis.
+    use_history: bool = True
     # One training case per day, issued at this hour, for the next 24 h.
     issue_hour_utc: int = 12
     # The gate: ~6 months, with enough wet days to learn from.

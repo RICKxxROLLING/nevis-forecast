@@ -218,7 +218,8 @@ def build_state(res: NowcastResult | None, settings: Settings, catch_gal_per_in:
                      if settings.catchment.enabled else "no cistern at this site",
         "forecast_rain_24h": ((f"bias-corrected (MOS {forecast_24h['version']}); raw median {forecast_24h.get('raw_median_mm')} mm"
                                if forecast_24h and forecast_24h.get("mode") == "corrected"
-                               else "raw multi-model median, NOT corrected (Phase 2 MOS still learning)")),
+                               else "raw multi-model median, NOT corrected (Phase 2 MOS still learning)"
+                               + ("; chance_24h is corrected" if (forecast_24h or {}).get("probs") else ""))),
         "chance_24h": (forecast_24h or {}).get("probs"),
         # Raw model output by local day (median and the models' range), for
         # dashboards; uncorrected, like the site's day cards.
@@ -462,7 +463,10 @@ def extras_from_db(settings: Settings, db):
             from nevis_forecast.mos.model import forecast_now
 
             corr = forecast_now(settings, db)
-            if corr is not None:
+            if corr is not None and not corr["amount_corrected"]:
+                if fc is not None:                       # chances corrected, the amount still the raw median
+                    fc["probs"] = corr["probs"]
+            elif corr is not None:
                 fc = {"median_mm": corr["amount_mm"], "models": (fc or {}).get("models"), "mode": "corrected",
                       "version": corr["version"], "probs": corr["probs"], "raw_median_mm": corr["raw_median_mm"]}
         except Exception as e:

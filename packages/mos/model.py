@@ -44,6 +44,8 @@ class MosModel:
     q_obs: np.ndarray = field(default_factory=lambda: np.array([]))
     boosters: dict = field(default_factory=dict)        # threshold → LightGBM booster, or None
     notes: dict = field(default_factory=dict)
+    # The models its consensus is made of (None: every logged model).
+    consensus: list[str] | None = None
 
     # -- fit ------------------------------------------------------------------
 
@@ -100,7 +102,17 @@ class MosModel:
             prev = t
         return out
 
+    def prepare(self, X: pd.DataFrame) -> pd.DataFrame:
+        """The consensus features as this model was trained on them: a model
+        logged since (AROME) must not shift the shares."""
+        if not self.consensus:
+            return X
+        keep = [c for c in ("wind_u", "wind_v", "rh", "msl_tend", "persist", "observed") if c in X]
+        X = X.reindex(columns=[f"qpf_{m}" for m in self.consensus] + keep)
+        return F.add_derived(X, self.consensus, self.thresholds)
+
     def predict(self, X: pd.DataFrame) -> pd.DataFrame:
+        X = self.prepare(X)
         df = pd.DataFrame(index=X.index)
         df["amount_mm"] = self.amount(X["qpf_median"].to_numpy())
         for t, p in self.probs(X).items():
@@ -203,6 +215,11 @@ def train(s: Settings, db, now: datetime | None = None) -> dict:
     rec = {"version": version, "trained_at": now, "n_cases": int(len(cases)), "promoted": False,
            "path": None, "metrics": {"gate": g}}
     if not g["open"]:
+        past = _history(s)
+        if past is not None:                             # how it does on days it never saw
+            new = cases[cases.index > pd.Timestamp(past[0]["trained_through"], tz="UTC") + pd.Timedelta(days=1)]
+            if len(new):
+                rec["metrics"]["history"] = {"version": past[1].version, **score(past[1], new, s)}
         rec["reason"] = "pass-through: waiting for data"
         db.insert_mos_model(rec)
         return {"status": "pass_through", "gate": g}
@@ -231,7 +248,22 @@ def train(s: Settings, db, now: datetime | None = None) -> dict:
             "mean_brier_mos": sc["mean_brier_mos"], "mean_brier_ecmwf": sc["mean_brier_ecmwf"]}
 
 
+def _history(s: Settings):
+    from . import history
+
+    return history.load(s)
+
+
 def active_model(s: Settings, db) -> MosModel | None:
+    """The promoted model; until there is one, the one trained on past years."""
+    own = promoted_model(s, db)
+    if own is not None:
+        return own
+    past = _history(s)
+    return past[1] if past else None
+
+
+def promoted_model(s: Settings, db) -> MosModel | None:
     try:
         row = db.active_mos_model()
     except Exception:
@@ -245,16 +277,33 @@ def active_model(s: Settings, db) -> MosModel | None:
         return None
 
 
-def forecast_now(s: Settings, db, now: datetime | None = None) -> dict | None:
-    """The next 24 h: corrected if a model is promoted, else None."""
+def forecast_now(s: Settings, db, now: datetime | None = None, start: datetime | None = None) -> dict | None:
+    """The next 24 h (or the 24 h from `start`): corrected, or None."""
     model = active_model(s, db)
     if model is None:
         return None
-    X = F.current(s, db, now or utcnow())
+    X = F.current(s, db, now or utcnow(), start)
     if X is None or not np.isfinite(X["qpf_median"].iloc[0]):
         return None
+    if model.consensus and (model.prepare(X)["qpf_n"].iloc[0] < 3
+                            or not np.isfinite(X[f"qpf_{s.mos.primary_model}"].iloc[0])):
+        return None                                      # too little of what it was trained on
     p = model.predict(X).iloc[0]
-    return {"version": model.version, "amount_mm": round(float(p["amount_mm"]), 1),
+    amount = X["qpf_median"].iloc[0] if model.consensus else p["amount_mm"]
+    return {"version": model.version, "amount_mm": round(float(amount), 1), "amount_corrected": not model.consensus,
             "probs": {f"{t:g}": round(float(p[f"p_ge_{t:g}"]), 3) for t in model.thresholds},
             "raw_median_mm": round(float(X["qpf_median"].iloc[0]), 1)}
 
+
+
+def chances(s: Settings, db, now: datetime | None = None) -> dict | None:
+    """The corrected chances the page shows: the next 24 h, and tomorrow (local
+    midnight to midnight). Not further out: the skill is gone by day three."""
+    now = now or utcnow()
+    nxt = forecast_now(s, db, now)
+    if nxt is None:
+        return None
+    day = pd.Timestamp(now).tz_convert(s.site.timezone).normalize() + pd.DateOffset(days=1)
+    tom = forecast_now(s, db, now, day.tz_convert("UTC"))
+    return {"version": nxt["version"], "next_24h": nxt["probs"],
+            "days": {str(day.date()): tom["probs"]} if tom else {}}

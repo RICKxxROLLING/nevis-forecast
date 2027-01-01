@@ -105,8 +105,8 @@ def _msl_tendency(fc: pd.DataFrame, times: pd.DatetimeIndex) -> pd.Series:
     return out
 
 
-def current(s: Settings, db, now: datetime) -> pd.DataFrame | None:
-    """Features for the next 24 h from now, from the latest fresh runs."""
+def current(s: Settings, db, now: datetime, start: datetime | None = None) -> pd.DataFrame | None:
+    """Features for the next 24 h from now (or from `start`, on the hour), from the latest fresh runs."""
     m = s.mos
     runs = [r for r in db.latest_runs(s.forecast_models())
             if (now - r["fetched_at"]).total_seconds() < s.web.model_max_age_minutes * 60]
@@ -120,7 +120,7 @@ def current(s: Settings, db, now: datetime) -> pd.DataFrame | None:
     vals["valid_time"] = pd.to_datetime(vals["valid_time"], utc=True)
     model_of = {r["run_id"]: r["model"] for r in runs}
     vals["model"] = vals["run_id"].map(model_of)
-    t0 = pd.Timestamp(now).floor("h")
+    t0 = pd.Timestamp(now if start is None else start).floor("h")
     win = vals[(vals["valid_time"] > t0) & (vals["valid_time"] <= t0 + pd.Timedelta(hours=24))]
     row: dict = {}
     for mod in s.forecast_models():
@@ -135,7 +135,7 @@ def current(s: Settings, db, now: datetime) -> pd.DataFrame | None:
     row["msl_tend"] = (float(pm["pressure_msl"].iloc[-1] - pm["pressure_msl"].iloc[0])
                        if "pressure_msl" in pm and len(pm) == 24 else np.nan)
     key = s.pairing.get("precipitation")
-    hourly = db.load_obs_hourly(key, now - timedelta(hours=26), now) if key else None
+    hourly = db.load_obs_hourly(key, now - timedelta(hours=26), now) if key and start is None else None
     if hourly is not None and not hourly.empty:
         last = hourly[hourly["hour_end"] > pd.Timestamp(now) - pd.Timedelta(hours=24)]
         row["persist"] = float(last["value"].sum()) if len(last) >= 24 and last["complete"].all() else np.nan
