@@ -942,6 +942,8 @@ class WebData:
         out["generated_at"] = now.isoformat()
         out["rain_source"] = self.rain_key
         out["interim_station"] = self.interim_station
+        out["station"] = primary
+        out["long_term"] = g.long_term(self.s.site.latitude, self.s.site.longitude)
         return out
 
     # -- scores ---------------------------------------------------------------------

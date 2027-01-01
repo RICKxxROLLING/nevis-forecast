@@ -23,7 +23,9 @@ real test is beating the corrected forecast, not the raw one.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -198,6 +200,14 @@ def verdict(prog: dict, resolution: dict, stats: list[dict], globals_: list[str]
     else:
         st, text = "too_early", "Too early to tell"
     return {"state": st, "text": text, "reasons": reasons}
+
+
+def long_term(latitude: float, longitude: float) -> dict | None:
+    """Years of day-ahead scores at another Nevis gauge (built offline by
+    scripts/studies/longterm_rank.py), or None for a site it doesn't cover."""
+    d = json.loads(Path(__file__).with_name("longterm.json").read_text(encoding="utf-8"))
+    lat0, lat1, lon0, lon1 = d.pop("bounds")
+    return d if lat0 <= latitude <= lat1 and lon0 <= longitude <= lon1 else None
 
 
 def evaluate(hourly: pd.DataFrame, fc_by_model: dict[str, pd.DataFrame], globals_: list[str], regional: str | None,

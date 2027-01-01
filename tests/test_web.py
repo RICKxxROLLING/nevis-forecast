@@ -223,6 +223,18 @@ def test_gate_tracker_endpoint(client):
     assert any(m["model"] == "arome_antilles" for m in gt["models"])
 
 
+def test_ranking_carries_the_long_record_only_at_nevis(client):
+    """The Lab's ranking sets the scored gauge beside years at another; that record is Nevis's alone."""
+    from nevis_forecast.verify.gate import long_term
+
+    gt = client.get("/api/gate").json()
+    lt = gt["long_term"]
+    assert gt["station"] and lt["n"] > 600 and "bounds" not in lt
+    assert {m["model"] for m in lt["models"]} == set(S.open_meteo.models)     # same keys as the recent side
+    assert lt["models"][0]["level_with_best"]
+    assert long_term(33.7, -78.9) is None
+
+
 def test_day_total_is_blank_for_a_model_missing_hours(demo_db, tmp_path):
     """AROME stops at 48 h: a day it only partly covers must show no total,
     never a partial sum that reads as a drier forecast."""
