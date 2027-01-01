@@ -1923,7 +1923,7 @@ function drawDayDetail(fc) {
   if (!T || !T.parts.length) { box.innerHTML = ""; hideTip(); return; }
   const n = T.models.length;
   box.innerHTML = `<h3>${esc(fmtDay(d.date + "T16:00:00Z"))} · ${esc(dayTimingHead(T.parts))}</h3>
-    ${chanceOf(fc, d) ? `<p class="skill" style="margin:0 0 8px"><strong>Chance over the whole day:</strong> ${byNum(chanceOf(fc, d)).map(([t, p], i) => `${i ? `${rthr(t)} or more` : "any rain"} ${pct(p)}`).join(" · ")} <span class="muted">— the models, corrected with past rain on Nevis.</span></p>` : ""}
+    ${chanceOf(fc, d) ? `<p class="skill" style="margin:0 0 8px"><strong>Chance over the whole day:</strong> ${byNum(chanceOf(fc, d)).map(([t, p], i) => `${i ? `${rain(Number(t), 1)} or more` : "any rain"} ${pct(p)}`).join(" · ")} <span class="muted">— the models, corrected with past rain on Nevis.</span></p>` : ""}
     <div class="parts">${T.parts.map(p => { const k = partKind(p.mm); return `<div class="day">
       <div class="dname">${p.name}</div><div class="ddate">${hh(p.from)}–${hh(p.to)}</div>
       ${wxSvg(k, p.to <= 6 || p.to > 18)}<div class="dword">${esc(WX[k])}</div>
