@@ -987,7 +987,7 @@ function drawGate(gt) {
 // Two sides of one chart: the scored gauge's recent weeks to the left, years
 // at another gauge to the right, one scale for both. Without a long record
 // (Beach) only the recent side is drawn.
-const GAUGE_NAMES = { ISAINT11995: "Nevis Cottage", ISAINTGE361: "Pond Hill", ISAINT9262: "Webbs Ground", ISAINTTH45: "Paradise" };
+const GAUGE_NAMES = { house: "Your Tempest", ISAINT11995: "Nevis Cottage", ISAINTGE361: "Pond Hill", ISAINT9262: "Webbs Ground", ISAINTTH45: "Paradise" };
 function drawRank() {
   const gt = STATE.gate, box = $("#rank-chart"); if (!gt || !box) return;
   $("#rank-card").classList.toggle("hidden", gt.enabled === false);

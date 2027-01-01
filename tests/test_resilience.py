@@ -51,9 +51,10 @@ def test_catchment_has_its_house_sensors():
     assert catchment_missing_keys(S.home_assistant) == []
 
 
-def test_interim_pairing_is_the_station():
-    assert S.pairing["precipitation"] == "pws4_rain_today"
-    assert S.scoring_point() == "ISAINT11995"
+def test_scored_at_the_house_tempest():
+    assert S.pairing["precipitation"] == "rain_rate"
+    assert S.verification.calibration.require_key == "rain_rate"
+    assert S.scoring_point() == "house"
 
 
 def test_cli_prints_one_line_not_traceback(monkeypatch, capsys):

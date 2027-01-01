@@ -154,6 +154,6 @@ def test_run_flags_and_a_gauge_reads_them_back_as_incomplete():
     hl = q.health(S, db, end)
     ge = next(s for s in hl["stations"] if s["station"] == "ISAINTGE361")
     assert ge["flags"]["lone_wet"] == 1
-    # The shipped config scores the Nevis Cottage station, not Pond Hill.
-    assert [st["station"] for st in hl["stations"] if st["scored"]] == ["ISAINT11995"]
+    # The shipped config scores the house Tempest, none of the WU stations.
+    assert [st["station"] for st in hl["stations"] if st["scored"]] == []
     assert {"key": "pws3_humidity", "flags": ["stuck"]} in ge["sensors"]
