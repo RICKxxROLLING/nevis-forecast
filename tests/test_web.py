@@ -98,6 +98,23 @@ def test_forecast_shape(client):
             assert x["max"] == max(ops_vals) and x["min"] == min(ops_vals)
 
 
+def test_forecast_days_run_midnight_to_midnight(client):
+    """Values are stamped with the end of their hour: the 00:00 value belongs to
+    the day before. The page's parts of the day rely on the same split."""
+    f = client.get("/api/forecast?hours=72").json()
+    want = {}
+    for x in f["hours"]:
+        t0 = pd.Timestamp(x["t"]).tz_convert(S.site.timezone) - pd.Timedelta(hours=1)
+        want.setdefault(str(t0.date()), []).append(x["by_model"])
+    assert [d["date"] for d in f["days"]] == list(want)
+    for d in f["days"]:
+        hrs = want[d["date"]]
+        assert d["complete_day"] == (len(hrs) == 24)
+        for m, total in d["by_model"].items():
+            if total is not None:
+                assert total == pytest.approx(sum(h[m] for h in hrs), abs=0.2)
+
+
 def test_recent_never_shows_unobserved_as_dry(client):
     r = client.get("/api/recent?days=7").json()
     incomplete = [x for x in r["hours"] if x["observed"] is None]

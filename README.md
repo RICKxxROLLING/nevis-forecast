@@ -319,6 +319,7 @@ The `nevis-web` container serves `http://<unraid>:8080`. It's built for checking
 
 - **Health tiles:** forecast freshness, the Home Assistant feed, 14-day data coverage against the 99% target, and the catchment estimate (or why it isn't available).
 - **Rain over the next 4 days:** the median of the five models, with the range across them shown as a band. It's labelled as raw and uncorrected, and every model shows how long ago it was fetched. A line above the chart states the current day-ahead skill against the baselines, or that the forecast is not yet scored.
+- **Day cards** (front page): each coming day's rain. Click a day to open its timing: four 6-hour parts of the day, then an hour-by-hour chart marked as a rough guide, because the models rarely agree on the exact hour.
 - **Daily totals by model**, as a chart or a table.
 - **Phase 3 gate tracker:** progress toward the plan's gate (182 complete days, 60 in each season, 30 rain days), and the evidence so far:
   - whether AROME-Antilles beats the best global model on the day-ahead total, on the same days, with a 95% bootstrap interval so noise isn't read as signal

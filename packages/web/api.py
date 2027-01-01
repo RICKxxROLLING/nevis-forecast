@@ -290,7 +290,9 @@ class WebData:
             })
         # Local-day totals: what the house experiences as "tomorrow".
         local = p.copy()
-        local.index = local.index.tz_convert(self.s.site.timezone)
+        # Each value is stamped with the END of its hour, so the one stamped 00:00
+        # fell before midnight: step back an hour, as the scoring does.
+        local.index = (local.index - pd.Timedelta(hours=1)).tz_convert(self.s.site.timezone)
         days = []
         for day, g in local.groupby(local.index.date):
             full = len(g) == 24
