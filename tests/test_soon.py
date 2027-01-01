@@ -322,6 +322,34 @@ def test_nevis_gets_a_meteo_france_radar_layer(tmp_path):
     assert "radar" not in job.assess(NOW).layers
 
 
+def test_current_radar_decides_and_the_other_layers_are_only_shown(tmp_path):
+    """Dry radar while the satellite layer says rain: no alert. Without the
+    radar the satellite layer counts again."""
+    t = NOW - timedelta(minutes=3)
+    wet = [[0.3, 0.3, 0.3]] * 9 + [[0, 0, 0]]
+    job = nevis_job(tmp_path, wet, wet)
+    job.house = HOUSE
+    job.nj.mf_archive = FakeMfArchive({t - timedelta(minutes=20): np.zeros(GRID.shape), t: np.zeros(GRID.shape)})
+    r = job.assess(NOW)
+    job._update_alert(r)
+    assert r.layers["satellite"]["prob"] >= 0.6 and r.layers["satellite"]["counted"] is False
+    assert r.layers["radar"]["decides"] and r.prob == 0 and not r.alert
+    # The radar's own threshold: on at 0.5, off below 0.3.
+    r.prob = 0.5
+    job._update_alert(r)
+    assert r.alert
+    # Rain at the house still rings, whatever the radar says.
+    job.alert_on = False
+    job._raining_now = lambda now: (True, "rain_rate")
+    r = job.assess(NOW)
+    job._update_alert(r)
+    assert r.raining_now and r.alert and r.reason == "raining now"
+    job._raining_now = lambda now: (None, None)
+    job.nj.mf_archive = FakeMfArchive({})
+    r = job.assess(NOW)
+    assert "counted" not in r.layers["satellite"] and r.prob >= 0.6 and r.alert_at == 0.6
+
+
 def test_stale_meteo_france_frame_is_left_out(tmp_path):
     job = nevis_job(tmp_path, [[0, 0, 0]] * 10, [[0, 0, 0]] * 10)
     job.nj.mf_archive = FakeMfArchive({NOW - timedelta(minutes=11): blob(4)})

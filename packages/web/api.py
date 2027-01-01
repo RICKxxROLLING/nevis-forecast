@@ -603,6 +603,8 @@ class WebData:
                         "issued_at": _iso(row["issued_at"]), "age_min": age, "prob": _num(row["prob"]),
                         "minutes_until": _num(row["minutes_until"], 0), "raining_now": row["raining_now"],
                         "alert": row["alert"], "layers": row.get("layers")})
+            if ((row.get("layers") or {}).get("radar") or {}).get("decides"):
+                out["alert_probability"] = im.radar_alert_probability
         try:
             from nevis_forecast.nowcast.imminent import verify
 
@@ -696,6 +698,11 @@ class WebData:
                       "two strengthened on windward slopes and high ground and weakened in the lee. Each forecast "
                       "square shows the chance of rain in that 10 minutes."
                       if r.get("source") == "hybrid" else
+                      "The first frames are measured: the last hour of rain seen by Météo-France's radars on "
+                      "Guadeloupe and Martinique (161 km away, so very shallow showers can be missed). After that "
+                      "it is a forecast, not a measurement: the radar rain moved forward along its own motion. Each "
+                      "forecast square shows the chance of rain in that 10 minutes."
+                      if r.get("source") == "measured" else
                       "Synthetic radar: not a measurement. Each square shows the nowcast's chance of rain in that "
                       "10 minutes: satellite, model background showers and showers carried in from the stations, "
                       "the last two strengthened on windward slopes and high ground and weakened in the lee."),

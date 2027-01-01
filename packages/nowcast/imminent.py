@@ -18,7 +18,10 @@ Every couple of minutes, independent of the 10-minute nowcast:
 Each layer gives, per member, the minute rain first reaches the house (inf
 when not within the horizon). Layers are independent ways of seeing rain,
 so a member's arrival is the earliest across layers. The chance of rain
-within the window is the share of members arriving inside it.
+within the window is the share of members arriving inside it. At Nevis,
+while Météo-France's radar is current, only the radar and the house count
+(`radar_decides`): the satellite and station layers rang mostly for nothing.
+They are still worked out, shown and stored, and take over without radar.
 
 The alert (binary_sensor …_rain_soon) has hysteresis and a minimum on-time,
 so a chance wobbling around the threshold does not ring the phone twice.
@@ -58,6 +61,7 @@ class Soon:
     minutes_until: float | None = None
     raining_now: bool = False
     alert: bool = False
+    alert_at: float | None = None   # chance that turns the alert on (None: alert_probability)
     reason: str = ""                # raining now | forecast | ""
     window_minutes: int = 10
     layers: dict = field(default_factory=dict)
@@ -312,6 +316,7 @@ class SoonJob:
         layers: dict = {}
         arrivals: list[np.ndarray] = []
         primary = False
+        mf_radar: np.ndarray | None = None
         pending_sat: dict | None = None
         station_wet = False
 
@@ -376,7 +381,7 @@ class SoonJob:
                         layers["radar"] = {"status": "ok", "age_min": round(age, 1), "motion": how,
                                            "prob": round(pr, 3), "minutes": None if mins is None else round(mins)}
                         arrivals.append(a)
-                        primary = True
+                        mf_radar, primary = a, True
             except Exception as e:
                 log.warning("Météo-France radar layer failed: %s", e)
                 layers["radar"] = {"status": "unavailable", "detail": str(e)}
@@ -418,6 +423,14 @@ class SoonJob:
                                    "model_counted": use_full}
             arrivals.append(a)
 
+        alert_at = p.alert_probability
+        if p.radar_decides and mf_radar is not None:
+            arrivals, alert_at = [mf_radar], p.radar_alert_probability
+            layers["radar"]["decides"] = True
+            for k in ("satellite", "stations"):
+                if k in layers:
+                    layers[k]["counted"] = False
+
         if raining:
             arrivals.append(np.zeros(p.members))
 
@@ -427,16 +440,17 @@ class SoonJob:
         a = np.min(np.vstack(arrivals), axis=0)
         prob, mins = summarise(a, p.window_minutes, p.horizon_minutes)
         return Soon(now, "ok" if primary or raining is not None else "partial", prob=prob, minutes_until=mins,
-                    raining_now=bool(raining), window_minutes=p.window_minutes, layers=layers)
+                    raining_now=bool(raining), window_minutes=p.window_minutes, layers=layers, alert_at=alert_at)
 
     def _update_alert(self, r: Soon) -> None:
         p = self.p
+        at = p.alert_probability if r.alert_at is None else r.alert_at
         if not r.available:
             self.alert_on, self.on_since = False, None
             return
-        if not self.alert_on and (r.raining_now or r.prob >= p.alert_probability):
+        if not self.alert_on and (r.raining_now or r.prob >= at):
             self.alert_on, self.on_since = True, r.issued_at
-        elif self.alert_on and not r.raining_now and r.prob < p.alert_probability - p.alert_hysteresis:
+        elif self.alert_on and not r.raining_now and r.prob < at - p.alert_hysteresis:
             if self.on_since is None or (r.issued_at - self.on_since).total_seconds() >= p.min_on_minutes * 60:
                 self.alert_on, self.on_since = False, None
         r.alert = self.alert_on
