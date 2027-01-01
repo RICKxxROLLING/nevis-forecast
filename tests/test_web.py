@@ -68,13 +68,10 @@ def test_health_503_and_reason_when_ha_down(demo_db, tmp_path):
     assert r.json()["checks"]["ha_ingest"]["last_error"] == "HTTP 401"
 
 
-def test_summary_labels_interim_station(client):
+def test_summary_labels_the_house_gauge(client):
     s = client.get("/api/summary").json()
-    assert s["rain_source"]["interim_station"] is True
-    # The page names the scored gauge by its public ID, never an empty "()".
-    st = s["rain_source"]["station"]
-    assert st["name"] == S.scoring_point() and st["url"].endswith(st["name"])
-    # The rain shown comes from the house Tempest while scoring stays at the station.
+    # Scored at the house Tempest: no nearby station to name.
+    assert s["rain_source"]["interim_station"] is False and s["rain_source"]["station"] is None
     assert s["observed_source"] == {"key": "rain_rate", "at_house": True}
     # The Tempest and cistern volume are configured, so it waits for storms, not sensors.
     assert s["catchment"]["available"] is False and "Tempest" not in s["catchment"]["reason"]
@@ -165,8 +162,8 @@ def test_public_view_rounds_the_house_and_hides_internals(demo_db, tmp_path):
     for path in ("/api/summary", "/health", "/api/nowcast", "/api/satellite"):
         body = c.get(path, headers=CF).text
         assert "10.3.1.134" not in body and "1234567" not in body and "isaint9262_precipitation" not in body
-    # The gauge's public WU ID stays, so the banner can still name it.
-    assert c.get("/api/summary", headers=CF).json()["rain_source"]["station"]["name"] == s.scoring_point()
+    # Scored at the house, so no station is named.
+    assert c.get("/api/summary", headers=CF).json()["rain_source"]["station"] is None
     assert c.get("/api/docs", headers=CF).status_code == 404
     assert c.get("/openapi.json", headers=CF).status_code == 404
     r = c.get("/", headers=CF)

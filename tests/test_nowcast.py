@@ -196,7 +196,7 @@ def test_job_ingests_once_and_records_bandwidth(tmp_path, convective):
     out = job.run_once()
     assert out["status"] == "ok" and out["ingest"]["stored"] == 7
     row = next(iter(job.db.frames.values()))
-    assert row["bytes_read"] > 0 and row["tb_house_k"] > 150 and row["tb_obs_k"] is not None
+    assert row["bytes_read"] > 0 and row["tb_house_k"] > 150 and row["tb_obs_k"] is None  # scored at the house
     run, pts = job.db.runs[-1]
     assert run["status"] == "ok" and set(pts) == set(points_from(S))
     assert (tmp_path / "goes" / "motion_latest.npz").exists()

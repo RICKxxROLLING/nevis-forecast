@@ -18,8 +18,12 @@ S = load_settings(Path(__file__).resolve().parents[1] / "config" / "settings.yam
 
 
 def tempest_settings():
+    return S.model_copy(deep=True)          # the shipped config scores the Tempest
+
+
+def nearby_settings():
     s = S.model_copy(deep=True)
-    s.pairing["precipitation"] = "rain_today"
+    s.pairing["precipitation"] = "pws4_rain_today"
     return s
 
 
@@ -43,7 +47,7 @@ def test_platt_fit_recovers_a_known_map():
 
 def test_gate_keeps_it_off_at_a_nearby_station_however_much_data():
     df = overconfident(3000)
-    r = cal.fit_window(S, df, 1)                        # scored gauge is still a nearby station
+    r = cal.fit_window(nearby_settings(), df, 1)        # scored gauge is a nearby station
     assert not r["adopted"] and r["params"] is None and r["reason"] == "waiting for verification data"
     assert r["gate"]["items"][0]["have"] == 0
 
@@ -116,4 +120,4 @@ def test_calibration_endpoint_shows_the_gate_on_the_demo(tmp_path):
     c = TestClient(create_app(S, DemoDatabase(S.forecast_models(), days=10), status_path=tmp_path / "s.json",
                               reports_dir=tmp_path))
     r = c.get("/api/calibration").json()
-    assert r["status"] == "waiting" and len(r["gate"]["items"]) == 3 and r["require_key"] == "rain_today"
+    assert r["status"] == "waiting" and len(r["gate"]["items"]) == 3 and r["require_key"] == "rain_rate"

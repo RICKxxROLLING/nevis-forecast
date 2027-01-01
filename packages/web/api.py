@@ -933,7 +933,8 @@ class WebData:
         globals_ = list(self.s.open_meteo.models)
         fc = {m: self.db.load_forecast_values_near(m, PRECIP, start, now, c.issue_hour_utc)
               for m in globals_ + ([regional] if regional else []) + TRIAL_MODELS}
-        primary = next((st.name for st in self.s.stations if st.rain_key == self.rain_key), self.rain_key)
+        primary = "house" if self.s.scoring_point() == "house" else next(
+            (st.name for st in self.s.stations if st.rain_key == self.rain_key), self.rain_key)
         second = next(((st.name, st.rain_key) for st in self.s.stations
                        if st.rain_key and st.rain_key != self.rain_key), None)
         second_data = (second[0], self.db.load_obs_hourly(second[1], start, now)) if second else None

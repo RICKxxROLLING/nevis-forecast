@@ -92,11 +92,7 @@ home_assistant:
     # over time by this service (kind: rate). Not a utility meter on the
     # per-minute precipitation sensor: it resets every minute and a meter
     # only counts rises, so it under-counts.
-    # Not the scored gauge yet: pairing below stays on ISAINT11995 until the
-    # Tempest has a few weeks of history (Riley's call when to switch). To
-    # switch: pairing precipitation: rain_rate, temperature_2m: temperature,
-    # relative_humidity_2m: humidity, and verification.calibration
-    # require_key: rain_rate, as in config/beach/settings.yaml.
+    # The scored gauge from 2027-01-01 (pairing below), as on Beach.
     - {key: rain_rate,         entity_id: sensor.weather_station_precipitation_intensity, kind: rate,   quantity: rain_rate}
     # Daily total for the catchment ratio (rain into the tank per day), built
     # in Figtree HA from the same intensity: Integral helper "Tempest rain
@@ -183,24 +179,20 @@ open_meteo:
 
 # Which Open-Meteo variables pair with which observation, after both are put
 # in canonical units (mm, °C, hPa, m/s, %, degrees).
-# INTERIM: from 2026-12-16 rain, temperature and humidity are scored at
-# ISAINT11995 ("Nevis Cottage", ~1 km from the house), at Riley's call: it
-# tracks conditions at the house most closely. This is what decides which
-# model scores best (weekly reports, /api/scores, the accuracy chart, the
-# nowcast skill sensor). Before that rain was scored at ISAINTGE361 (Pond
-# Hill), 10-16 Dec, and at ISAINT9262 before 10 Dec; both stay logged and
-# scored in their own tables. Pressure stays with ISAINT9262: the cottage
-# reports a sea-level-corrected value. Wind is not scored: ISAINT9262
-# averages ~1 mph in the trades (sheltered), so it says nothing about 10 m
-# wind.
-# SWAPPING to the house station later is these lines alone: point them at
-# rain_today / temperature / humidity / pressure (and add wind_speed /
-# wind_direction) once those keys are enabled above and pass
-# `nevis check-entities`. Verification reports name the key they used.
+# From 2027-01-01 rain, temperature and humidity are scored at the house's own
+# Tempest, at Riley's call, with a fresh start: scores count only hours since
+# the Tempest's first reading (18 Dec 2026). Before that they were scored at
+# ISAINT11995 ("Nevis Cottage", 16 Dec-1 Jan), ISAINTGE361 (Pond Hill, 10-16
+# Dec) and ISAINT9262 (before 10 Dec); all stay logged. This is what decides
+# which model scores best (weekly reports, /api/scores, the accuracy chart, the
+# nowcast skill sensor, calibration, MOS). Pressure stays with ISAINT9262: the
+# Tempest reports station pressure, not sea level. Wind is not scored.
+# The Tempest is scored on rain_rate (integrated here, as on Beach), so
+# verification.calibration.require_key is rain_rate too.
 pairing:
-  precipitation: pws4_rain_today
-  temperature_2m: pws4_temperature
-  relative_humidity_2m: pws4_humidity
+  precipitation: rain_rate
+  temperature_2m: temperature
+  relative_humidity_2m: humidity
   pressure_msl: pws_pressure
 
 verification:
@@ -219,6 +211,9 @@ verification:
   # with this many pseudo-observations, using only data known at issue time.
   climatology_prior_strength: 5
   reports_dir: /data/reports
+  calibration:
+    # The house gauge is the Tempest's rain rate (pairing above).
+    require_key: rain_rate
 
 catchment:
   # Rain separated by at least this long starts a new storm event.
@@ -445,7 +440,3 @@ web:
   title: Nevis forecast
   links:
     - {name: Beach, url: "https://beach.hireclan.org"}
-  # The page's "observed rain" comes from the house Tempest (from 2026-12-18),
-  # while models are still scored at ISAINT11995 (pairing above) until the
-  # Tempest has a few weeks of history.
-  observed_rain_key: rain_rate
