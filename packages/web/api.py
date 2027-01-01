@@ -303,8 +303,16 @@ class WebData:
                 "by_model": {m: _num(g[m].sum(), 1) if m in g and g[m].notna().all() else None
                              for m in models},
             })
+        corrected = None
+        try:
+            from nevis_forecast.mos.model import chances
+
+            corrected = chances(self.s, self.db, now)
+        except Exception as e:
+            log.warning("corrected chances failed: %s", e)
         return {
             "generated_at": now.isoformat(),
+            "chances": corrected,
             "label": "raw model output, uncorrected — Open-Meteo, each model separately",
             "models": [{
                 "model": r["model"], "fetched_at": _iso(r["fetched_at"]), "age_min": _age_min(r["fetched_at"], now),
@@ -632,10 +640,23 @@ class WebData:
             out["last"] = {"version": last["version"], "trained_at": _iso(last["trained_at"]), "n_cases": last["n_cases"],
                            "promoted": last["promoted"], "reason": last.get("reason"), "gate": met.get("gate"),
                            "holdout": met.get("holdout")}
+            out["last"]["history"] = met.get("history")
+        past = None
+        if not active:
+            from nevis_forecast.mos import history
+
+            past = history.load(self.s)
+        if past:
+            d = past[0]
+            out["status"] = "active"
+            out["active"] = {"version": d["version"], "trained_at": None, "n_cases": d["n_cases"], "holdout": d["holdout"],
+                             "notes": d["notes"], "history": True, "trained_from": d["trained_from"],
+                             "trained_through": d["trained_through"]}
         if active:
             met = active.get("metrics") or {}
             out["active"] = {"version": active["version"], "trained_at": _iso(active["trained_at"]),
                              "n_cases": active["n_cases"], "holdout": met.get("holdout"), "notes": met.get("notes")}
+        if active or past:
             try:
                 from nevis_forecast.mos.model import forecast_now
 

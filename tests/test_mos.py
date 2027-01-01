@@ -188,3 +188,61 @@ def test_a_model_run_every_six_hours_stays_in_home_assistants_totals():
 
     _, fc, _, _ = extras_from_db(S0, DB())()
     assert fc["models"] == 2 and fc["median_mm"] == 12.0
+
+
+class NevisDB(SynthDB):
+    """Live runs as Nevis stores them: 5 global models plus AROME."""
+
+    def __init__(self, mm=6.0, drop=()):
+        super().__init__(days=3)
+        self.now = END
+        self.hours = pd.date_range(pd.Timestamp(END).floor("h"), periods=73, freq="h")
+        self.mm, self.drop = mm, drop
+
+    def latest_runs(self, models):
+        return [{"run_id": m, "model": m, "fetched_at": self.now - timedelta(minutes=20)} for m in models if m not in self.drop]
+
+    def run_values(self, ids, variables):
+        v = {"precipitation": self.mm / 24, "wind_speed_10m": 7.0, "wind_direction_10m": 90.0,
+             "relative_humidity_2m": 78.0, "pressure_msl": 1014.0}
+        return pd.concat([pd.DataFrame({"run_id": i, "valid_time": self.hours, "variable": k,
+                                        "value": 9.0 if i == "arome_antilles" and k == "precipitation" else v[k]})
+                          for i in ids for k in variables if k in v])
+
+
+def nevis():
+    return load_settings(Path(__file__).resolve().parents[1] / "config" / "settings.yaml")
+
+
+def test_the_past_years_model_gives_chances_at_nevis_only():
+    wet, dry = M.chances(nevis(), NevisDB(12.0), END), M.chances(nevis(), NevisDB(0.0), END)
+    p = wet["next_24h"]
+    assert set(p) == {"0.1", "1", "5", "10"} and p["0.1"] >= p["1"] >= p["5"] >= p["10"]
+    assert p["1"] > dry["next_24h"]["1"] + 0.2
+    assert list(wet["days"]) == ["2027-06-02"]                    # tomorrow, local; END is 1 June 09:00
+    assert M.chances(S0, NevisDB(12.0), END) is None              # Beach
+    s = nevis()
+    s.mos.use_history = False
+    assert M.chances(s, NevisDB(12.0), END) is None
+
+
+def test_the_past_years_model_leaves_amounts_alone_and_ignores_arome():
+    fc = M.forecast_now(nevis(), NevisDB(12.0), END)
+    assert fc["amount_corrected"] is False and fc["amount_mm"] == fc["raw_median_mm"] == 12.0
+    assert fc["probs"] == M.forecast_now(nevis(), NevisDB(12.0, drop=("arome_antilles",)), END)["probs"]
+    # Too few of the models it learned from: no chance rather than a guess.
+    assert M.forecast_now(nevis(), NevisDB(12.0, drop=("ecmwf_ifs025",)), END) is None
+    assert M.forecast_now(nevis(), NevisDB(12.0, drop=("gfs_seamless", "icon_seamless", "ukmo_seamless")), END) is None
+
+
+def test_a_promoted_model_replaces_the_past_years_one(tmp_path):
+    s = settings(tmp_path)
+    s.site.latitude, s.site.longitude = 17.15, -62.6
+    db = SynthDB()
+    s.mos.min_cases = 10_000
+    assert M.train(s, db, END)["status"] == "pass_through"
+    assert db.models[-1]["metrics"]["history"]["n"] > 50          # scored on stored cases meanwhile
+    assert M.active_model(s, db).version == "history-v1"
+    s.mos.min_cases = 180
+    assert M.train(s, db, END)["status"] == "promoted"
+    assert M.active_model(s, db).version.startswith("mos-v1")
