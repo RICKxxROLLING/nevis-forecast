@@ -1,6 +1,7 @@
 """Antilles radar archive: saves each new frame once, as delivered, and only
 where the mosaic covers the site."""
 
+import asyncio
 from datetime import UTC, datetime
 
 import httpx
@@ -73,3 +74,92 @@ def test_needs_a_key(tmp_path):
 def test_only_sites_inside_the_mosaic():
     assert mfradar.covers(Site(name="Nevis", latitude=17.15, longitude=-62.58, timezone="America/St_Kitts"))
     assert not mfradar.covers(Site(name="Beach", latitude=36.0, longitude=-75.7, timezone="America/New_York"))
+
+
+def _flaky(inner: httpx.Client, failures: list, calls: list) -> httpx.Client:
+    """Fails the first requests as listed (a status, or an exception), then behaves."""
+    def handler(req: httpx.Request):
+        calls.append(str(req.url))
+        if failures:
+            f = failures.pop(0)
+            if isinstance(f, int):
+                return httpx.Response(f)
+            raise f
+        return inner._transport.handle_request(req)
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_retries_a_refusal_and_a_500_within_the_run(tmp_path):
+    calls, waits = [], []
+    c = _flaky(_client("2026-11-30T16:30:00Z", []), [httpx.ConnectError("[Errno 111] Connection refused"), 500], calls)
+    out = mfradar.archive_once(MfRadar(), Secrets(meteofrance_api_key=SecretStr("k")), tmp_path, c, sleep=waits.append)
+    assert len(out["saved"]) == 8
+    assert waits == [5, 15]
+    assert calls[0] == calls[1] == calls[2]
+
+
+def test_retries_are_few_and_shared_by_the_run(tmp_path):
+    calls, waits = [], []
+    c = _flaky(_client("2026-11-30T16:30:00Z", []), [500] * 50, calls)
+    with pytest.raises(mfradar.Unavailable, match="HTTP 500"):
+        mfradar.archive_once(MfRadar(), Secrets(meteofrance_api_key=SecretStr("k")), tmp_path, c, sleep=waits.append)
+    assert len(calls) == 3 and waits == [5, 15]
+
+
+@pytest.mark.parametrize("status", [401, 404, 429])
+def test_does_not_retry_when_asking_again_would_not_help(tmp_path, status):
+    calls, waits = [], []
+    c = _flaky(_client("2026-11-30T16:30:00Z", []), [status], calls)
+    with pytest.raises(httpx.HTTPStatusError):
+        mfradar.archive_once(MfRadar(), Secrets(meteofrance_api_key=SecretStr("k")), tmp_path, c, sleep=waits.append)
+    assert len(calls) == 1 and waits == []
+
+
+@pytest.mark.parametrize(("listed", "now", "want"), [
+    # As seen on 30 Nov and 31 Dec 2026: the day rolls over, the month doesn't.
+    ("2026-11-01T00:00", "2026-11-30T23:55", "2026-12-01T00:00"),
+    ("2026-12-01T00:00", "2026-12-31T23:56", "2027-01-01T00:00"),
+    ("2026-12-01T00:00", "2027-01-01T00:00", "2027-01-01T00:00"),
+    ("2027-02-01T00:00", "2027-02-28T23:56", "2027-03-01T00:00"),
+    # Right already: left alone.
+    ("2027-01-01T00:05", "2027-01-01T00:01", "2027-01-01T00:05"),
+    ("2027-01-01T00:00", "2026-12-31T23:56", "2027-01-01T00:00"),
+    ("2026-12-15T00:00", "2026-12-14T23:56", "2026-12-15T00:00"),
+    # Old, but not by exactly this fault: not ours to guess.
+    ("2026-12-01T00:00", "2026-12-20T10:00", "2026-12-01T00:00"),
+])
+def test_first_of_the_month_sweeps_get_the_right_month(listed, now, want):
+    t = lambda s: datetime.fromisoformat(s).replace(tzinfo=UTC)  # noqa: E731
+    assert mfradar.sweep_time(t(listed), t(now)) == t(want)
+
+
+def test_a_misdated_sweep_is_saved_even_if_last_months_name_is_taken(tmp_path):
+    first = datetime(2026, 12, 1, tzinfo=UTC)
+    old = mfradar.sweep_path(tmp_path, 90, "PAG", "A", first)
+    old.parent.mkdir(parents=True)
+    old.write_bytes(b"december")
+    out = mfradar.archive_once(MfRadar(products=[]), Secrets(meteofrance_api_key=SecretStr("k")), tmp_path,
+                               _client("2026-12-01T00:00:00Z", []), now=datetime(2026, 12, 31, 23, 56, tzinfo=UTC))
+    assert out["saved"] == [f"st90_PAG_{t}_202701010000.bufr.gz" for t in "ABCDEF"]
+    assert old.read_bytes() == b"december"
+
+
+@pytest.mark.parametrize(("error", "level", "traceback"), [
+    (mfradar.Unavailable("HTTP 500 for x"), "WARNING", False),
+    (RuntimeError("a bug"), "ERROR", True),
+])
+def test_only_real_faults_log_a_traceback(monkeypatch, caplog, error, level, traceback):
+    from nevis_forecast.obs import service
+
+    recorded = []
+    svc = service.Service.__new__(service.Service)
+    svc.s = None
+    svc._record = lambda *a: recorded.append(a)
+    monkeypatch.setattr(service, "check_disk", lambda s: None)
+
+    def boom():
+        raise error
+    asyncio.run(svc._job("mf_radar", boom))
+    (rec,) = [r for r in caplog.records if "mf_radar" in r.getMessage()]
+    assert rec.levelname == level and bool(rec.exc_info) == traceback
+    assert recorded == [("mf_radar", False, str(error))]

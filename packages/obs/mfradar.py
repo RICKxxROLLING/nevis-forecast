@@ -28,12 +28,15 @@ decoded), ~330 kB per 5 min, ~95 MB a day:
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+import time
+from collections.abc import Callable
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import httpx
 
 from nevis_forecast.config import MfRadar, MfRadarSweeps, Secrets, Site
+from nevis_forecast.timeutil import utcnow
 
 log = logging.getLogger(__name__)
 
@@ -41,6 +44,39 @@ log = logging.getLogger(__name__)
 ANTILLES_BOX = (10.59, 21.0, -66.0, -57.0)   # lat_min, lat_max, lon_min, lon_max
 
 MAGIC = {".h5": b"\x89HDF\r\n\x1a\n", ".gz": b"\x1f\x8b"}
+
+
+# Météo-France's side having a bad moment. Not 429: if it says we ask too
+# often, asking again is the wrong answer.
+RETRY_STATUS = {500, 502, 503, 504}
+
+
+class Unavailable(RuntimeError):
+    """Météo-France refused or failed a request, retries included. Expected
+    now and then (8% of runs on 1 Jan 2027, before retries); the next run
+    asks again."""
+
+
+class _Fetch:
+    """GET with a few spaced-out retries, shared by the whole run: however
+    many requests fail, one run makes at most len(waits) extra ones."""
+
+    def __init__(self, client: httpx.Client, waits: list[float], sleep: Callable[[float], None]):
+        self.client, self.waits, self.sleep = client, list(waits), sleep
+
+    def __call__(self, url: str) -> httpx.Response:
+        while True:
+            try:
+                r = self.client.get(url)
+                if r.status_code not in RETRY_STATUS:
+                    r.raise_for_status()
+                    return r
+                why = f"HTTP {r.status_code}"
+            except httpx.TransportError as e:
+                why = f"{type(e).__name__}: {e}"
+            if not self.waits:
+                raise Unavailable(f"{why} for {url}")
+            self.sleep(self.waits.pop(0))
 
 
 def covers(site: Site) -> bool:
@@ -52,10 +88,9 @@ def frame_path(root: Path, observation: str, maille: int, valid: datetime, suffi
     return root / f"{valid:%Y/%m/%d}" / f"{observation}_{maille}_{valid:%Y%m%d%H%M}{suffix}"
 
 
-def _latest(client: httpx.Client, base: str, zone: str, observation: str, maille: int) -> tuple[str, datetime] | None:
+def _latest(get: _Fetch, base: str, zone: str, observation: str, maille: int) -> tuple[str, datetime] | None:
     """URL and validity time of the newest frame at this grid size."""
-    r = client.get(f"{base}/mosaiques/{zone}/observations/{observation}")
-    r.raise_for_status()
+    r = get(f"{base}/mosaiques/{zone}/observations/{observation}")
     for link in r.json().get("links", []):
         href, vt = link.get("href", ""), link.get("validity_time")
         if vt and f"maille={maille}" in href:
@@ -74,23 +109,34 @@ def sweep_path(root: Path, station: int, observation: str, tour: str, valid: dat
     return root / f"{valid:%Y/%m/%d}" / f"st{station}_{observation}_{tour}_{valid:%Y%m%d%H%M}.bufr.gz"
 
 
-def _sweeps(client: httpx.Client, cfg: MfRadar, sw: MfRadarSweeps, root: Path) -> tuple[int, list[str]]:
+def sweep_time(listed: datetime, now: datetime) -> datetime:
+    """The listing gives the sweeps of 00:00 on the 1st the month that is
+    ending (31 Dec 23:55 scan: listed 1 Dec 00:00, really 1 Jan 00:00; the
+    BUFR headers of 1 Dec and 1 Jan confirm it). Move such a time on a month,
+    but only when that lands on the present."""
+    if listed.day == 1:
+        moved = (listed + timedelta(days=32)).replace(day=1)
+        if abs(moved - now) < timedelta(hours=1):
+            return moved
+    return listed
+
+
+def _sweeps(get: _Fetch, cfg: MfRadar, sw: MfRadarSweeps, root: Path, now: datetime) -> tuple[int, list[str]]:
     """One radar's sweeps: a listing, then each new antenna turn."""
-    r = client.get(f"{cfg.base_url}/stations/{sw.station}/observations/{sw.observation}")
-    r.raise_for_status()
+    r = get(f"{cfg.base_url}/stations/{sw.station}/observations/{sw.observation}")
     have, saved = 0, []
     for link in r.json().get("links", []):
         href, vt = link.get("href", ""), link.get("validity_time")
         tour = href.rsplit("tour_antenne=", 1)[-1] if "tour_antenne=" in href else None
         if not vt or tour not in sw.tours:
             continue
-        valid = datetime.fromisoformat(vt.replace("Z", "+00:00"))
+        # Before looking for the file: last month's name may already be taken.
+        valid = sweep_time(datetime.fromisoformat(vt.replace("Z", "+00:00")), now)
         path = sweep_path(root, sw.station, sw.observation, tour, valid)
         if path.exists():
             have += 1
             continue
-        resp = client.get(href)
-        resp.raise_for_status()
+        resp = get(href)
         body = resp.content
         if len(body) < cfg.min_bytes or not body.startswith(MAGIC[".gz"]):
             raise RuntimeError(f"station {sw.station} {sw.observation} {tour} {valid:%H:%M}: unexpected response "
@@ -101,7 +147,8 @@ def _sweeps(client: httpx.Client, cfg: MfRadar, sw: MfRadarSweeps, root: Path) -
 
 
 def archive_once(cfg: MfRadar, secrets: Secrets, root: Path | None = None,
-                 client: httpx.Client | None = None) -> dict:
+                 client: httpx.Client | None = None, now: datetime | None = None,
+                 sleep: Callable[[float], None] = time.sleep) -> dict:
     """Save each product's newest frame if we don't have it. Safe to run
     every minute: an existing frame is never fetched twice."""
     key = secrets.meteofrance_api_key
@@ -112,10 +159,11 @@ def archive_once(cfg: MfRadar, secrets: Secrets, root: Path | None = None,
     client = client or httpx.Client(timeout=cfg.timeout_s, follow_redirects=True,
                                     headers={"User-Agent": "nevis-forecast/0.1"})
     client.headers["apikey"] = key.get_secret_value()
+    get = _Fetch(client, cfg.retry_waits_s, sleep)
     saved, have = [], 0
     try:
         for p in cfg.products:
-            hit = _latest(client, cfg.base_url, cfg.zone, p.observation, p.maille)
+            hit = _latest(get, cfg.base_url, cfg.zone, p.observation, p.maille)
             if hit is None:
                 raise RuntimeError(f"no {p.observation} {p.maille} m frame listed for {cfg.zone}")
             url, valid = hit
@@ -123,8 +171,7 @@ def archive_once(cfg: MfRadar, secrets: Secrets, root: Path | None = None,
             if path.exists():
                 have += 1
                 continue
-            r = client.get(url)
-            r.raise_for_status()
+            r = get(url)
             body = r.content
             if len(body) < cfg.min_bytes or not body.startswith(MAGIC[p.suffix]):
                 raise RuntimeError(f"{p.observation} {valid:%H:%M}: unexpected response "
@@ -132,7 +179,7 @@ def archive_once(cfg: MfRadar, secrets: Secrets, root: Path | None = None,
             _write(path, body)
             saved.append(path.name)
         for sw in cfg.sweeps:
-            have_sw, got = _sweeps(client, cfg, sw, root)
+            have_sw, got = _sweeps(get, cfg, sw, root, now or utcnow())
             have += have_sw
             saved += got
     finally:

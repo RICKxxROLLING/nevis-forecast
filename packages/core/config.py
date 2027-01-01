@@ -604,6 +604,10 @@ class MfRadar(BaseModel):
     # minute so a late frame is never skipped.
     check_seconds: int = 60
     timeout_s: float = 30
+    # Météo-France refuses some connections and sometimes answers 500: wait
+    # this long before each retry. Shared by all requests of one check, so a
+    # bad spell costs it at most this many extra requests a minute.
+    retry_waits_s: list[float] = [5, 15]
     min_bytes: int = 1000
     # A second nowcast from these frames alone, stored beside the main one
     # as `<point>|radar` and scored as its own row; never published.
