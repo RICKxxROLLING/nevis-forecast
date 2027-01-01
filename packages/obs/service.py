@@ -21,6 +21,7 @@ from nevis_forecast.verify import gaps as gapmod
 from nevis_forecast.verify import report
 
 from . import openmeteo
+from .mfradar import Unavailable
 from .ha_client import HAError
 from .ingest import Ingestor
 
@@ -130,6 +131,9 @@ class Service:
             self._record(name, False, str(e))
             self.exit_code = EXIT_DISK
             self.stop.set()
+        except Unavailable as e:   # the other side's trouble: one line, no traceback
+            log.warning("job %s failed: %s", name, e)
+            self._record(name, False, str(e))
         except Exception as e:
             log.exception("job %s failed", name)
             self._record(name, False, str(e))
