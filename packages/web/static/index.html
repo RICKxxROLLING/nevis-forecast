@@ -245,6 +245,8 @@ body[data-page="lab"] #acc-card { order: 3; }
 body[data-page="lab"] #days-card { order: 4; }
 body[data-page="lab"] main > footer { order: 9; }
 #rank-chart .bar-lbl { fill: var(--text); font-size: 12px; }
+#rank-chart .bar-head { fill: var(--text); font-size: 12px; font-weight: 600; }
+#rank-chart .bar-val { fill: var(--text-2); }
 @media (max-width: 480px) { .nc-cell .nowrap { white-space: normal; } }
 </style>
 </head>
@@ -455,6 +457,11 @@ body[data-page="lab"] main > footer { order: 9; }
     <h2 id="rank-h">Average error a day ahead, at the gauge</h2>
     <p class="sub" id="rank-sub">Each model's day-ahead rain total against the scored gauge. Shorter bar: closer to what fell.</p>
     <div class="chart" id="rank-chart"></div>
+    <p class="muted" id="rank-note" style="font-size:12px;margin:8px 0 0"></p>
+    <details class="more hidden" id="rank-more">
+      <summary>Show the numbers</summary>
+      <div class="inner"><div class="scroll" id="rank-table"></div></div>
+    </details>
   </section>
 
   <section class="card story lab-only" aria-labelledby="st-clim-h" id="clim-card">
@@ -977,27 +984,76 @@ function drawGate(gt) {
 }
 
 
+// Two sides of one chart: the scored gauge's recent weeks to the left, years
+// at another gauge to the right, one scale for both. Without a long record
+// (Beach) only the recent side is drawn.
+const GAUGE_NAMES = { ISAINT11995: "Nevis Cottage", ISAINTGE361: "Pond Hill", ISAINT9262: "Webbs Ground", ISAINTTH45: "Paradise" };
 function drawRank() {
   const gt = STATE.gate, box = $("#rank-chart"); if (!gt || !box) return;
   $("#rank-card").classList.toggle("hidden", gt.enabled === false);
-  const rows = (gt.models || []).filter(x => x.n > 0 && x.mae_mm != null).sort((a, b) => a.mae_mm - b.mae_mm);
-  if (!rows.length) { box.innerHTML = '<div class="empty">No day-ahead cases yet.</div>'; return; }
-  const n = Math.max(...rows.map(x => x.n));
-  $("#rank-sub").textContent = `Each model's day-ahead rain total against the scored gauge, over up to ${n} days. Shorter bar: closer to what fell. PEAK is our own 1 km trial.`;
-  const best = rows.find(x => !isTrial(x.model)) || rows[0];
-  $("#rank-h").textContent = `${modelName(best.model)} has been closest a day ahead`;
+  const scored = (l) => (l || []).filter(x => x.n > 0 && x.mae_mm != null).sort((a, b) => a.mae_mm - b.mae_mm);
+  const recent = scored(gt.models), lt = gt.long_term, long = scored(lt && lt.models);
+  const near = new Map(recent.map(x => [x.model, x])), far = new Map(long.map(x => [x.model, x]));
+  const models = [...recent, ...long.filter(x => !near.has(x.model))].map(x => x.model);
+  $("#rank-note").textContent = ""; $("#rank-more").classList.toggle("hidden", !long.length);
+  if (!models.length) { box.innerHTML = '<div class="empty">No day-ahead cases yet.</div>'; return; }
+  const n = Math.max(0, ...recent.map(x => x.n)), here = GAUGE_NAMES[gt.station] || gt.station || "Scored gauge";
+  const best = recent.find(x => !isTrial(x.model)) || recent[0];
+  const year = (d) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}`;
+  $("#rank-sub").textContent = `How far each model's day-ahead rain total was from what fell, on average. Shorter bar: closer. PEAK is our own 1 km trial.`;
+  if (!long.length) $("#rank-h").textContent = `${modelName(best.model)} has been closest a day ahead`;
+  else {
+    const level = long.filter(x => x.level_with_best).map(x => x.model), top = long[0].model;
+    const lately = best ? `${modelName(best.model)} is closest lately` : "";
+    const years = level.length > 1 ? "no model clearly wins over the long term"
+      : best && top === best.model ? "and over the long term too" : `${modelName(top)} is closest over the long term`;
+    $("#rank-h").textContent = !lately ? years[0].toUpperCase() + years.slice(1)
+      : lately + (years.startsWith("and") ? " " : level.length > 1 ? ", but " : "; ") + years;
+    $("#rank-note").textContent = `Compare the order on each side, not the bar lengths across them. ${lt.station} reads wetter than the other gauges here, and its forecasts were made about a day earlier, so errors there run larger. It counts only days when every model had a forecast.`;
+  }
   box.innerHTML = "";
-  const W = box.clientWidth || 600, RH = 30, lw = Math.min(150, W * 0.36), rw = 96, H = RH * rows.length + 4;
-  const top = Math.max(...rows.map(x => x.mae_mm)), X = (v) => lw + v / top * (W - lw - rw);
-  const order = STATE.models.length ? STATE.models : rows.map(x => x.model);
-  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": "Average day-ahead error by model" }, box);
-  rows.forEach((x, k) => {
-    const y = k * RH + 4, i = order.indexOf(x.model), trial = isTrial(x.model);
-    el("text", { x: lw - 8, y: y + RH / 2 + 1, "text-anchor": "end", class: "bar-lbl", "dominant-baseline": "middle" }, svg).textContent = modelName(x.model).replace(" (trial)", "");
-    el("rect", { x: lw, y: y + 5, width: Math.max(2, X(x.mae_mm) - lw), height: RH - 12, rx: 4,
-      fill: trial ? "none" : color(i < 0 ? k : i), stroke: trial ? "var(--text)" : "none", "stroke-dasharray": trial ? "4 3" : "" }, svg);
-    el("text", { x: X(x.mae_mm) + 6, y: y + RH / 2 + 1, "dominant-baseline": "middle" }, svg).textContent = `${rain(x.mae_mm, 2)} · ${x.n} days`;
+  const W = box.clientWidth || 600, RH = 34, two = long.length > 0, head = two ? 40 : 4, H = head + RH * models.length;
+  const lw = two ? Math.min(130, Math.max(92, W * 0.2)) : Math.min(150, W * 0.36), vw = two ? 54 : 96;
+  const mid = two ? W / 2 : lw / 2, L = mid - lw / 2, R = mid + lw / 2, span = W - R - vw;
+  const top = Math.max(...recent.map(x => x.mae_mm), ...long.map(x => x.mae_mm));
+  const order = STATE.models.length ? STATE.models : models;
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": two
+    ? `Average day-ahead error by model: ${here}, last ${n} days, on the left; ${lt.station}, ${lt.n} days since ${year(lt.start)}, on the right`
+    : "Average day-ahead error by model" }, box);
+  const text = (x, y, anchor, t, cls = "") => { el("text", { x, y, "text-anchor": anchor, class: cls, "dominant-baseline": "middle" }, svg).textContent = t; };
+  if (two) {
+    text(L, 9, "end", here, "bar-head"); text(L, 25, "end", `last ${n} days`);
+    text(R, 9, "start", lt.station, "bar-head"); text(R, 25, "start", `${W < 480 ? "" : `${lt.n} days `}since ${year(lt.start)}`);
+  }
+  models.forEach((mo, k) => {
+    const y = head + k * RH, c = y + RH / 2, i = order.indexOf(mo), trial = isTrial(mo), name = modelName(mo).replace(" (trial)", "").replace(" Antilles", two && W < 480 ? "" : " Antilles");
+    if (two) text(mid, c, "middle", name, "bar-lbl"); else text(L + lw - 8, c, "end", name, "bar-lbl");
+    const bar = (x, dir) => {
+      const x0 = dir < 0 ? L : R;
+      if (!x) { text(x0 + dir * 6, c, dir < 0 ? "end" : "start", dir < 0 ? "no days yet" : "no long record"); return; }
+      const w = Math.max(5, x.mae_mm / top * span), h = 18, e = x0 + dir * w, r = 4 * dir, s = dir > 0 ? 1 : 0;
+      el("path", { d: `M${x0} ${c - h / 2}H${e - r}a4 4 0 0 ${s} ${r} 4v${h - 8}a4 4 0 0 ${s} ${-r} 4H${x0}z`,
+        fill: trial ? "none" : color(i < 0 ? k : i), stroke: trial ? "var(--text)" : "none", "stroke-dasharray": trial ? "4 3" : "" }, svg);
+      const short = dir < 0 && x.n < n, a = dir < 0 ? "end" : "start";
+      if (!two) text(e + 6, c, a, `${rain(x.mae_mm, 2)} · ${x.n} days`);
+      else { text(e + dir * 6, short ? c - 6 : c, a, rain(x.mae_mm, 2), "bar-val"); if (short) text(e + dir * 6, c + 7, a, `${x.n} days`); }
+    };
+    if (two) { bar(near.get(mo), -1); bar(far.get(mo), 1); } else bar(near.get(mo), 1);
+    if (!two) return;
+    const hit = el("rect", { x: 0, y, width: W, height: RH, fill: "transparent" }, svg);
+    hit.addEventListener("pointermove", (ev) => {
+      const r = svg.getBoundingClientRect();
+      const line = (where, x) => `<tr><td>${esc(where)}</td><td class="n">${x ? `${rain(x.mae_mm, 2)} · ${x.n} days` : "—"}</td></tr>`;
+      showTip(box, ev.clientX - r.left, ev.clientY - r.top, `<div style="font-weight:600;margin-bottom:4px">${esc(modelName(mo))}</div><table>${line(here, near.get(mo))}${line(lt.station, far.get(mo))}</table>`);
+    });
+    hit.addEventListener("pointerleave", hideTip);
   });
+  if (!two) return;
+  for (const x of [L, R]) el("line", { class: "baseline", x1: x, x2: x, y1: head, y2: H }, svg);
+  const pct = (x) => !x || x.bias_ratio == null ? "—" : Math.round(x.bias_ratio * 100) + "%", err = (x) => x ? fmt(UNITS.us ? x.mae_mm / 25.4 : x.mae_mm, UNITS.us ? 3 : 2) : "—";
+  $("#rank-table").innerHTML = `<table class="data"><thead><tr><th>Model</th><th>${esc(here)}: error, ${rU()}</th><th>Forecast ÷ observed</th><th>Days</th><th>${esc(lt.station)}: error, ${rU()}</th><th>Forecast ÷ observed</th><th>Days</th></tr></thead><tbody>${
+    models.map(mo => { const a = near.get(mo), b = far.get(mo); return `<tr><td>${esc(modelName(mo))}</td><td>${err(a)}</td><td>${pct(a)}</td><td>${a ? a.n : "—"}</td><td>${err(b)}</td><td>${pct(b)}</td><td>${b ? b.n : "—"}</td></tr>`; }).join("")
+  }</tbody></table><p class="muted" style="font-size:12px;margin:8px 0 0">Forecast ÷ observed under 100% means the model called for less rain than fell. About half the days have little or no rain, so a model that forecasts too little can still have a small average error.</p>`;
 }
 
 /* ---------- multi-year climate ---------- */

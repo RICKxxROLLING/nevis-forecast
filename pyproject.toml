@@ -49,6 +49,7 @@ packages = ["nevis_forecast", "nevis_forecast.obs", "nevis_forecast.verify", "ne
 nevis_forecast = ["schema.sql"]
 "nevis_forecast.goes" = ["*.npz", "mf_bufr/NOTICE", "mf_bufr/bufr/tables/0/local/12/85/0/*"]
 "nevis_forecast.mos" = ["history.json"]
+"nevis_forecast.verify" = ["longterm.json"]
 "nevis_forecast.web" = ["static/*", "*.json"]
 
 [tool.pytest.ini_options]
